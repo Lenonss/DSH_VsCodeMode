@@ -6,6 +6,28 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-11-30 实录（v0.50.1 建会话自检 + 补记 0.50.0 漏写的修复；基线 v0.50.0 @ `667b70b`，发布提交 `1109d39`）。
+  **教训（已发布版本的说明事后不要再改）**：0.50.0 的代码里早有 `workspaceIdOf` 三通道修复，发行说明却只写了
+  删 MCP 栈；之后一个本地提交把这段折进 `docs/release-0.50.0.md`，等于给已发行版本补内容、与实包对不上。
+  正解 = 已发布说明保持原样，补记写进下一个版本的 release 文档（0.50.1 第一节「补记：0.50.0 已生效的修复」）。
+  **事实（同提交 CI 与 Release 一红一绿）**：0.50.0 的 main CI `46382684604` 在 Test 步红（1m25s），
+  同提交 Release `46382689907` 的 Test 绿并 11m44s 全绿上架 → 按抖动处理，不改代码、不阻塞发布。
+  **0.50.1 闭环**：main CI `46385913947` 绿（2m33s，Test 1m12s）、Release `46385927740` **一次全绿 11m14s**
+  （publish 08:58:37Z 接受、Verify 09:07:12Z 通过，约 8.5 分钟）；registry `latest=0.50.1`、
+  `gitHead=1109d39`、fileCount 854、shasum `e755e7f6…` / SRI `sha512-vN0zLyJC…` 与下载实包逐字节一致、
+  `lib/index.js` + `lib/client.js` + `THIRD-PARTY-NOTICE.md` 齐全、客户端产物含 `会话未挂进工作区` 标记；
+  **npm 实包与 GH asset 字节完全相同** `sha256:0e147376…`（17,899,102 B）。
+  **事实（跨 OS 构建差异本次落在 client.js）**：本地 Windows build `index.js` 1,585,557 / `client.js` 1,132,933，
+  npm 包里 `index.js` 同长、`client.js` 1,128,095（差 4.8 KB，内联 CSS 的 CRLF→LF）——核验收认各自 digest，不比长度。
+  **新坑（`npx`/`npm` 经 PowerShell 包装在沙箱下假成功）**：`npx tsc …` 报
+  `\\.\pipe\LOCAL\dotnet_… denied` 却仍打印 `$LASTEXITCODE=0`（变量没被设置，取到旧值）→ 判绿灯前先确认
+  命令真的跑了；改用 `node node_modules/typescript/bin/tsc`、`node node_modules/vitest/vitest.mjs`
+  裸跑。vitest 的 esbuild 仍要 spawn 子进程（workspace-write 下 EPERM），本次策略切 danger-full-access 后直跑即可。
+  **新坑（git 与 PowerShell 管道）**：`git log -- <path> | Select-String` 报
+  `程序'git.exe'运行失败： Access to the path '\\.\pipe\LOCAL\…' is denied` —— 只读的 git 查询也不能接管道，
+  要么裸跑，要么 `git … --output=<工作区内路径>`。
+  **抖动锚点新增**：`tests/unloadCleanliness.test.ts`「LSP provider 卸载（G4）」在并发全量下偶挂一次，
+  隔离重跑 11/11 绿、重跑全量 369 文件全绿（4456 例 / 4441 passed / 15 skipped）→ 与既有抖动同判据，不改测试。
 - 2026-11-30 实录（v0.47.0→v0.50.0：DSH 0.2.3-alpha.3 适配 + 硬门槛 + 两轮删代码）。
   **事实（框架级版本限制不用写代码）**：`engines.dsh` 一处声明即生效——启动由 `dsh-app-boot` 的
   `plugin-compatibility.ts` 判定（有它就忽略 peer，不满足直接跳过），管理器版本页读同一份
