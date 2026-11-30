@@ -69,6 +69,63 @@ export const IconCodeOutline16 = iconOf('IconCodeOutline16', 'IconCodeOutlineReg
 /** 分支图标（SVN 面板）。 */
 export const IconBranchOutline16 = iconOf('IconBranchOutline16', 'IconBranchOutlineRegular')
 
+//region 设置页签图标
+
+/**
+ * 页签图标工厂：本地线性 SVG，不依赖宿主图标命名，跨 DSH 版本渲染一致。
+ * @author ddj 2026年11月30号
+ * @param shapes 16×16 视口内的路径元素构造器
+ * @returns 图标组件
+ */
+function tabIcon(shapes: () => React.ReactNode): IconComponent {
+  return (props: EdrvIconProps) => React.createElement('svg', {
+    width: props.size ?? 13,
+    height: props.size ?? 13,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.3,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    className: props.className,
+    'aria-hidden': true,
+    focusable: false,
+  }, shapes())
+}
+
+/** 设置页签「通用」：三条带滑块的档位线。 */
+export const IconTabGeneral = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'rail', d: 'M2.5 4.5h11M2.5 8h11M2.5 11.5h11' }),
+  React.createElement('circle', { key: 'a', cx: 5.4, cy: 4.5, r: 1.5 }),
+  React.createElement('circle', { key: 'b', cx: 10.6, cy: 8, r: 1.5 }),
+  React.createElement('circle', { key: 'c', cx: 6.6, cy: 11.5, r: 1.5 })))
+
+/** 设置页签「编辑器」：笔尖。 */
+export const IconTabEditor = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'body', d: 'M10.6 2.9l2.5 2.5-7 7-3.2.7.7-3.2z' }),
+  React.createElement('path', { key: 'tip', d: 'M9.3 4.2l2.5 2.5' })))
+
+/** 设置页签「集成」：两个咬合的插头环。 */
+export const IconTabIntegration = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'left', d: 'M6.4 3.2L4.1 5.5a2.6 2.6 0 003.7 3.7l1-1' }),
+  React.createElement('path', { key: 'right', d: 'M9.6 12.8l2.3-2.3a2.6 2.6 0 00-3.7-3.7l-1 1' })))
+
+/** 设置页签「MCP」：立方体。 */
+export const IconTabMcp = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'box', d: 'M8 2.2l4.8 2.7v5.4L8 13l-4.8-2.7V4.9z' }),
+  React.createElement('path', { key: 'seam', d: 'M3.4 5l4.6 2.6 4.6-2.6M8 7.6V13' })))
+
+/** 设置页签「语言与 AI」：一对代码尖括号。 */
+export const IconTabLanguage = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'left', d: 'M6.2 4.6L3 8l3.2 3.4' }),
+  React.createElement('path', { key: 'right', d: 'M9.8 4.6L13 8l-3.2 3.4' })))
+
+/** 设置页签「诊断」：心跳折线。 */
+export const IconTabDiag = tabIcon(() => React.createElement(React.Fragment, null,
+  React.createElement('path', { key: 'pulse', d: 'M2.4 8.4h2.5l1.4-3.3 2.2 6.4 1.5-3.1h3.6' })))
+
+//endregion
+
 // 两代同名存活的原语：直通再导出（0.1.6/0.1.7 实证均在）
 export { FileTypeIcon, classifyFileType } from '@deepseek-ai/dsh-client-ui-primitives'
 

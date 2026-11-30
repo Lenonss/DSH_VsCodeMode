@@ -359,11 +359,11 @@ export function LspSettings() {
   if (loading) return React.createElement('div', { className: 'vsm-mcp-empty' }, '正在读取语言服务器状态…')
   const nav = React.createElement('nav', { className: 'vsm-mcp-subtabs', 'aria-label': '语言服务器分类' },
     TABS.map((t) => React.createElement('button', { key: t.id, className: tab === t.id ? 'active' : '', onClick: () => switchTab(t.id) }, t.label)))
-  const header = React.createElement('div', { className: 'vsm-mcp-header' },
+  const header = React.createElement('div', { className: 'vsm-panel-head' },
     React.createElement('div', null,
-      React.createElement('h2', null, '语言服务器（LSP）'),
-      React.createElement('p', null, '代码索引 / 引用查找 / 动态跳转；可安装 VSIX 语言服务器扩展（Open VSX 市场 / 本地 .vsix）。')),
-    React.createElement('button', { className: 'vsm-primary', onClick: refresh }, '↻ 刷新'))
+      React.createElement('h3', { className: 'vsm-panel-title' }, '语言服务器'),
+      React.createElement('p', { className: 'vsm-panel-desc' }, '代码索引、引用查找与动态跳转；可安装 VSIX 语言服务器扩展。')),
+    React.createElement('button', { className: 'vsm-primary vsm-small', onClick: refresh }, '↻ 刷新'))
   const banner = error ? React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, error) : null
 
   /** 线框面板容器：标题 + 内容体。 */

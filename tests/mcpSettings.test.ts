@@ -2,7 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({ scope: '', index: 0, states: new Map<string, any[]>(), effects: new Map<string, any[]>(), pending: [] as Array<() => void>, request: vi.fn() }))
 vi.mock('../src/client/rpc.js', () => ({ rpc: harness.request }))
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({ Button: 'button', Input: 'input' }))
+// 官方 UI 原语桩。图标导出必须是函数：src/client/ui/icons.ts 在模块加载期按名探测候选图标，
+// 缺一个就会在导入期抛 “No 'IconXxx' export is defined on the mock”。
+// 工厂会被 vitest 提升到文件顶部，所以桩只能内联，不能引用外部常量。
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Button: 'button',
+  Input: 'input',
+  IconFolderClose16: () => null,
+  IconFolderOpen16: () => null,
+  IconFolderOpenOutline16: () => null,
+  IconRefreshOutline16: () => null,
+  IconSearchOutline16: () => null,
+  IconListPenOutline16: () => null,
+  IconCodeOutline16: () => null,
+  IconBranchOutline16: () => null,
+  FileTypeIcon: () => null,
+  classifyFileType: () => 'other',
+}))
 vi.mock('../src/client/ui/LspSettings.js', () => ({ LspSettings: () => null }))
 vi.mock('../src/client/ui/PerfSettings.js', () => ({ PerfSettings: () => null }))
 vi.mock('../src/client/ui/IntegrationSettings.js', () => ({ IntegrationSettings: () => null }))
@@ -60,10 +76,21 @@ function find(tree: any, test: (node: any) => boolean): any {
     if (found) return found
   }
 }
+/**
+ * 顶层页签按钮：新布局的 children 是 `[图标元素, <span>文案</span>]`，按文案定位。
+ * @author ddj 2026年11月30号
+ * @param tree 元素树
+ * @param label 页签文案
+ * @returns 命中的按钮元素
+ */
+function tabButton(tree: any, label: string): any {
+  return find(tree, (node) => node.type === 'button'
+    && [node.props?.children].flat(Infinity).some((child: any) => child?.props?.children === label))
+}
 /** @author ddj 2026年10月08号 @returns MCP panel element after choosing the tab. */
 function panel(props = {}) {
   const tree = render(McpSettings, props)
-  find(tree, (node) => node.type === 'button' && node.props.children === 'MCP 管理').props.onClick()
+  tabButton(tree, 'MCP').props.onClick()
   return find(render(McpSettings, props), (node) => node.type?.name === 'McpManagePanel')
 }
 /** @author ddj 2026年10月08号 @returns Settled immediate promise reactions. */
@@ -90,11 +117,11 @@ describe('MCP settings integration', () => {
     vi.useRealTimers()
   })
   it('keeps all six categories reachable and exposes the current category', () => {
-    for (const label of ['通用', 'MCP 管理', '语言服务器', 'AI 补全', '性能优化', '兼容性']) {
+    for (const label of ['通用', '编辑器', '集成', 'MCP', '语言与 AI', '诊断']) {
       const tree = render(McpSettings)
-      find(tree, (node) => node.type === 'button' && node.props.children === label).props.onClick()
+      tabButton(tree, label).props.onClick()
       const selected = render(McpSettings)
-      expect(find(selected, (node) => node.type === 'button' && node.props.children === label).props['aria-current']).toBe('page')
+      expect(tabButton(selected, label).props['aria-current']).toBe('page')
       expect(find(selected, (node) => node.props?.id === 'vsm-settings-content')).toBeTruthy()
     }
   })
@@ -113,7 +140,7 @@ describe('MCP settings integration', () => {
     let tree = render(McpSettings)
     expect(find(tree, (node) => node.type?.name === 'GeneralSettings')).toBeTruthy()
     expect(find(tree, (node) => node.type?.name === 'SettingNotice')).toBeUndefined()
-    find(tree, (node) => node.type === 'button' && node.props.children === 'MCP 管理').props.onClick()
+    tabButton(tree, 'MCP').props.onClick()
     tree = render(McpSettings)
     expect(find(tree, (node) => node.type?.name === 'SettingNotice').props.error).toBe(true)
   })
@@ -138,7 +165,7 @@ describe('MCP settings integration', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))
     const tree = render(McpSettings)
-    find(tree, (node) => node.type === 'button' && node.props.children === '通用').props.onClick()
+    tabButton(tree, '通用').props.onClick()
     render(McpSettings)
     await vi.advanceTimersByTimeAsync(10000)
     expect(harness.request).toHaveBeenCalledTimes(count)

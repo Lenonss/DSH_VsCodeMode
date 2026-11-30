@@ -20,6 +20,7 @@ import type { RuleInfo, RuleProject, RuleRefInput, RuleSaveInput } from './rules
 import type { SkillCatalog } from './skillCatalog.js'
 import type { SnippetEntry, SnippetInfo, SnippetProject, SnippetRefInput, SnippetSaveInput } from './snippets.js'
 import type { QuickMenuDoc } from './quickMenu.js'
+import type { PresetOption } from './presetDefault.js'
 import type { LspCompletionItem, LspCompletionList, LspEnvInstallState, LspExtInfo, LspExtUpdate, LspHover, LspLocation, LspMarketItem, LspPosition, LspSemanticTokens, LspServerStatus, LspSignatureHelp, LspSymbol } from './lsp.js'
 import type { AiConfigPatch, AiConfigView, AiDirectoryView, AiInlineRequest, AiInlineResult } from './ai.js'
 import type { SvnAction, SvnAiPlan, SvnChangeEntry, SvnCommitPlan, SvnCommitResult, SvnConflictArtifact, SvnDiffRevResult, SvnIgnoreItem, SvnLogEntry, SvnRemoteOutdatedEntry, SvnStatusPayload, SvnSumEntry, SvnUpdatePoll, SvnUpdateResult, SvnUpdateState } from './svn.js'
@@ -480,6 +481,8 @@ export interface RpcRequestMap {
   'vscode.devFormSet': { enabled: boolean; path?: string }
   'vscode.updateCheck': {}
   'vscode.updateSelf': {}
+  'vscode.presetDefaultGet': {}
+  'vscode.presetDefaultSet': { id: string; expectedRevision?: number }
   'compat': {}
   'edrv.lsp.status': { sessionId?: string }
   'edrv.lsp.detect': {}
@@ -749,6 +752,8 @@ export interface RpcOkMap {
   'vscode.devFormSet': { devForm: DevFormInfo; restart: boolean }
   'vscode.updateCheck': { ok: boolean; current?: string; latest?: string; hasUpdate?: boolean; error?: string }
   'vscode.updateSelf': { ok: boolean; started?: boolean; error?: string }
+  'vscode.presetDefaultGet': { presets: PresetOption[]; defaultId: string; revision?: number; writable: boolean }
+  'vscode.presetDefaultSet': { defaultId: string }
   'compat': { report: CompatReport }
   'edrv.lsp.status': { servers: LspServerStatus[] }
   'edrv.lsp.detect': { servers: LspServerStatus[] }

@@ -56,6 +56,7 @@ import { ackPending, handoffOpen, pendingState, pollPending } from './externalHa
 import { buildReport } from './compat.js'
 import { findProfileDir, readDevForm, setDevForm } from './devForm.js'
 import { checkUpdate, startSelfUpdate } from './selfUpdate.js'
+import { readPresetDefault, setPresetDefault } from './presetDefault.js'
 import { normalizeRel } from './tree.js'
 import type { EncodingVerdict } from './textEncoding.js'
 import { backupPathOf, classifyEncoding, decodePreview, isEncodingError, lossyCountOf, repairBytes } from './textEncoding.js'
@@ -1693,6 +1694,15 @@ export function buildHandlers(
     },
     'vscode.updateSelf': async () => {
       try { return await startSelfUpdate(ctx) }
+      catch (error) { return { ok: false, error: String(error) } }
+    },
+    // 新对话默认模式：读写 DSH 官方 agent-preset-registry，与官方「新任务默认值」同源。
+    'vscode.presetDefaultGet': async () => {
+      try { return await readPresetDefault(ctx) }
+      catch (error) { return { ok: false, error: String(error) } }
+    },
+    'vscode.presetDefaultSet': async (args) => {
+      try { return await setPresetDefault(ctx, args.id, args.expectedRevision) }
       catch (error) { return { ok: false, error: String(error) } }
     },
     'edrv.integration.status': async () => {

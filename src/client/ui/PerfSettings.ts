@@ -329,8 +329,10 @@ export function PerfSettings() {
   )
 
   return React.createElement('section', { className: 'vsm-perf-page' },
-    React.createElement('h2', null, '会话性能'),
-    React.createElement('p', null, 'DSH 启动会回放 ~/.dsh/sessions 全部会话（V8 展开约 10×），体积越大内存越吃紧。定期把巨型/旧会话移出到归档可显著降低启动内存。'),
+    React.createElement('div', { className: 'vsm-panel-head' },
+      React.createElement('div', null,
+        React.createElement('h3', { className: 'vsm-panel-title' }, '会话性能'),
+        React.createElement('p', { className: 'vsm-panel-desc' }, 'DSH 启动会回放全部会话，体积越大内存越吃紧；把巨型或旧会话移进归档能明显减少启动占用。'))),
     error ? React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, error) : null,
     summaryCards,
     React.createElement('section', { className: 'vsm-panel' },

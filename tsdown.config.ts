@@ -42,6 +42,9 @@ const HOST_EXTERNALS = [
   '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-settings',
+  // 内置 Claude Code 预设的压缩后端在运行期用 loader.import 取它的 BasicCompactionEngine 基类；
+  // 本包不依赖该包（由 DSH 安装目录提供），构建时必须外置，否则解析失败。
+  '@deepseek-ai/dsh-compaction-basic',
 ]
 
 /** Virtual-id wrapper keeping plain CSS away from tsdown's own css pipeline. */
@@ -173,7 +176,14 @@ function hostConfig(): UserConfig {
   return {
     name: `${ID}/host`,
     // Object form pins the output name (array form would emit index.mjs).
-    entry: { index: 'src/index.ts' },
+    // 除插件本体外，还产出内置 Claude Code 预设的两个模块：宿主按
+    // `dsh-vscode-mode/claude-preset` 与 `dsh-vscode-mode/claude-preset/compaction`
+    // 加载（见 cordis.patch.yml 的 preset-claude-code 声明与 package.json exports）。
+    entry: {
+      index: 'src/index.ts',
+      'claude-preset': 'src/claudePreset.ts',
+      'claude-preset-compaction': 'src/claudePresetCompaction.ts',
+    },
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',
@@ -185,8 +195,8 @@ function hostConfig(): UserConfig {
     // zod 只用于 session projection 的 schema 契约：打进 host 产物，避免安装环境缺依赖时插件整体加载失败。
     noExternal: ['zod'],
     outputOptions: {
-      // Force lib/index.js (package.json main/exports point there).
-      entryFileNames: 'index.js',
+      // Force lib/<entry>.js: package.json main/exports point at those names.
+      entryFileNames: '[name].js',
     },
   }
 }

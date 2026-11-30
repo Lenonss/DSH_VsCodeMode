@@ -1,7 +1,23 @@
 /** 项目 MCP agent 隔离与项目选择纯函数测试。作者 ddj 2026年08月22号 */
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({ Button: 'button', Input: 'input' }))
+// 官方 UI 原语桩。图标导出必须是函数：src/client/ui/icons.ts 在模块加载期按名探测候选图标，
+// 缺一个就会在导入期抛 “No 'IconXxx' export is defined on the mock”。
+// 工厂会被 vitest 提升到文件顶部，所以桩只能内联，不能引用外部常量。
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Button: 'button',
+  Input: 'input',
+  IconFolderClose16: () => null,
+  IconFolderOpen16: () => null,
+  IconFolderOpenOutline16: () => null,
+  IconRefreshOutline16: () => null,
+  IconSearchOutline16: () => null,
+  IconListPenOutline16: () => null,
+  IconCodeOutline16: () => null,
+  IconBranchOutline16: () => null,
+  FileTypeIcon: () => null,
+  classifyFileType: () => 'other',
+}))
 import { denyTools, isProjectEntry, matchWorkspace, normalizePath } from '../src/mcpIsolation.js'
 import { filterProjects } from '../src/client/ui/McpSettings.js'
 

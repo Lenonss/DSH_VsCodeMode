@@ -60,9 +60,9 @@ export function UniverCacheSettings(props: { getSession: () => string | undefine
     } catch (error) { if (generation === sequence.current) setMessage(String(error)) }
     finally { if (generation === sequence.current) setBusy(false) }
   }
-  return React.createElement('section', { className: 'edrv-uv-cache-settings' },
-    React.createElement('h3', null, 'Univer 工作区缓存'),
-    React.createElement('p', null, '缓存可能包含唯一的未导出编辑，不自动清除。服务占用时跳过，不自动停服务。'),
+  return React.createElement('section', { className: 'edrv-uv-cache-settings vsm-panel' },
+    React.createElement('h3', { className: 'vsm-panel-title' }, 'Univer 工作区缓存'),
+    React.createElement('p', { className: 'vsm-panel-desc' }, '缓存可能包含唯一的未导出编辑，所以不自动清除；服务占用时跳过，不自动停服务。'),
     cache ? React.createElement('p', { title: cache.root }, cache.workspace + ' · ' + cache.entries.length + ' 项 · ' + sizeLabel(cache.entries.reduce((sum, entry) => sum + entry.bytes, 0))) : null,
     React.createElement(Button, { disabled: busy, onClick: refresh }, '刷新'),
     React.createElement(Button, { disabled: busy || !cache?.writable || !selected.size, onClick: clean }, '清理所选'),

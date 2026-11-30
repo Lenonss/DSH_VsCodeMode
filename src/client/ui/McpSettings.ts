@@ -8,7 +8,7 @@
  */
 import React from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import { SettingRow, SettingNotice } from './SettingsUi.js'
+import { SettingRow, SettingGroup, SettingNotice } from './SettingsUi.js'
 import { rpc } from '../rpc.js'
 import type { MpcProject, MpcServer } from '../../shared/mcp.js'
 import { configOf } from '../mcpForm.js'
@@ -27,6 +27,8 @@ import { LspSettings } from './LspSettings.js'
 import { PerfSettings } from './PerfSettings.js'
 import { IntegrationSettings } from './IntegrationSettings.js'
 import { AiSettings } from './AiSettings.js'
+import { ModeSettings } from './ModeSettings.js'
+import { IconTabGeneral, IconTabEditor, IconTabIntegration, IconTabMcp, IconTabLanguage, IconTabDiag } from './icons.js'
 import { UniverCacheSettings } from '../univer/UniverCacheSettings.js'
 
 const EMPTY = { serverName: '', transport: 'stdio', command: '', args: '', cwd: '', url: '', headers: '', startup: 'on-demand', sharing: 'agent', startupTimeoutMs: 60000 }
@@ -132,10 +134,25 @@ function ProjectGroup({ project, busy, onAdd, onRefresh, onToggle, onRemove, onC
   return React.createElement('section', { className: 'vsm-project' }, head, body)
 }
 
-/** 通用设置：选择当前对话文件链接的打开器 + 开发形态开关 + 编辑器布局（侧边栏最小宽度）+ 官方快捷键入口。 */
-function GeneralSettings({ registry, getShortcuts }) {
+/** 通用设置的分组 id（页面按页签只渲染自己那几组）。 */
+const GENERAL_GROUPS = ['fileopen', 'editor', 'native', 'interaction', 'capture', 'shortcuts', 'install', 'svn', 'integration']
+
+/** 顶层页签：等宽图标条，顺序即展示顺序。 */
+const SETTINGS_TABS = [
+  { id: 'general', label: '通用', icon: IconTabGeneral },
+  { id: 'editor', label: '编辑器', icon: IconTabEditor },
+  { id: 'integrations', label: '集成', icon: IconTabIntegration },
+  { id: 'mcp', label: 'MCP', icon: IconTabMcp },
+  { id: 'language', label: '语言与 AI', icon: IconTabLanguage },
+  { id: 'diag', label: '诊断', icon: IconTabDiag },
+]
+
+/** 通用设置：文件打开器 + 编辑器布局 + 交互开关 + 改动捕获 + 快捷键 + 安装更新 + SVN/系统集成。 */
+function GeneralSettings({ registry, getShortcuts, groups = GENERAL_GROUPS }) {
+  /** @author ddj 2026年11月30号 @param id 分组 id. @returns 该分组是否在本页渲染。 */
+  const show = (id) => groups.includes(id)
   const [tool, setTool] = React.useState(AUTO_OPEN_TOOL)
-  const [busy, setBusy] = React.useState(false)
+  const [busyKey, setBusyKey] = React.useState('')
   const [error, setError] = React.useState('')
   const [devForm, setDevForm] = React.useState(null)
   const [devBusy, setDevBusy] = React.useState(false)
@@ -159,6 +176,8 @@ function GeneralSettings({ registry, getShortcuts }) {
   const loading = !snapshot || snapshot.status === 'loading'
   const unavailable = snapshot?.status === 'unavailable' || !settings
   const notReady = snapshot?.status !== 'ready'
+  /** 全部控件共用的禁用判据（不含写入中：写入只锁当前那一行）。 */
+  const fieldDisabled = loading || unavailable || notReady || snapshot?.writable === false
   React.useEffect(() => {
     const onChange = () => {
       const snap = settings?.getSnapshot?.()
@@ -182,16 +201,16 @@ function GeneralSettings({ registry, getShortcuts }) {
     }).catch(() => { /* 开发形态查询失败静默 */ })
   }, [])
   const save = (value) => {
-    setTool(value); setBusy(true); setError('')
-    if (!settings?.set) { setError('设置服务不可用'); setBusy(false); return }
-    settings.set('fileOpenTool', value).catch((e) => setError(String(e))).finally(() => setBusy(false))
+    setTool(value); setBusyKey('fileOpenTool'); setError('')
+    if (!settings?.set) { setError('设置服务不可用'); setBusyKey(''); return }
+    settings.set('fileOpenTool', value).catch((e) => setError(String(e))).finally(() => setBusyKey(''))
   }
   /** 提交侧边栏最小宽度（归一化夹取 180–560 后持久化）。 */
   const saveMinW = (raw) => {
     const next = normalizeSidebarMinWidth(raw)
-    setMinW(next); setBusy(true); setError('')
-    if (!settings?.set) { setError('设置服务不可用'); setBusy(false); return }
-    settings.set('sidebarMinWidth', next).catch((e) => setError(String(e))).finally(() => setBusy(false))
+    setMinW(next); setBusyKey('sidebarMinWidth'); setError('')
+    if (!settings?.set) { setError('设置服务不可用'); setBusyKey(''); return }
+    settings.set('sidebarMinWidth', next).catch((e) => setError(String(e))).finally(() => setBusyKey(''))
   }
   /** 结束输入（blur/Enter）时提交草稿。 */
   const commitMinW = () => {
@@ -202,9 +221,9 @@ function GeneralSettings({ registry, getShortcuts }) {
   /** 提交页签数量上限（归一化夹取 0–50 后持久化；0 = 不限制）。 */
   const saveLimit = (raw) => {
     const next = normalizeMaxOpenEditors(raw)
-    setLimit(next); setBusy(true); setError('')
-    if (!settings?.set) { setError('设置服务不可用'); setBusy(false); return }
-    settings.set('maxOpenEditors', next).catch((e) => setError(String(e))).finally(() => setBusy(false))
+    setLimit(next); setBusyKey('maxOpenEditors'); setError('')
+    if (!settings?.set) { setError('设置服务不可用'); setBusyKey(''); return }
+    settings.set('maxOpenEditors', next).catch((e) => setError(String(e))).finally(() => setBusyKey(''))
   }
   /** 结束输入（blur/Enter）时提交页签上限草稿。 */
   const commitLimit = () => {
@@ -215,9 +234,9 @@ function GeneralSettings({ registry, getShortcuts }) {
   /** 提交原生打开范围（逗号分隔后缀；空串回落默认让位清单后持久化）。 */
   const saveNative = (raw) => {
     const next = String(raw ?? '').trim() || DEFAULT_NATIVE_CSV
-    setNativeSaved(next); setNativeDraft(null); setBusy(true); setError('')
-    if (!settings?.set) { setError('设置服务不可用'); setBusy(false); return }
-    settings.set('nativeOpenExts', next).catch((e) => setError(String(e))).finally(() => setBusy(false))
+    setNativeSaved(next); setNativeDraft(null); setBusyKey('nativeOpenExts'); setError('')
+    if (!settings?.set) { setError('设置服务不可用'); setBusyKey(''); return }
+    settings.set('nativeOpenExts', next).catch((e) => setError(String(e))).finally(() => setBusyKey(''))
   }
   /** 结束输入（blur/Enter）时提交原生打开范围草稿。 */
   const commitNative = () => {
@@ -235,18 +254,18 @@ function GeneralSettings({ registry, getShortcuts }) {
    */
   const saveToggle = (key, value, apply) => {
     apply(value)
-    setBusy(true)
+    setBusyKey(key)
     setError('')
     if (!settings?.set) {
       setError('设置服务不可用')
       apply(!value)
-      setBusy(false)
+      setBusyKey('')
       return
     }
     settings.set(key, value).catch((e) => {
       setError(String(e))
       apply(!value)
-    }).finally(() => setBusy(false))
+    }).finally(() => setBusyKey(''))
   }
   const closeDevForm = () => {
     if (!window.confirm('关闭开发形态：插件将切换为正式版安装（版本依赖 + 删除工作区链接），pnpm 装配后需重启 DSH 生效。确认关闭？')) return
@@ -311,98 +330,100 @@ function GeneralSettings({ registry, getShortcuts }) {
 
     unavailable && React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, '设置服务暂不可用，当前使用自动选择。'),
     error && React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, error),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '文件打开'),
-      React.createElement('div', { className: 'vsm-panel-body' },
-        React.createElement('label', { className: 'vsm-general-row' }, React.createElement('span', null, '文件链接使用工具'), React.createElement('select', { value: currentOption, disabled: loading || unavailable || notReady || busy || snapshot?.writable === false, onChange: (event) => save(event.target.value) }, options.map((item) => React.createElement('option', { key: item.id, value: item.id }, item.label))), loading && React.createElement('small', null, '读取中…')),
-
-      ),
-    ),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '编辑器'),
-      React.createElement('div', { className: 'vsm-panel-body' },
-        React.createElement(SettingRow, { label: '侧边栏最小宽度', description: '180–560 px；拖拽低于此宽度时自动隐藏。' },
-          React.createElement(Input, {
-            type: 'number', min: 180, max: 560, step: 10,
-            value: minDraft ?? minW,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            title: '180–560 px；拖拽侧边栏低于该宽度时自动隐藏',
-            onChange: (event) => setMinDraft(event.target.value),
-            onBlur: commitMinW,
-            onKeyDown: (event) => { if (event.key === 'Enter') commitMinW() },
-          })),
-        React.createElement(SettingRow, { label: '页签数量上限', description: '0 表示不限制；超限时关闭最久未使用的页签，固定页签除外。' },
-          React.createElement(Input, {
-            type: 'number', min: 0, max: EDITOR_LIMIT_CEIL, step: 1,
-            value: limitDraft ?? limit,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            title: '0 = 不限制；超出上限时自动关闭最久未使用的页签（固定页签不受影响）',
-            onChange: (event) => setLimitDraft(event.target.value),
-            onBlur: commitLimit,
-            onKeyDown: (event) => { if (event.key === 'Enter') commitLimit() },
-          })),
-        React.createElement(SettingRow, { label: '原生预览文件类型', description: '后缀以逗号分隔；留空恢复默认 Office 与二进制类型。CSV、TSV 需显式加入。' },
-          React.createElement(Input, {
-            type: 'text',
-            value: nativeDraft ?? nativeSaved,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            title: '逗号分隔后缀（如 doc,xlsx）：文件树点击命中时用 DSH 官方预览原生打开；留空 = 默认让位清单（Office + 不可预览二进制）',
-            placeholder: 'doc,xlsx,…（留空恢复默认）',
-            onChange: (event) => setNativeDraft(event.target.value),
-            onBlur: commitNative,
-            onKeyDown: (event) => { if (event.key === 'Enter') commitNative() },
-          })),
-      ),
-    ),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '交互'),
-      React.createElement('div', { className: 'vsm-panel-body' },
-        React.createElement(SettingRow, { label: '引用接入', description: '资源管理器拖入的文件、编辑器里复制的行选区、粘贴的文件会落成对话引用 chip；关闭后完全走原生行为。' },
-          React.createElement('input', {
-            type: 'checkbox', checked: refIntakeOn,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            onChange: (event) => saveToggle('refIntake', event.target.checked, setRefIntakeOn),
-          })),
-        React.createElement(SettingRow, { label: '搜索替换', description: '搜索面板显示替换入口（先预览命中再确认写盘）；关闭后只保留搜索。' },
-          React.createElement('input', {
-            type: 'checkbox', checked: searchReplaceOn,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            onChange: (event) => saveToggle('searchReplace', event.target.checked, setSearchReplaceOn),
-          })),
-      ),
-    ),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '改动捕获'),
-      React.createElement('div', { className: 'vsm-panel-body' },
-        React.createElement(SettingRow, { label: '实时跟随', description: '只跟随 AI 文件工具动过的文件：AI 一改就开窗，窗口内的保存与脚本改动都并进同一条差异；没被 AI 动过的文件不产生记录。' },
-          React.createElement('input', {
-            type: 'checkbox', checked: extWatchOn,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            onChange: (event) => saveToggle('externalWatch', event.target.checked, setExtWatchOn),
-          })),
-        React.createElement(SettingRow, { label: '定期校准', description: '启动时与每 10 分钟把开窗文件与磁盘对齐一次，补齐漏掉的监听事件；关闭后仍可手动校准。' },
-          React.createElement('input', {
-            type: 'checkbox', checked: extScanOn,
-            disabled: loading || unavailable || notReady || busy || snapshot?.writable === false,
-            onChange: (event) => saveToggle('externalScan', event.target.checked, setExtScanOn),
-          })),
-      ),
-    ),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '快捷键'),
-      React.createElement('div', { className: 'vsm-panel-body' },
-        React.createElement('label', { className: 'vsm-general-row' },
-          React.createElement('span', null, '键位配置',
-            React.createElement('small', { className: 'vsm-devform-note' },
-              '在官方快捷键面板统一配置插件与 DSH 命令，支持录键、冲突检查及恢复默认。')),
-          React.createElement(Button, { variant: 'outline', size: 'sm', onClick: openShortcuts }, '配置快捷键')),
-        kbMessage && React.createElement('small', { className: 'vsm-devform-msg' }, kbMessage)),
-    ),
-    React.createElement('section', { className: 'vsm-panel' },
-      React.createElement('h3', { className: 'vsm-panel-title' }, '安装与更新'),
-      React.createElement('div', { className: 'vsm-panel-body' }, devFormRow, updateRow)),
-    React.createElement(SvnSettingsSection, null),
-    React.createElement(IntegrationSettings, null),
+    show('fileopen') && React.createElement(SettingGroup, {
+      title: '文件打开',
+      description: '对话里的文件链接点开时用哪个工具打开。',
+    }, React.createElement(SettingRow, {
+      label: '文件链接使用工具',
+      description: '「自动选择」按当前已注册的工具挑一个；也可以固定到某个编辑器。',
+    }, React.createElement('select', {
+      className: 'vsm-select',
+      value: currentOption,
+      disabled: fieldDisabled || busyKey === 'fileOpenTool',
+      onChange: (event) => save(event.target.value),
+    }, options.map((item) => React.createElement('option', { key: item.id, value: item.id, title: item.description ?? item.label }, item.label))))),
+    show('editor') && React.createElement(SettingGroup, {
+      title: '编辑器布局',
+      description: '侧栏宽度与打开的页签上限。',
+    },
+      React.createElement(SettingRow, { label: '侧边栏最小宽度', kind: 'numeric', description: '180–560 px；拖窄到这个宽度以下时侧栏自动收起。' },
+        React.createElement(Input, {
+          type: 'number', min: 180, max: 560, step: 10,
+          value: minDraft ?? minW,
+          disabled: fieldDisabled || busyKey === 'sidebarMinWidth',
+          title: '180–560 px；拖拽侧边栏低于该宽度时自动隐藏',
+          onChange: (event) => setMinDraft(event.target.value),
+          onBlur: commitMinW,
+          onKeyDown: (event) => { if (event.key === 'Enter') commitMinW() },
+        })),
+      React.createElement(SettingRow, { label: '页签数量上限', kind: 'numeric', description: '0 表示不限制；超限时关掉最久没用的页签，固定页签除外。' },
+        React.createElement(Input, {
+          type: 'number', min: 0, max: EDITOR_LIMIT_CEIL, step: 1,
+          value: limitDraft ?? limit,
+          disabled: fieldDisabled || busyKey === 'maxOpenEditors',
+          title: '0 = 不限制；超出上限时自动关闭最久未使用的页签（固定页签不受影响）',
+          onChange: (event) => setLimitDraft(event.target.value),
+          onBlur: commitLimit,
+          onKeyDown: (event) => { if (event.key === 'Enter') commitLimit() },
+        }))),
+    show('native') && React.createElement(SettingGroup, {
+      title: '原生预览',
+      description: '这些后缀在文件树里点开时走 DSH 官方预览，而不是编辑器。',
+    }, React.createElement(SettingRow, { label: '原生预览文件类型', kind: 'long', description: '后缀以逗号分隔；留空恢复默认 Office 与二进制类型，CSV、TSV 需显式加入。' },
+      React.createElement(Input, {
+        type: 'text',
+        value: nativeDraft ?? nativeSaved,
+        disabled: fieldDisabled || busyKey === 'nativeOpenExts',
+        title: '逗号分隔后缀（如 doc,xlsx）：文件树点击命中时用 DSH 官方预览原生打开；留空 = 默认让位清单（Office + 不可预览二进制）',
+        placeholder: 'doc,xlsx,…（留空恢复默认）',
+        onChange: (event) => setNativeDraft(event.target.value),
+        onBlur: commitNative,
+        onKeyDown: (event) => { if (event.key === 'Enter') commitNative() },
+      }))),
+    show('interaction') && React.createElement(SettingGroup, {
+      title: '交互',
+      description: '拖拽、复制、粘贴与搜索面板的额外能力，关掉即回到 DSH 原生行为。',
+    },
+      React.createElement(SettingRow, { label: '引用接入', kind: 'switch', description: '拖入的文件、复制的行选区、粘贴的文件会落成对话引用 chip。' },
+        React.createElement('input', {
+          type: 'checkbox', checked: refIntakeOn,
+          disabled: fieldDisabled || busyKey === 'refIntake',
+          onChange: (event) => saveToggle('refIntake', event.target.checked, setRefIntakeOn),
+        })),
+      React.createElement(SettingRow, { label: '搜索替换', kind: 'switch', description: '搜索面板显示替换入口：先预览命中，再确认写盘。' },
+        React.createElement('input', {
+          type: 'checkbox', checked: searchReplaceOn,
+          disabled: fieldDisabled || busyKey === 'searchReplace',
+          onChange: (event) => saveToggle('searchReplace', event.target.checked, setSearchReplaceOn),
+        }))),
+    show('capture') && React.createElement(SettingGroup, {
+      title: '改动捕获',
+      description: 'AI 改了文件之后，编辑器窗口怎么跟上磁盘。',
+    },
+      React.createElement(SettingRow, { label: '实时跟随', kind: 'switch', description: '只跟随 AI 文件工具动过的文件；没被 AI 动过的文件不产生记录。' },
+        React.createElement('input', {
+          type: 'checkbox', checked: extWatchOn,
+          disabled: fieldDisabled || busyKey === 'externalWatch',
+          onChange: (event) => saveToggle('externalWatch', event.target.checked, setExtWatchOn),
+        })),
+      React.createElement(SettingRow, { label: '定期校准', kind: 'switch', description: '启动时与每 10 分钟把开窗文件和磁盘对齐一次，补齐漏掉的监听事件。' },
+        React.createElement('input', {
+          type: 'checkbox', checked: extScanOn,
+          disabled: fieldDisabled || busyKey === 'externalScan',
+          onChange: (event) => saveToggle('externalScan', event.target.checked, setExtScanOn),
+        }))),
+    show('shortcuts') && React.createElement(SettingGroup, {
+      title: '快捷键',
+      description: '键位统一由 DSH 官方快捷键机制管理，这里只通往那个面板。',
+    }, React.createElement(SettingRow, { label: '键位配置', description: '录键、冲突检查与恢复默认都在官方面板里。' },
+      React.createElement(Button, { variant: 'outline', size: 'sm', onClick: openShortcuts }, '配置快捷键')),
+      kbMessage && React.createElement('small', { className: 'vsm-devform-msg' }, kbMessage)),
+    show('install') && React.createElement(SettingGroup, {
+      title: '安装与更新',
+      description: '当前安装形态与版本来源。',
+    }, devFormRow, updateRow),
+    show('svn') && React.createElement(SvnSettingsSection, null),
+    show('integration') && React.createElement(IntegrationSettings, null),
   )
 }
 
@@ -814,20 +835,32 @@ export function McpSettings(props) {
   let body
   if (tab === 'mcp' && loading) body = React.createElement('div', { className: 'vsm-mcp-empty' }, '正在读取 MCP 服务…')
   else if (tab === 'general') body = React.createElement(React.Fragment, null,
-    React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts }),
-    React.createElement(UniverCacheSettings, { getSession: props?.getMcpSession ?? (() => undefined) }))
+    React.createElement(SettingGroup, { title: '新对话', description: '新开的对话默认用哪种模式。' },
+      React.createElement(ModeSettings, null)),
+    React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['fileopen', 'shortcuts'] }))
+  else if (tab === 'editor') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['editor', 'native', 'interaction', 'capture'] })
+  else if (tab === 'integrations') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install', 'svn', 'integration'] })
   else if (tab === 'mcp') body = React.createElement(McpManagePanel, { servers, projects, busy, draft, edit, resetDraft,
     saveGlobal, saveProject, connectProject, policyProject,
     refreshGlobal, toggleGlobal, removeGlobal, refreshProject, toggleProject, removeProject })
-  else if (tab === 'compat') body = React.createElement(CompatSection, { getSummary: compatSummary })
-  else if (tab === 'lsp') body = React.createElement(LspSettings, null)
-  else if (tab === 'ai') body = React.createElement(AiSettings, null)
-  else body = React.createElement(PerfSettings, null)
+  else if (tab === 'language') body = React.createElement(React.Fragment, null,
+    React.createElement(LspSettings, null),
+    React.createElement(AiSettings, null))
+  else body = React.createElement(React.Fragment, null,
+    React.createElement(PerfSettings, null),
+    React.createElement(CompatSection, { getSummary: compatSummary }),
+    React.createElement(UniverCacheSettings, { getSession: props?.getMcpSession ?? (() => undefined) }))
   return React.createElement('section', { className: 'vsm-mcp-page' },
-    React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、开发工具与系统集成。'))),
+    React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、新对话模式与系统集成。'))),
     React.createElement('nav', { className: 'vsm-mcp-tabs', 'aria-label': 'VSCodeMode 设置分类' },
-      [['general', '通用'], ['mcp', 'MCP 管理'], ['lsp', '语言服务器'], ['ai', 'AI 补全'], ['perf', '性能优化'], ['compat', '兼容性']].map(([id, label]) =>
-        React.createElement('button', { key: id, type: 'button', className: tab === id ? 'active' : '', 'aria-current': tab === id ? 'page' : undefined, 'aria-controls': 'vsm-settings-content', onClick: () => setTab(id) }, label))),
+      SETTINGS_TABS.map((item) => React.createElement('button', {
+        key: item.id,
+        type: 'button',
+        className: tab === item.id ? 'active' : '',
+        'aria-current': tab === item.id ? 'page' : undefined,
+        'aria-controls': 'vsm-settings-content',
+        onClick: () => setTab(item.id),
+      }, React.createElement(item.icon, { size: 13 }), React.createElement('span', null, item.label)))),
     tab === 'mcp' && React.createElement(SettingNotice, { message: error, error: true }),
     React.createElement('div', { className: 'vsm-settings-content', id: 'vsm-settings-content' }, body),
   )
