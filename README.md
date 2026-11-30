@@ -708,13 +708,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.43.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.50.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.43.0
+dsh plugin --profile web add dsh-vscode-mode@0.50.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.43.0/dsh-vscode-mode-0.43.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.50.1/dsh-vscode-mode-0.50.1.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1101,6 +1101,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.50.1 | 插件自建会话不再掉进「未分组」（主体在 0.50.0 生效，本版补自检与说明）：DSH 的 `session/create` 里 `workspaceId` 与 `cwd` 互斥，插件三处新建会话（AI 深度分析旁路、快捷菜单、SVN 面板）原来只传 `cwd`，会话不进任何工作区的 `sessionIds`，侧栏只能落到「未分组」且没有补挂接口、不会自愈；现在按 `normalizeWsPath` 口径反查已注册工作区，命中就改传 `workspaceId`，主路径 / legacy / wire 三条通道共用一份载荷，`cwd` 只是工作区子目录时不硬挂（避免把工作目录抬到工作区根）。本版在建成后回读一次工作区成员，没挂上就打一条 `[dsh-vscode-mode] 会话未挂进工作区`，下次再漏不用等侧栏发现。已经漏登记的历史会话不会追溯处理 |
 | v0.47.0 | 官方 MCP 接入与按版本分线：DSH `>= 0.2.3-alpha.3` 起不再装配项目 MCP 运行时、隔离层与 `discover_project_mcp`（`src/officialMcp.ts` 单一闸门，客户端经 `mcp.official` 读同一结论，探测不到版本按旧版走）；设置「MCP」页签换成官方连接器映射（打开插件页按钮 + `mcpManager` 只读状态）；会话行标记与悬浮详情改读官方台账（全局健康摘要，只有失败或连接中才出现）；技能按版本二选一（新增 `dsh-vscodemode-mcp-connectors`，旧的只在旧版可见，闸门落定后 `control.invalidate()`）。代价：这条线上不再读项目 `.mcp.json`，要保留的服务器改到连接器里配 |
 | v0.39.0 | 差异检测改为「AI 追踪窗口」：只有 `edit` / `write` / `apply_patch` / `str_replace_editor` / `ops_*` 写工具确认改动的文件才开窗，基线取写前磁盘内容；窗口内 Unity、脚本、编辑器保存的改动全部并进同一条差异；Keep / Undo 处理完或内容回到基线即关窗，之后的改动不再生成记录。外部跟随器不再为任何新路径建档（Unity 重写 `index.json`、生成 `.meta` 不再变成待审）；官方 `workspaceChanges` 快照按追踪集合过滤，未开窗文件不落库；关窗路径的覆盖集压住官方旧行与旧工具记录。迁移 v7 一次性清空旧待审、官方快照与旧工具活跃行（不做同步备份），归档批次保留；设置页「实时跟随 / 定期校准」，审查面板按钮改为「校准一次」。取舍：bash / 代码生成器 / MCP 直接写盘不追踪 |
 | v0.37.0 | 计划页「回复并执行」改为先把答复 steer 进 agent 当前回合、再结算审批，批准与答复落在同一次模型请求里（不再出现「agent 先跑、答复下一回合才到」）；steer 失败不结算审批、批准失败重试不重复发答复。幽灵待审记录治理：`edrv.pending.purge` 按通道 + 基线可信度 + 时间窗清理（已判定过的条目一律保留，dryRun 只报数，删后按需 VACUUM）；采集侧拿不到版本库状态时，首次见到的路径必须有「确实刚被写过」的 mtime 证据才建档，读文件不再被误认成改文件，版本库状态不可用的原因按工作区节流写进缺口。归档库每日清理：启动时按保留期 30 天 + 每文件 20 批 + 撤销栈 10 步回收（未判完的整批跳过，真删前留一份 `.before-purge.bak`），另有 `edrv.archive.purge` 手动 dryRun/真删入口 |

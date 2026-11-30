@@ -41,46 +41,21 @@
   `currentGeneration`、`listSkills` 的 generation 参数与装配期切换缓存那一段）。
 - `skills/dsh-vscodemode-mcp/`（旧版自管 MCP 的技能）删除，只留 `dsh-vscodemode-mcp-connectors`。
 
-## 四、插件自建会话不再掉进「未分组」
-
-DSH 的 `session/create` 里 `workspaceId` 与 `cwd` 互斥，传哪个走哪条。插件新建会话的三处调用
-（AI 深度分析旁路会话、快捷菜单 `ensureSession`、SVN 面板）原来都只传 `cwd`，网关只把会话建在
-那个目录、完全不挂载工作区，会话不进任何 workspace 的 `sessionIds`，侧栏只能归到「未分组」；
-而 DSH 的补登记只在首次初始化跑一次，之后没有「把已有会话加进工作区」的接口，漏了就不会自愈。
-
-| 位置 | 改动 |
-| --- | --- |
-| `addToConversation.ts` | 新增 `workspaceIdOf` 按 `normalizeWsPath` 口径反查已注册工作区，命中就改传 `workspaceId`；`createPayloadOf` 保证两者只传一个 |
-| `newDraftSession` | 主路径 `sessions.create`、legacy `remote.session`、wire 直调三条通道共用同一份载荷，不会出现「主路径带 workspaceId、兜底退回 cwd」 |
-| `startDraftSession` | 新增可选 `workspaceId`，调用方已知就优先用它，不再按 cwd 反查 |
-| 建会话后 | 回读一次工作区成员，没挂上就打 `[dsh-vscode-mode] 会话未挂进工作区`（只在快照确实给出 `sessionIds` 数组时判断，不放假警报） |
-| `openFlow.ts` | `spawnInWorkspace` 的回落分支不再丢掉调用方算好的 `workspaceId` |
-
-只认路径完全相同：传 `workspaceId` 会让网关把会话 cwd 取成工作区路径，`cwd` 只是工作区子目录时
-硬挂会把工作目录抬到工作区根，副作用大于收益，故不匹配、继续只传 `cwd`。
-
-未覆盖：已经漏登记的 31 个历史会话不会被追溯处理。补它们要先退出 DSH 再改
-`~/.dsh/storages/workspace.json`（该文件只有进程内写者，运行期间手改会被内存旧状态覆盖）。
-
-## 五、体积变化
+## 四、体积变化
 
 | 产物 | 0.49.0 | 0.50.0 |
 | --- | --- | --- |
-| `lib/index.js` | 1,700,378 | 1,585,557 |
-| `lib/client.js` | 1,401,788 | 1,132,933 |
+| `lib/index.js` | 1,700,378 | 1,588,928 |
+| `lib/client.js` | 1,401,788 | 1,132,641 |
 | `lib/client.excel.js` | 11,600,224 | 11,384,075 |
 
-host 少 115 KB，客户端主产物少 269 KB（主要是 MCP 管理面板与其样式）。
+host 少 111 KB，客户端主产物少 269 KB（主要是 MCP 管理面板与其样式）。
 
 ## 验证
 
 - `npx tsc -p tsconfig.json --noEmit`：0 error
-- 定向单测：`svnAiPlan`(41) / `addToConversation`(85) / `openFlow`(20) / `svnDeepTask`(16)，162 passed
-  （`svnAiPlan` 里 7 个 `newDraftSession` 用例锁住新契约：命中工作区改传 `workspaceId`、已知
-  `workspaceId` 优先、wire 直调同样带、子目录不硬挂、无关目录不编造、自检 warn 有/无）
-- 全量 `npm test`：368 个文件通过 / 1 跳过，4441 passed / 15 skipped，退出码 0
-- `npm run build`：host + 5 chunk 正常，`check-client-artifacts` 通过；`lib/client.js` 1,132,933 字节
-- `clientArtifacts`(16) / `mcpSettings`(6) / `skills`(32) 等 MCP 下线相关单测同批通过
+- 定向单测：`clientArtifacts`(16) / `mcpSettings`(6) / `skills`(32) / 其余受影响文件共 57 passed / 2 skipped
+- `pnpm build`：host + 5 chunk 正常，`check-client-artifacts` 通过（已无 fallback 断言）
 - 删除的测试：`mcpForm`、`mcpIsolation`、`mcpPool`、`mcpPoolStall`、`mcpRuntime`、`mcpStatus`
   （随被测代码一并移除）
 
@@ -89,9 +64,7 @@ host 少 115 KB，客户端主产物少 269 KB（主要是 MCP 管理面板与�
 1. 设置 → VSCodeMode → MCP 页签仍是「MCP 已交给官方连接器」与官方状态列表；
 2. 侧栏会话行的 MCP 角标只有官方口径（失败 ⚠ / 连接中 ◌）；
 3. 设置页其余五个页签正常；
-4. 插件日志不再出现 MCP 运行时装配行，改为一行「MCP 由官方连接器管理」；
-5. 用 SVN 面板或快捷菜单新建一次会话，侧栏应直接出现在对应工作区分组下，不再落「未分组」；
-   Console 不应出现「会话未挂进工作区」。
+4. 插件日志不再出现 MCP 运行时装配行，改为一行「MCP 由官方连接器管理」。
 
 ## 回滚
 
