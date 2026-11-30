@@ -17,6 +17,12 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
   改成指针移动 > 4px 才接管平移。
   **坑（pack lint 只认 ASCII 句号）**：`/[.?!]$/` 让所有中文主张恒被劝告「write a full sentence」；补 `。！？…` 后
   本仓计划页告警 7 条 → 1 条（剩下的 3 层位置主张按上游规则只写 `file:line`，属预期）。
+  **本轮闭环（提交 `d9035bd`、tag `v0.51.0`）**：三门 typecheck 0 / vitest 370 文件（369 通过 + 1 跳过）、
+  4471 用例（4456 通过 / 15 跳过）32.77s / `node --test` 9/9 / build `index.js` 1,589,582 B + `client.js` 1,132,933 B；
+  CI `46400642779` 绿、Release `46400667175` **一次全绿 9m36s**（Publish 与 Verify 均 success，无需重跑）；
+  registry `0.51.0` `gitHead=d9035bd`、latest=0.51.0、fileCount 855、SRI/shasum 与下载实包逐字节一致；
+  npm 实包 17,913,398 B / GH asset 17,913,623 B，855 条里只有 `lib/client.js` 不同（**同长 1,128,095**、仅内容不同，
+  仍是 publish 重跑 prepare 的 minify 顺序），技能运行时与示例文件两份完全相同。
 - 2026-11-30 实录（v0.50.1 建会话自检 + 补记 0.50.0 漏写的修复；基线 v0.50.0 @ `667b70b`，发布提交 `1109d39`）。
   **教训（已发布版本的说明事后不要再改）**：0.50.0 的代码里早有 `workspaceIdOf` 三通道修复，发行说明却只写了
   删 MCP 栈；之后一个本地提交把这段折进 `docs/release-0.50.0.md`，等于给已发行版本补内容、与实包对不上。
