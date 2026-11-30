@@ -609,7 +609,20 @@ function buildResponse() {
 
 /* ───────────────────────── chrome: bar, sheet, toc ───────────────────────── */
 let bar, sheetBg;
-function closeSheet() { sheetBg?.remove(); sheetBg = null; }
+/** 弹层里正在检视的图：关闭时要把它搬回原位。 */
+let inspecting = null;
+/** 只移除弹层，不还原检视状态（换一张图时用）。 */
+function dropSheet() { sheetBg?.remove(); sheetBg = null; }
+function closeSheet() {
+  if (inspecting) {
+    const { target, hold, prevWidth, prevTransform } = inspecting;
+    inspecting = null;
+    target.style.width = prevWidth; target.style.transform = prevTransform;
+    target.classList.remove('nw-insp-live');
+    if (hold.parentNode) hold.replaceWith(target);
+  }
+  dropSheet();
+}
 function openSheet(title, bodyNodes, footerNodes) {
   closeSheet();
   sheetBg = h('div', { class: 'nw-sheet-bg', onclick: (e) => { if (e.target === sheetBg) closeSheet(); } },
@@ -743,8 +756,8 @@ function shapePath(shape, x, y, w, hh) {
   }
 }
 function fitFigure(frame, svgEl, W) {
-  const btn = h('button', { class: 'fig-zoom', title: 'View full size', 'aria-label': 'View full size', onclick: (e) => { e.stopPropagation(); const big = svgEl.cloneNode(true); big.style.width = W + 'px'; big.querySelectorAll('[tabindex]').forEach((n) => n.removeAttribute('tabindex')); openSheet('Figure', h('div', { class: 'fig-frame', style: 'overflow:auto;max-height:70vh' }, big)); } }, '⤢');
-  frame.style.position = 'relative'; frame.append(btn);
+  frame.style.position = 'relative';
+  const btn = attachZoom(frame, 'Figure', () => svgEl, { width: W });
   const fit = () => { const avail = frame.clientWidth - 28; const s = clamp(avail / W, 0.5, 1); frame.dataset.scale = s.toFixed(2); svgEl.style.width = (W * s) + 'px'; btn.hidden = s > 0.9; };
   new ResizeObserver(fit).observe(frame); fit();
 }
@@ -1021,6 +1034,7 @@ define('doc-machine', (el) => {
   const head = h('div', { class: 'mc-head' }, h('span', { class: 'mc-kind' }, 'state machine'), h('span', { class: 'mc-title' }, title), h('span', { class: 'mc-meta' }), h('span', { class: 'mc-sp' }));
   const resetBtn = h('button', { class: 'mc-btn', onclick: () => api.reset() }, 'start over'); head.append(resetBtn);
   const say = h('div', { class: 'mc-say' }); const frame = h('div', { class: 'mc-fig' });
+  attachZoom(head, 'State machine', () => frame);
   const evRow = h('div', { class: 'mc-events' }, h('span', { class: 'lbl' }, 'send event →')); const evBtns = {}; evNames.forEach((ev) => { const b = h('button', { class: 'mc-ev', onclick: () => api.fire(ev) }, ev); evBtns[ev] = b; evRow.append(b); });
   evRow.append(h('span', { class: 'mc-hint' }, 'struck-out = not legal from here'));
   const logBox = h('div', { class: 'mc-path' }); const now = h('div', { class: 'mc-now' });
@@ -1098,7 +1112,7 @@ define('doc-machine', (el) => {
 define('doc-tree', (el) => {
   const m = NW.parseTree(srcOf(el)); const tid = el.id || $$('doc-tree').indexOf(el);
   $$(':scope > script', el).forEach((s) => s.remove()); [...el.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
-  const path = [];
+  const path = []; const box = h('div', { class: 'tr-box' });
   m.rows.forEach((r) => {
     path.length = r.depth; path[r.depth] = r.name.replace(/\/$/, '');
     let guide = ''; for (let d = 1; d <= r.depth; d++) guide += d === r.depth ? (r.last[d] ? '└─ ' : '├─ ') : (r.last[d] ? '   ' : '│  ');
@@ -1106,10 +1120,12 @@ define('doc-tree', (el) => {
     const row = h('div', { style: `--tr-depth:${r.depth}`, class: ['tr-row', r.dir && 'dir', r.mark === 'new' && 'add', r.mark === 'gone' && 'rem', r.mark === 'mod' && 'mod', r.mark === 'hl' && 'hl'].filter(Boolean).join(' ') }, h('span', null, h('span', { class: 'tr-guide' }, guide), h('span', { class: 'tr-name' }, r.name)), r.note ? h('span', { class: 'tr-note', title: r.note, html: capHtml(r.note) }) : null);
     const key = `tree:${tid}:${full}`; if (S.comments[key]) row.classList.add('has-comment');
     row.addEventListener('click', () => openComment({ key, label: `${secLabel(el)} › tree › ${full}`, anchor: row, onState: (on) => row.classList.toggle('has-comment', on) }));
-    el.append(row);
+    box.append(row);
   });
+  el.append(box);
   if (el.getAttribute('caption')) el.append(h('div', { class: 'fig-cap tr-cap', html: capHtml(el.getAttribute('caption')) }));
-  if (el.getAttribute('label')) el.prepend(h('div', { class: 'mk-label', style: 'padding:0 12px 4px' }, el.getAttribute('label')));
+  const labelEl = el.getAttribute('label') ? h('div', { class: 'mk-label', style: 'padding:0 12px 4px' }, el.getAttribute('label')) : null;
+  el.prepend(...[labelEl, h('div', { class: 'fig-tools' }, attachZoom(el, 'Tree', () => box))].filter(Boolean));
 });
 
 /* ── doc-mock / doc-shot ──────────────────────────── */
@@ -1137,10 +1153,97 @@ function mountPins(host, layer, keyBase, labelBase, getScale = () => 1, resolveR
       dot.style.cssText = `left:calc(${x}% + ${dx || 0}px);top:calc(${y}% + ${dy || 0}px);width:${size}px;height:${size}px;font-size:${Math.round(size / 2)}px;line-height:${size - 4}px`; }); };
   place(); return place;
 }
-function mockZoomButton(stage, build) { const b = h('button', { class: 'fig-zoom', title: 'View full size', 'aria-label': 'View full size', onclick: (e) => { e.stopPropagation(); openSheet('Mockup', h('div', { style: 'overflow:auto;max-height:72vh' }, build())); } }, '⤢'); stage.append(b); return b; }
+/* ── 图示检视器 ───────────────────────────────────── */
+/* 放大看一张图：把活的节点搬进弹层，关掉再放回原位。计划页签的 iframe 是 sandbox
+   （没有 same-origin、没有 fullscreen），所以既不做 requestFullscreen，也不克隆 DOM：
+   克隆会把监听器留在原节点，副本点了没反应。 */
+function openBigSheet(title, children, footer) {
+  dropSheet();
+  sheetBg = h('div', { class: 'nw-sheet-bg', onclick: (e) => { if (e.target === sheetBg) closeSheet(); } },
+    h('div', { class: 'nw-sheet nw-insp', role: 'dialog', 'aria-label': title },
+      h('header', null, h('h3', null, title), h('button', { class: 'nw-btn', onclick: () => closeSheet() }, 'Close')),
+      h('div', { class: 'body' }, children),
+      footer ? h('footer', null, footer) : null));
+  document.body.append(sheetBg);
+}
+function applyZoom(next) {
+  if (!inspecting) return;
+  const value = clamp(next, 0.4, 3);
+  inspecting.zoom = value;
+  inspecting.target.style.transform = `scale(${value})`;
+  inspecting.box.style.width = Math.round(inspecting.width * value) + 'px';
+  inspecting.box.style.height = Math.round(inspecting.height * value) + 'px';
+  inspecting.label.textContent = Math.round(value * 100) + '%';
+}
+function openInspector(title, target, opts = {}) {
+  if (!target || !target.parentNode) return;
+  closeSheet();
+  const rect = target.getBoundingClientRect();
+  const width = opts.width || target.offsetWidth || Math.round(rect.width) || 480;
+  const height = opts.height || target.offsetHeight || Math.round(rect.height) || 320;
+  const hold = h('div', { class: 'nw-hold', style: `height:${Math.round(rect.height) || height}px` });
+  target.parentNode.insertBefore(hold, target);
+  const prevWidth = target.style.width; const prevTransform = target.style.transform;
+  const box = h('div', { class: 'nw-insp-box' }); const label = h('span', { class: 'nw-zoom-val' }, '100%');
+  const scroll = h('div', { class: 'nw-insp-scroll', tabindex: '0' }, box);
+  if (opts.natural !== false) target.style.width = width + 'px';
+  box.append(target); target.classList.add('nw-insp-live');
+  inspecting = { target, hold, box, label, zoom: 1, width, height, prevWidth, prevTransform };
+  applyZoom(1);
+
+  const footer = [
+    h('button', { class: 'nw-btn', onclick: () => applyZoom(inspecting.zoom - 0.25) }, '−'),
+    label,
+    h('button', { class: 'nw-btn', onclick: () => applyZoom(inspecting.zoom + 0.25) }, '+'),
+    h('button', { class: 'nw-btn', onclick: () => applyZoom(1) }, '1:1'),
+    h('span', { class: 'sp' }),
+    h('span', { class: 'nw-insp-hint' }, '拖动平移 · Ctrl+滚轮缩放 · Esc 关闭'),
+  ];
+  openBigSheet(title || 'Figure', scroll, footer);
+
+  scroll.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    let lastX = ev.clientX, lastY = ev.clientY, panning = false;
+    const move = (e2) => {
+      if (!panning) {
+        // 走够 4px 才接管：否则会把原型内部的点击（按钮、分隔条）一起吞掉。
+        if (Math.abs(e2.clientX - lastX) + Math.abs(e2.clientY - lastY) < 4) return;
+        panning = true; scroll.classList.add('dragging');
+        try { scroll.setPointerCapture(ev.pointerId); } catch { /* 指针已经抬起 */ }
+      }
+      scroll.scrollLeft -= e2.clientX - lastX; scroll.scrollTop -= e2.clientY - lastY;
+      lastX = e2.clientX; lastY = e2.clientY;
+    };
+    const end = () => { scroll.removeEventListener('pointermove', move); scroll.classList.remove('dragging'); };
+    scroll.addEventListener('pointermove', move);
+    scroll.addEventListener('pointerup', end, { once: true });
+    scroll.addEventListener('lostpointercapture', end, { once: true });
+  });
+  scroll.addEventListener('wheel', (ev) => {
+    if (!ev.ctrlKey) return;
+    ev.preventDefault();
+    applyZoom(inspecting ? inspecting.zoom * (ev.deltaY < 0 ? 1.1 : 0.9) : 1);
+  }, { passive: false });
+  scroll.focus({ preventScroll: true });
+}
+/** 给一张图挂上放大按钮；targetOf 在点击时才取节点，避免拿到已被重画的旧引用。 */
+function attachZoom(host, title, targetOf, opts = {}) {
+  const button = h('button', { class: 'fig-zoom', title: '放大查看（Esc 关闭）', 'aria-label': '放大查看', onclick: (e) => { e.stopPropagation(); openInspector(title, targetOf(), typeof opts === 'function' ? opts() : opts); } }, '⤢');
+  host.append(button); return button;
+}
+/** 原型工具条上的下拉：标签 + 选项。 */
+function toolSelect(label, values, current, onChange) {
+  return h('label', { class: 'mk-tool-wrap' }, h('span', null, label),
+    h('select', { class: 'mk-tool', 'aria-label': label, onchange: (e) => onChange(e.target.value) },
+      values.map((value) => h('option', { value, selected: value === current || null }, value))));
+}
 define('doc-mock', (el) => {
   const frame = el.getAttribute('frame') || 'browser';
-  const W = +(el.getAttribute('w') || el.getAttribute('width') || { phone: 390, browser: 1024, terminal: 640, desktop: 900, none: 600 }[frame] || 800);
+  let W = +(el.getAttribute('w') || el.getAttribute('width') || { phone: 390, browser: 1024, terminal: 640, desktop: 900, none: 600 }[frame] || 800);
+  const W0 = W;
+  const protoOn = el.hasAttribute('proto');
+  const themeNames = String(el.getAttribute('theme') || '').split(/[\s,]+/).filter(Boolean);
+  const widthNames = String(el.getAttribute('widths') || '').split(/[\s,]+/).map((n) => parseInt(n, 10)).filter((n) => n >= 240);
   const Hfix = +(el.getAttribute('h') || el.getAttribute('height') || 0);
   const tpl = el.querySelector(':scope > template:not([data-node])');
   const label = el.getAttribute('label'); const mid = el.id || $$('doc-mock').indexOf(el);
@@ -1155,14 +1258,32 @@ define('doc-mock', (el) => {
   const scaler = h('div', { class: 'mk-scaler' }, fr); const stage = h('div', { class: 'mk-stage' }, scaler);
   tpl?.remove();
   el.prepend(label ? h('div', { class: 'mk-label' }, label) : '', stage, el.getAttribute('caption') ? h('div', { class: 'mk-cap', html: capHtml(el.getAttribute('caption')) }) : '');
-  const maxS = +(el.getAttribute('max-scale') || 1); stage.style.maxWidth = Math.ceil((W + 2) * maxS) + 'px';
+  const maxS = +(el.getAttribute('max-scale') || 1);
+  const naturalFit = (el.getAttribute('fit') || 'width').toLowerCase() === 'natural';
+  const sizeStage = () => { stage.style.maxWidth = Math.ceil((W + 2) * (naturalFit ? 1 : maxS)) + 'px'; };
+  sizeStage();
   const layer = h('div', { class: 'nw-pin-layer' }); stage.append(layer); let cur = 1;
   const resolveRef = (name, anchor = 'tr') => { const t = rootDiv.querySelector(`[data-ref="${CSS.escape(name)}"]`); if (!t) return null; const rr = rootDiv.getBoundingClientRect(), tr = t.getBoundingClientRect(); if (!rr.width || !rr.height) return null; const ax = /l/.test(anchor) ? tr.left : /r/.test(anchor) ? tr.right : (tr.left + tr.right) / 2, ay = /t/.test(anchor) ? tr.top : /b/.test(anchor) ? tr.bottom : (tr.top + tr.bottom) / 2; return { x: (ax - rr.left) / rr.width * 100, y: (ay - rr.top) / rr.height * 100 }; };
   const placePins = mountPins(el, layer, `mock:${mid}`, () => `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''}`, () => cur, resolveRef);
-  const fit = () => { const s = clamp(stage.clientWidth / W, 0.1, maxS); cur = s; scaler.style.transform = `scale(${s})`; scaler.style.width = W + 'px'; stage.style.height = (fr.offsetHeight * s) + 'px'; stage.dataset.scale = s.toFixed(2);
-    layer.style.cssText = `left:${(hostEl.offsetLeft + (fr.clientLeft || 0)) * s}px;top:${(hostEl.offsetTop + (fr.clientTop || 0)) * s}px;width:${hostEl.offsetWidth * s}px;height:${hostEl.offsetHeight * s}px`; placePins(); zoomBtn.hidden = s > 0.9; };
-  const zoomBtn = mockZoomButton(stage, () => { const host2 = h('div'); const sh2 = host2.attachShadow({ mode: 'open' }); const rd = h('div', { class: 'nw-root ' + frame }); rd.append(...[...rootDiv.childNodes].map((n) => n.cloneNode(true))); sh2.append(h('style', null, MOCK_BASE)); if (shared) { const d = document.createElement('div'); d.innerHTML = shared; sh2.append(...d.childNodes); } sh2.append(rd); return h('div', { class: 'mk-frame ' + frame, style: `width:${W}px` }, bar ? bar.cloneNode(true) : null, host2); });
+  const fit = () => { const s = naturalFit ? 1 : clamp(stage.clientWidth / W, 0.1, maxS); cur = s; scaler.style.transform = `scale(${s})`; scaler.style.width = W + 'px'; stage.style.height = (fr.offsetHeight * s) + 'px'; stage.dataset.scale = s.toFixed(2);
+    if (naturalFit) stage.style.overflowX = 'auto';
+    layer.style.cssText = `left:${(hostEl.offsetLeft + (fr.clientLeft || 0)) * s}px;top:${(hostEl.offsetTop + (fr.clientTop || 0)) * s}px;width:${hostEl.offsetWidth * s}px;height:${hostEl.offsetHeight * s}px`; placePins(); zoomBtn.hidden = !(protoOn || el.hasAttribute('thumbnail')) && s > 0.9; };
+  const zoomBtn = attachZoom(stage, 'Mockup', () => fr, () => ({ width: W, height: fr.offsetHeight }));
   new ResizeObserver(fit).observe(stage); new ResizeObserver(fit).observe(fr); requestAnimationFrame(fit); fit();
+  // ── 交互原型：工具条提供主题、宽度、1:1 检视与重置 ──
+  const setTheme = (name) => { if (!name) return; hostEl.dataset.theme = name; rootDiv.dataset.theme = name; el.dispatchEvent(new CustomEvent('nw-theme', { detail: { theme: name } })); };
+  const setWidth = (next) => { const value = clamp(+next || W, 240, 4000); W = value; fr.style.width = value + 'px'; sizeStage(); fit(); };
+  const resetProto = () => { if (themeNames.length) setTheme(themeNames[0]); setWidth(W0); };
+  el._nwSetWidth = setWidth; el._nwSetTheme = setTheme; el._nwReset = resetProto; el._nwFit = fit;
+  if (protoOn) {
+    const tools = h('div', { class: 'mk-tools' }, h('span', { class: 'mk-tools-tag' }, '交互原型'));
+    if (themeNames.length > 1) tools.append(toolSelect('主题', themeNames, themeNames[0], setTheme));
+    if (widthNames.length) tools.append(toolSelect('宽度', widthNames.map(String), String(W), (value) => setWidth(+value)));
+    tools.append(h('button', { class: 'mk-tool', type: 'button', onclick: () => openInspector('Mockup', fr, { width: W, height: fr.offsetHeight }) }, '⤢ 1:1'));
+    tools.append(h('button', { class: 'mk-tool', type: 'button', title: '重置原型状态', onclick: resetProto }, '↺'));
+    el.insertBefore(tools, stage);
+    if (themeNames.length) setTheme(themeNames[0]);
+  }
   // data-ref targets inside the mock
   sh.addEventListener('click', (ev) => { const t = ev.composedPath().find((n) => n.dataset?.ref); if (!t) return; ev.preventDefault(); ev.stopPropagation(); const ref = t.dataset.ref; const key = `mock:${mid}:${ref}`; openComment({ key, label: `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''} › ${ref}`, anchor: t, onState: (on) => t.classList.toggle('nw-on', on) }); });
   $$('[data-ref]', rootDiv).forEach((t) => { if (S.comments[`mock:${mid}:${t.dataset.ref}`]) t.classList.add('nw-on'); t.title = t.dataset.ref; });
@@ -1178,6 +1299,7 @@ define('doc-shot', (el) => {
   el.style.display = 'block'; el.style.margin ||= '0 0 20px';
   el.prepend(label ? h('div', { class: 'mk-label' }, label) : '', stage, el.getAttribute('caption') ? h('div', { class: 'mk-cap' }, el.getAttribute('caption')) : '');
   stage.style.position = 'relative'; const layer = h('div', { class: 'nw-pin-layer' }); stage.append(layer);
+  attachZoom(stage, 'Screenshot', () => inner, () => ({ width: +(el.getAttribute('w')) || img.naturalWidth || inner.offsetWidth }));
   const placeS = mountPins(el, layer, `shot:${sid}`, () => `${secLabel(el)} › screenshot${label ? ' “' + label + '”' : ''}`, () => clamp(stage.clientWidth / (+(el.getAttribute('w')) || img.naturalWidth || stage.clientWidth || 1), 0.3, 1));
   const fitS = () => { layer.style.cssText = `left:${img.offsetLeft + (inner.clientLeft || 0)}px;top:${img.offsetTop + (img.previousElementSibling ? img.previousElementSibling.offsetHeight : 0)}px;width:${img.clientWidth}px;height:${img.clientHeight}px`; placeS(); };
   img.addEventListener('load', fitS); new ResizeObserver(fitS).observe(stage); fitS();
@@ -1322,6 +1444,117 @@ define('doc-ask', (el) => {
 
 /* ── generic: [data-ref] outside mocks, tables ── */
 function upgradeWithin(root) { $$('doc-code, doc-flow, doc-seq, doc-schema, doc-tree, doc-calls, doc-mock, doc-shot, doc-attach, doc-quote', root).forEach((el) => { const d = defs.find(([t]) => t === el.tagName.toLowerCase()); if (d && !el._nw) { el._nw = true; d[1](el); } }); }
+
+/* ── 页面级 API（作者页写交互原型用） ───────────────── */
+/* 作者页拿到 window.HtmlPlan.ui 就不用自己挂 shadow、换算缩放比例、管 pointer capture。
+   所有函数都返回句柄或接收器，写起来是一行一条。 */
+const sharedBags = new Map();
+function bagFor(key, init) { if (!sharedBags.has(key)) sharedBags.set(key, { ...(init || {}) }); return sharedBags.get(key); }
+/** 最近的缩放容器（doc-mock 的 stage）比例；影子边界也走得过去。 */
+function scaleOf(node) {
+  let cur = node;
+  while (cur) {
+    if (cur.classList?.contains('mk-stage') && cur.dataset.scale) return +cur.dataset.scale || 1;
+    cur = cur.parentElement || cur.getRootNode?.().host || null;
+  }
+  return 1;
+}
+NW.ui = {
+  /** 把一张 doc-mock 包成原型句柄。 */
+  mock(target) {
+    const el = typeof target === 'string' ? $(target) : target;
+    if (!el) return null;
+    if (el._nwApi) return el._nwApi;
+
+    let rootRef = null; let frameRef = null;
+    const api = {
+      el,
+      // 检视器会把 frame 搬进弹层，所以这里第一次取到后就缓存，不能每次重新查。
+      get root() { if (!rootRef) rootRef = el.querySelector('.mk-host')?.shadowRoot?.querySelector('.nw-root') || el; return rootRef; },
+      get frame() { if (!frameRef) frameRef = el.querySelector('.mk-frame'); return frameRef; },
+      setWidth(value) { el._nwSetWidth?.(value); return api; },
+      setTheme(name) { el._nwSetTheme?.(name); return api; },
+      fit() { el._nwFit?.(); return api; },
+      reset() { el._nwReset?.(); return api; },
+      inspect() { openInspector('Mockup', api.frame); return api; },
+      state(init) { return NW.ui.state(api, init); },
+      on(action, handler) { el.addEventListener('nw-proto', (ev) => { if (!action || ev.detail?.action === action) handler(ev.detail || {}); }); return api; },
+      emit(action, value) { el.dispatchEvent(new CustomEvent('nw-proto', { detail: { action, value } })); return api; },
+    };
+    el._nwApi = api;
+    return api;
+  },
+  /** 跨 shadow 的事件委托：`data-action` 之类写在原型内部也能收到。 */
+  on(root, selector, type, handler) {
+    const node = typeof root === 'string' ? $(root) : root;
+    if (!node) return () => {};
+    const scope = node.getRootNode?.().host || node;
+    const listener = (ev) => { const hit = ev.composedPath().find((n) => n.matches?.(selector)); if (hit) handler(ev, hit); };
+    scope.addEventListener(type, listener, true);
+    return () => scope.removeEventListener(type, listener, true);
+  },
+  /** 页内状态：字符串键=全页共享，句柄=这张 mock 私有。沙箱里没有 localStorage。 */
+  state(target, init) {
+    const bag = bagFor(typeof target === 'string' ? 'page:' + target : target, init);
+    return {
+      get: (name) => bag[name],
+      set: (name, value) => { bag[name] = value; return bag[name]; },
+      all: () => ({ ...bag }),
+    };
+  },
+  /** 拖动：位移已按当前缩放换算，作者拿到的就是原型自己的坐标。 */
+  drag(handle, opts = {}) {
+    const node = typeof handle === 'string' ? $(handle) : handle;
+    if (!node) return () => {};
+    const axis = opts.axis || 'x';
+    node.style.touchAction = 'none';
+
+    const onDown = (ev) => {
+      if (ev.button !== 0) return;
+      if (opts.preventDefault !== false) ev.preventDefault();
+      node.setPointerCapture(ev.pointerId);
+      let lastX = ev.clientX; let lastY = ev.clientY;
+      const move = (e2) => {
+        const k = opts.scale === false ? 1 : scaleOf(node);
+        const dx = (e2.clientX - lastX) / k; const dy = (e2.clientY - lastY) / k;
+        lastX = e2.clientX; lastY = e2.clientY;
+        const delta = axis === 'both' ? { dx, dy } : axis === 'y' ? dy : dx;
+        opts.onMove?.(delta, { dx, dy, event: e2 });
+      };
+      const end = () => { node.removeEventListener('pointermove', move); opts.onEnd?.(); };
+      node.addEventListener('pointermove', move);
+      node.addEventListener('lostpointercapture', end, { once: true });
+    };
+    node.addEventListener('pointerdown', onDown);
+    return () => node.removeEventListener('pointerdown', onDown);
+  },
+  /** 拖出一条时间轴 / 滑杆。`accept` 可以限定只从某块区域起拖。 */
+  scrub(target, opts = {}) {
+    const node = typeof target === 'string' ? $(target) : target;
+    if (!node) return () => {};
+    const from = Number(opts.from ?? 0); const to = Number(opts.to ?? 1);
+    const seek = (ev) => {
+      const box = node.getBoundingClientRect();
+      const ratio = clamp((ev.clientX - box.left) / (box.width || 1), 0, 1);
+      opts.onSeek?.(from + (to - from) * ratio, ratio);
+    };
+    const onDown = (ev) => {
+      if (ev.button !== 0) return;
+      if (opts.accept && opts.accept(ev) === false) return;
+      ev.preventDefault(); node.setPointerCapture(ev.pointerId); seek(ev);
+      const move = (e2) => seek(e2);
+      const end = () => { node.removeEventListener('pointermove', move); opts.onEnd?.(); };
+      node.addEventListener('pointermove', move);
+      node.addEventListener('lostpointercapture', end, { once: true });
+    };
+    node.addEventListener('pointerdown', onDown);
+    return () => node.removeEventListener('pointerdown', onDown);
+  },
+  /** 打开检视器（放大看一张图）。 */
+  inspect(title, target, opts) { openInspector(title, target, opts); },
+  /** 当前所在缩放容器的比例。 */
+  scale: scaleOf,
+};
 
 /* ───────────────────────── boot ───────────────────────── */
 function boot() {

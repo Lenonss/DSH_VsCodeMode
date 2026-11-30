@@ -6,6 +6,17 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-11-30 实录（v0.51.0 计划页交互原型：`doc-mock proto` 工具条 + 检视器搬活节点 + `HtmlPlan.ui` + 标准页 ```ui 围栏）。
+  **事实（计划页签的 sandbox 与可达性）**：页签 iframe 是 `sandbox="allow-scripts allow-forms allow-popups allow-downloads"`
+  —— 无 same-origin（`localStorage` 抛错）、无 fullscreen（`requestFullscreen()` 必失败）；且该页签**只在计划未批准期间常驻**，
+  计划批准后 GUI 里没有入口再打开它。真机验收用「同参数 sandbox 的 srcdoc harness」复刻：本地起静态服务器 +
+  `fetch(page).then(t => iframe.srcdoc = t)`；需要脚本点坐标时再开 `allow-same-origin` 副本（检视器不碰 storage/fullscreen，差异可接受）。
+  **坑（三个「看着能用其实不能」，都以「点了没反应」呈现）**：① 放大用 `cloneNode` 进弹层 → 副本没有监听器；
+  改「搬活节点 + 占位符 + 关闭时搬回」。② `ui.mock().root` 写成每次重查的 getter → frame 被搬走后返回 `null`，
+  页内脚本 `null.classList` 崩；改成首次取到就缓存。③ 弹层一上来 `setPointerCapture` → 吞掉内部按钮点击；
+  改成指针移动 > 4px 才接管平移。
+  **坑（pack lint 只认 ASCII 句号）**：`/[.?!]$/` 让所有中文主张恒被劝告「write a full sentence」；补 `。！？…` 后
+  本仓计划页告警 7 条 → 1 条（剩下的 3 层位置主张按上游规则只写 `file:line`，属预期）。
 - 2026-11-30 实录（v0.50.1 建会话自检 + 补记 0.50.0 漏写的修复；基线 v0.50.0 @ `667b70b`，发布提交 `1109d39`）。
   **教训（已发布版本的说明事后不要再改）**：0.50.0 的代码里早有 `workspaceIdOf` 三通道修复，发行说明却只写了
   删 MCP 栈；之后一个本地提交把这段折进 `docs/release-0.50.0.md`，等于给已发行版本补内容、与实包对不上。

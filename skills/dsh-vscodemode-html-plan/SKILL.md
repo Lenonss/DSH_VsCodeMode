@@ -88,6 +88,50 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
 - 页面只引用工作区里的文件：打包时只读工作区与页面目录，围栏与密钥过滤对附件同样生效。
 
 
+### 2.2 界面稿与交互原型
+
+涉及界面、交互、编辑器布局这类主张时，图示优先做成**能点的原型**，不要只画一张静态框。
+两条路都不用自己造样式、不用挂 shadow：
+
+**标准页（只交 Markdown）**：用 ```ui 围栏贴界面 HTML，插件渲染成 `doc-mock proto`。
+
+````text
+```ui w=1180 theme=dark,light caption="导出面板"
+<div class="panel">…界面 HTML…</div>
+```
+````
+
+- 信息串认 `w=`（设计宽度）、`frame=none|browser|phone|desktop|terminal`、`theme=`（逗号分隔）、`caption=`。
+- 运行时补工具条：主题、宽度、`⤢ 1:1` 检视、`↺` 重置；读者不用读正文就知道哪里能点。
+- 围栏里的 `<script>`、`on*=` 事件、`javascript:` 链接会被剥掉（计划页是 sandbox iframe，仍按不可信输入处理）。
+- 别的语言（```html、```tsx）还是普通代码块，不会变成原型。
+
+**作者页（<doc-mock proto>）**：同一套属性，另加宽高预设与页内状态。
+
+```html
+<doc-mock proto theme="dark light" widths="1180 1392" w="1180" fit="width">
+  <template>…界面 HTML…</template>
+</doc-mock>
+```
+
+- 模板里用 `:host([data-theme="light"])` 写主题变量，工具条切换的就是这个属性。
+- 复杂交互用 `window.HtmlPlan.ui`（见 `references/blocks.md`），一行一条：
+
+```html
+<script>
+const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock'))
+const bag = HtmlPlan.ui.state(proto, { theme: 'dark' })
+HtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => proto.emit(hit.dataset.action))
+HtmlPlan.ui.drag(split, { axis: 'x', onMove: (dx) => resizePane(dx) })
+HtmlPlan.ui.scrub(ruler, { from: 0, to: duration, onSeek: (sec) => setTime(sec) })
+</script>
+```
+
+- **不要**手写 `attachShadow`、缩放比例换算、`setPointerCapture` 或 `requestFullscreen`：
+  计划页签没有 fullscreen，放大走运行时检视器（搬活的节点，不是克隆副本）。
+- 想要「点开看一眼大图」的静态图（截图、流程图）什么都不用写，运行时已经给每个图示挂了 `⤢`。
+
+
 ## 3. 主张树（沿用上游）
 
 每一层回答一个问题，问题决定配什么图示。
@@ -96,7 +140,7 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
 |---|---|---|---|
 | h1 | 这是什么？ | 3~7 个词的标题 | 无 |
 | details.thread | 为什么？ | — | 用户自己的话（封闭引用） |
-| 1 | 用户现在能做什么/看到什么？ | 一个行为 | doc-mock；有生命周期用 doc-machine |
+| 1 | 用户现在能做什么/看到什么？ | 一个行为 | doc-mock（界面用 `<doc-mock proto>`，见 §2.2）；有生命周期用 doc-machine |
 | 2 | 它怎么工作？ | 一个入口、规则或记录 | doc-calls、doc-schema 或短 doc-code |
 | 3 | 在哪？ | file:line | doc-code |
 

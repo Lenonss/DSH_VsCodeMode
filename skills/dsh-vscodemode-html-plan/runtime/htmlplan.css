@@ -362,6 +362,13 @@ doc-mock > template { display: none; }
 .mk-frame.none { background: transparent; border: 1px dashed var(--line); box-shadow: none; color: var(--ink); }
 .mk-cap { font-size: 13px; color: var(--ink-2); margin-top: 7px; }
 
+/* 交互原型工具条（<doc-mock proto>） */
+.mk-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; font: 11px/1 var(--sans); color: var(--ink-2); }
+.mk-tools-tag { font-weight: 600; color: var(--ink-3); font-size: 10px; letter-spacing: .04em; }
+.mk-tool-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.mk-tool { height: 22px; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); font: 11px/1 var(--sans); cursor: pointer; }
+.mk-tool:hover { border-color: var(--accent); color: var(--accent); }
+
 /* ── doc-attach ──────────────────────────────────── */
 doc-attach { display: block; }
 .at-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; align-items: start; }
@@ -511,6 +518,19 @@ doc-quote[via="tools"] .q-body::before { content: "⚙ tools · "; font-weight: 
 .nw-pop.note { display: flex; gap: 10px; align-items: flex-start; width: min(300px, 92vw); padding: 12px 14px; font-size: 14px; line-height: 1.4; } .nw-pop.note .k { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font: 600 12px/20px var(--mono); text-align: center; } .nw-pop.note .b { flex: 1; min-width: 0; } .nw-pop.note b { display: block; font-weight: 550; margin-bottom: 2px; } .nw-pop.note p { margin: 0; } .nw-pin-dot.lost { background: var(--ink-3); }
 .nw-pin-list { margin: 8px 0 0; padding-left: 22px; font-size: 13px; color: var(--ink-2); } .nw-pin-list li { margin: 2px 0; } .nw-pin-list b { color: var(--ink); font-weight: 550; }
 .mk-stage > .fig-zoom { z-index: 3; }
+
+/* 检视器：放大看的弹层，里面搬的是活的节点 */
+.nw-sheet.nw-insp { width: min(1180px, 96vw); max-height: 88vh; }
+.nw-insp-scroll { overflow: auto; max-height: 68vh; cursor: grab; padding: 4px; background: var(--card); border-radius: 8px; }
+.nw-insp-scroll.dragging { cursor: grabbing; }
+.nw-insp-box { transform-origin: top left; }
+.nw-insp-live { transform-origin: top left; }
+.nw-zoom-val { min-width: 42px; text-align: center; font: 12px/1 var(--mono); color: var(--ink-2); }
+.nw-insp-hint { font-size: 12px; color: var(--ink-3); }
+.nw-hold { border-radius: var(--r); background: var(--line-2); opacity: .35; min-height: 40px; }
+.fig-tools { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.fig-tools .fig-zoom, .mc-head .fig-zoom { position: static; }
+.tr-box { position: relative; }
 html[data-shooting] .nw-bar, html[data-shooting] .nw-cbtn, html[data-shooting] .fig-zoom { display: none !important; }
 .tr-cap { font-family: var(--sans); padding: 6px 12px 0; margin-top: 6px; border-top: 1px solid var(--line-2); }
 doc-flow > .mk-label, doc-seq > .mk-label, doc-schema > .mk-label { margin-bottom: 6px; }

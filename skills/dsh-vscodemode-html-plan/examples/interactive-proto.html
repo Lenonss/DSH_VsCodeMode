@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>交互原型示例</title>
+<link rel="stylesheet" href="runtime/htmlplan.css">
+<script src="runtime/htmlplan.js" defer></script>
+<body>
+<header>
+  <h1>交互原型示例</h1>
+  <details class="thread"><summary>为什么 · 用户原话</summary>
+    <doc-quote via="prompt" from="用户">说到界面时，光画一张静态图看不出空间分配，希望计划页里能直接拖着看。</doc-quote>
+  </details>
+</header>
+<main>
+<doc-plan open="1">
+  <doc-claim id="layout">
+    <p>读者能在计划页里直接拖着看这版三栏布局。</p>
+    <doc-mock proto theme="dark light" widths="760 960 1180" w="760" fit="width" caption="演示数据；不改真实文件。">
+      <template>
+      <style>
+      :host { display: block; }
+      :host([data-theme="light"]) .app { --bg:#f5f2ec; --panel:#fff; --line:#ddd6c7; --ink:#242220; --muted:#7d7666; --well:#efeae0; }
+      .app { --bg:#20211f; --panel:#26272a; --line:#3a3b3f; --ink:#e6e3dc; --muted:#8d8a82; --well:#1b1c1e;
+        display:flex; flex-direction:column; height:320px; background:var(--bg); color:var(--ink);
+        font:13px/1.45 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+      .bar { height:34px; display:flex; align-items:center; gap:8px; padding:0 10px; background:var(--panel); border-bottom:1px solid var(--line); flex:0 0 auto; }
+      .bar b { font-weight:600; font-size:12px; }
+      .grow { flex:1; }
+      .btn { height:22px; padding:0 9px; border:1px solid var(--line); border-radius:5px; background:var(--bg); color:var(--ink); font:11px/1 inherit; cursor:pointer; }
+      .btn:hover { border-color:#3a72b0; color:#3a72b0; }
+      .workspace { flex:1; display:flex; min-height:0; }
+      .pane { overflow:hidden; }
+      .left { width:180px; flex:0 0 auto; background:var(--panel); border-right:1px solid var(--line); }
+      .center { flex:1; min-width:160px; display:flex; flex-direction:column; }
+      .right { width:170px; flex:0 0 auto; background:var(--panel); border-left:1px solid var(--line); }
+      .split { width:5px; flex:0 0 5px; background:var(--well); cursor:col-resize; }
+      .split:hover { background:#3a72b0; }
+      .hd { height:24px; display:flex; align-items:center; padding:0 8px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--line); }
+      .row { padding:5px 9px; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      .row.on { background:#3a72b0; color:#fff; }
+      .ruler { height:26px; flex:0 0 auto; position:relative; background:var(--well); border-bottom:1px solid var(--line); cursor:ew-resize; touch-action:none; }
+      .ruler i { position:absolute; top:0; bottom:0; width:1px; background:var(--muted); opacity:.45; }
+      .playhead { position:absolute; top:0; bottom:0; width:1px; background:#dc6666; }
+      .canvas { flex:1; position:relative; background:repeating-linear-gradient(0deg, transparent 0 23px, var(--line) 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, var(--line) 23px 24px); }
+      .block { position:absolute; border:1px solid #5b8ec4; border-radius:4px; background:rgba(58,114,176,.22); font-size:11px; padding:3px 6px; }
+      .foot { height:26px; display:flex; align-items:center; padding:0 10px; border-top:1px solid var(--line); background:var(--panel); font-size:11px; color:var(--muted); flex:0 0 auto; }
+      .app.collapsed .right { display:none; }
+      </style>
+      <div class="app">
+        <div class="bar">
+          <b>布局预览</b><span class="grow"></span>
+          <button class="btn" type="button" data-action="toggle">折叠参数面板</button>
+        </div>
+        <div class="workspace">
+          <aside class="left">
+            <div class="hd">图层</div>
+            <div class="row on">背景</div>
+            <div class="row">标题文字</div>
+            <div class="row">按钮组</div>
+            <div class="row">提示气泡</div>
+          </aside>
+          <div class="split" role="separator" tabindex="0" aria-label="调整图层列表宽度"></div>
+          <section class="center">
+            <div class="ruler" role="slider" tabindex="0" aria-label="时间轴">
+              <i style="left:20%"></i><i style="left:40%"></i><i style="left:60%"></i><i style="left:80%"></i>
+              <div class="playhead" style="left:25%"></div>
+            </div>
+            <div class="canvas">
+              <div class="block" style="left:24px;top:22px;width:150px;height:64px">标题文字</div>
+              <div class="block" style="left:200px;top:110px;width:120px;height:52px">按钮组</div>
+            </div>
+          </section>
+          <div class="split" role="separator" tabindex="0" aria-label="调整参数面板宽度"></div>
+          <aside class="right">
+            <div class="hd">参数</div>
+            <div class="row">宽度 760</div>
+            <div class="row">高度 320</div>
+          </aside>
+        </div>
+        <div class="foot"><span class="status">拖左右分隔条改宽窄；拖标尺走时间轴。</span></div>
+      </div>
+      </template>
+    </doc-mock>
+    <doc-note tone="info">工具条（主题 / 宽度 / 1:1 / 重置）由运行时注入。下面这段是页内交互的全部脚本。</doc-note>
+    <doc-claim>
+      <p>作者脚本只需要调用 ui 的五个方法。</p>
+      <doc-code title="原型脚本 · 完整" lang="js" wrap>
+      <script type="text/plain">
+document.addEventListener('DOMContentLoaded', () => {
+  const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]'))
+  if (!proto) return
+
+  const bag = HtmlPlan.ui.state(proto, { collapsed: false })
+  const left = proto.root.querySelector('.left')
+  const right = proto.root.querySelector('.right')
+  const [leftSplit, rightSplit] = proto.root.querySelectorAll('.split')
+  const status = proto.root.querySelector('.status')
+
+  HtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => {
+    if (hit.dataset.action !== 'toggle') return
+    const collapsed = !bag.get('collapsed')
+    bag.set('collapsed', collapsed)
+    proto.root.querySelector('.app').classList.toggle('collapsed', collapsed)
+    status.textContent = collapsed ? '参数面板已折叠。' : '参数面板已展开。'
+  })
+
+  const resize = (pane, other, sign) => (dx) => {
+    const available = proto.root.querySelector('.workspace').offsetWidth - other.offsetWidth - 12
+    pane.style.width = Math.max(120, Math.min(available, pane.offsetWidth + dx * sign)) + 'px'
+  }
+  HtmlPlan.ui.drag(leftSplit, { axis: 'x', onMove: resize(left, right, 1) })
+  HtmlPlan.ui.drag(rightSplit, { axis: 'x', onMove: resize(right, left, -1) })
+
+  const ruler = proto.root.querySelector('.ruler')
+  const head = proto.root.querySelector('.playhead')
+  HtmlPlan.ui.scrub(ruler, {
+    from: 0, to: 100,
+    onSeek: (value) => { head.style.left = value + '%'; status.textContent = '时间轴 ' + Math.round(value) + '%'; },
+  })
+})
+      </script>
+      </doc-code>
+    </doc-claim>
+  </doc-claim>
+  <doc-claim aux="scope">
+    <p>不改运行时、打包链和真实编辑器。</p>
+    <ul><li>示例只演示布局与交互，数据是手写的。</li><li>要换主题就在模板里加 <code>:host([data-theme="light"])</code> 变量。</li></ul>
+  </doc-claim>
+</doc-plan>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]'))
+  if (!proto) return
+
+  const bag = HtmlPlan.ui.state(proto, { collapsed: false })
+  const left = proto.root.querySelector('.left')
+  const right = proto.root.querySelector('.right')
+  const [leftSplit, rightSplit] = proto.root.querySelectorAll('.split')
+  const status = proto.root.querySelector('.status')
+
+  HtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => {
+    if (hit.dataset.action !== 'toggle') return
+    const collapsed = !bag.get('collapsed')
+    bag.set('collapsed', collapsed)
+    proto.root.querySelector('.app').classList.toggle('collapsed', collapsed)
+    status.textContent = collapsed ? '参数面板已折叠。' : '参数面板已展开。'
+  })
+
+  const resize = (pane, other, sign) => (dx) => {
+    const available = proto.root.querySelector('.workspace').offsetWidth - other.offsetWidth - 12
+    pane.style.width = Math.max(120, Math.min(available, pane.offsetWidth + dx * sign)) + 'px'
+  }
+  HtmlPlan.ui.drag(leftSplit, { axis: 'x', onMove: resize(left, right, 1) })
+  HtmlPlan.ui.drag(rightSplit, { axis: 'x', onMove: resize(right, left, -1) })
+
+  const ruler = proto.root.querySelector('.ruler')
+  const head = proto.root.querySelector('.playhead')
+  HtmlPlan.ui.scrub(ruler, {
+    from: 0, to: 100,
+    onSeek: (value) => { head.style.left = value + '%'; status.textContent = '时间轴 ' + Math.round(value) + '%'; },
+  })
+})
+</script>
+</main>
+</body>
+</html>

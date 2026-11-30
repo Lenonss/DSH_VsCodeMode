@@ -32,8 +32,8 @@ export interface PlanRuntimeAssets {
   shell: string
 }
 
-/** 计划正文块种类。 */
-export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule'
+/** 计划正文块种类。`proto` 是 ```ui 围栏里的交互原型（HTML 原样进 doc-mock）。 */
+export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule' | 'proto'
 
 /** 计划列表项（可嵌套）。 */
 export interface PlanItem {
@@ -58,6 +58,8 @@ export interface PlanBlock {
   head: string[]
   /** 表格数据行。 */
   rows: string[][]
+  /** 围栏信息串里的键值（`ui w=1180 frame=none theme=dark,light`）。 */
+  attrs: Record<string, string>
 }
 
 /** 小节类别。 */
@@ -116,6 +118,18 @@ const PAGE_MARK_LINE = /^[ \t]*HTML[ \t]*计划页[ \t]*[:：].*$/gim
 const SCOPE_HEAD = /^(?:不改|不做|范围外|非目标|不动|out of scope|not doing|non-goal|unchanged)/i
 const WHY_HEAD = /^(?:为什么|为啥|背景|诉求|动机|目标|痛点|why|context|goals?|motivation|background|problem)/i
 const DECIDE_HEAD = /^(?:待)?(?:决策|拍板|定夺|确认|选择项|开放问题|待定|需要你|需要我|请你|open question|decision|choice)/i
+
+/** 认成交互原型的围栏语言：```ui / ```proto。别的语言一律还是代码块。 */
+const PROTO_LANGS = new Set(['ui', 'proto'])
+
+/** 原型外框取值（与 doc-mock 的 frame 一致）。 */
+const PROTO_FRAMES = new Set(['none', 'browser', 'phone', 'desktop', 'terminal'])
+
+/** 原型默认宽度与上下限。 */
+const PROTO_WIDTH = { fallback: 480, min: 240, max: 1920 }
+
+/** 主题名：只留字母数字与短横线，最多四个。 */
+const PROTO_THEME = /^[a-z0-9-]+$/i
 
 //endregion
 
@@ -252,7 +266,7 @@ function tableCells(line: string): string[] {
  * @returns 空块
  */
 function blankBlock(kind: PlanBlockKind): PlanBlock {
-  return { kind, text: '', lang: '', ordered: false, items: [], head: [], rows: [] }
+  return { kind, text: '', lang: '', ordered: false, items: [], head: [], rows: [], attrs: {} }
 }
 
 /**
@@ -315,7 +329,7 @@ function parseBlocks(lines: string[], start: number, end: number): PlanBlock[] {
       continue
     }
 
-    const fence = /^```([\w-]*)\s*$/.exec(trimmed)
+    const fence = /^```([\w-]*)((?:\s+\S+)*)\s*$/.exec(trimmed)
     if (fence) {
       const code: string[] = []
       index += 1
@@ -324,7 +338,13 @@ function parseBlocks(lines: string[], start: number, end: number): PlanBlock[] {
         index += 1
       }
       index += 1
-      blocks.push({ ...blankBlock('code'), text: code.join('\n'), lang: fence[1] ?? '' })
+      const lang = fence[1] ?? ''
+      const info = parseFenceAttrs(fence[2] ?? '')
+      if (PROTO_LANGS.has(lang.toLowerCase())) {
+        blocks.push({ ...blankBlock('proto'), text: code.join('\n'), lang, attrs: info })
+        continue
+      }
+      blocks.push({ ...blankBlock('code'), text: code.join('\n'), lang })
       continue
     }
 
@@ -442,6 +462,7 @@ function classifySection(title: string): PlanSectionKind {
 function textsOf(section: PlanSection): string[] {
   const out: string[] = []
   for (const block of section.blocks) {
+    if (block.kind === 'proto') continue
     if (block.kind === 'list') out.push(...block.items.map((item) => item.text))
     else if (block.text) out.push(block.text)
   }
@@ -606,6 +627,7 @@ function renderBlockHtml(block: PlanBlock): string {
   if (block.kind === 'table') return renderTableHtml(block.head, block.rows)
   if (block.kind === 'rule') return '<hr>'
   if (block.kind === 'list') return renderListHtml(block.items, block.ordered)
+  if (block.kind === 'proto') return renderProtoHtml(block)
   // textarea 兜底：代码里可能出现 `</script`，塞进 script 会截断页面。
   const lang = block.lang ? ' lang="' + escapeHtml(block.lang) + '"' : ''
   return '<doc-code' + lang + '><textarea class="src" hidden>' + escapeHtml(block.text) + '</textarea></doc-code>'
@@ -636,6 +658,63 @@ function renderListHtml(items: PlanItem[], ordered: boolean): string {
     return '<li>' + renderInline(item.text) + kids + '</li>'
   })
   return '<' + tag + '>' + rows.join('') + '</' + tag + '>'
+}
+
+//endregion
+
+//region 交互原型围栏
+
+/**
+ * 解析围栏信息串里的 `key=value`（值可以带引号）。
+ * @author ddj 2026年11月30号
+ * @param info 信息串（`ui` 之后的部分，例如 `w=1180 frame=none theme=dark,light`）
+ * @returns 键值表；没有时为空对象
+ */
+export function parseFenceAttrs(info: string): Record<string, string> {
+  const attrs: Record<string, string> = {}
+  for (const match of String(info ?? '').matchAll(/([a-zA-Z][\w-]*)=("([^"]*)"|'([^']*)'|[^\s]+)/g)) {
+    const key = (match[1] ?? '').toLowerCase()
+    const value = (match[3] ?? match[4] ?? match[2] ?? '').trim()
+    if (key) attrs[key] = value
+  }
+  return attrs
+}
+
+/**
+ * 净化原型 HTML：去掉能执行代码或跳出页面的标签与属性。
+ *
+ * 计划页本身已经跑在 sandbox iframe 里，这里只是第二道闸：模型贴的 HTML 会被原样
+ * 放进 `<template>`，一旦落到 shadow root 里 `<img onerror>` 就会执行。
+ * @author ddj 2026年11月30号
+ * @param html 模型贴的 HTML
+ * @returns 可安全放进模板的 HTML
+ */
+export function sanitizeProtoHtml(html: string): string {
+  let text = String(html ?? '')
+  text = text.replace(/<!--[\s\S]*?-->/g, '')
+  text = text.replace(/<\/?(?:script|iframe|object|embed|link|meta|base)\b[^>]*>/gi, '')
+  text = text.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+  text = text.replace(/\s(?:href|src|xlink:href)\s*=\s*(["'])\s*(?:javascript|data:text\/html)[^"']*\1/gi, '')
+  text = text.replace(/<\/?template\b[^>]*>/gi, '')
+  return text.trim()
+}
+
+/**
+ * 把 ```ui 围栏渲染成一张交互原型（`doc-mock proto`）。
+ * @author ddj 2026年11月30号
+ * @param block 原型块
+ * @returns doc-mock HTML
+ */
+function renderProtoHtml(block: PlanBlock): string {
+  const width = Math.min(PROTO_WIDTH.max, Math.max(PROTO_WIDTH.min, Number.parseInt(block.attrs.w ?? '', 10) || PROTO_WIDTH.fallback))
+  const rawFrame = (block.attrs.frame ?? '').toLowerCase()
+  const frame = PROTO_FRAMES.has(rawFrame) ? rawFrame : 'none'
+  const themes = (block.attrs.theme ?? '').split(/[,\s]+/).filter((name) => PROTO_THEME.test(name)).slice(0, 4)
+  const theme = themes.length ? ' theme="' + escapeHtml(themes.join(' ')) + '"' : ''
+  const caption = block.attrs.caption ? ' caption="' + escapeHtml(block.attrs.caption) + '"' : ''
+
+  return '<doc-mock proto frame="' + frame + '" w="' + String(width) + '"' + theme + caption + '>\n'
+    + '<template>\n' + sanitizeProtoHtml(block.text) + '\n</template>\n</doc-mock>'
 }
 
 //endregion

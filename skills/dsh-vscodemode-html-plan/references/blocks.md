@@ -48,6 +48,38 @@ Put it in the `<header>`, after the `h1`. It shows “Proposed · 10 files · +5
 - `data-ref="name"` makes an element a comment target. `<doc-pin ref="name" title="…">` puts a numbered pin on its corner (`anchor="tr|tl|br|bl|r|l|c"`, `offset="dx,dy"`). `at="x%,y%"` places a pin with no element. A pin is a description only: the reader taps the number and reads the title and one sentence. Keep it to what the reader must notice. The reader comments on the mockup, not on a pin. The `title` is the point, in a few words; the body is optional. Give two pins on neighbours different anchors.
 - **A behaviour whose output is text** (a CLI, a log, a generated file) is a `frame="terminal"` mock, or a `doc-code` of the output.
 - `doc-shot src="before.png"` is the same for a screenshot. Use screenshots for UI that exists and mocks for UI that does not.
+- Every mock, screenshot, flow, sequence, machine and tree carries a `⤢` button: it opens the inspector, which **moves the live node** into a sheet (not a clone, so event handlers keep working), with zoom, drag-to-pan and Esc to close. Inside a sandboxed plan tab there is no `requestFullscreen` — never write one.
+
+### `doc-mock proto` — a mock that the reader can operate
+
+```html
+<doc-mock proto theme="dark light" widths="1180 1392" w="1180" fit="width" caption="Demo data; nothing is written back.">
+  <template>
+  <div class="app" data-action="panel">…</div>
+  </template>
+</doc-mock>
+```
+
+| Attribute | Does |
+|---|---|
+| `proto` | Adds the toolbar: theme, width, `⤢ 1:1`, `↺` reset. Off by default. |
+| `theme="dark light"` | Theme presets. The toolbar sets `data-theme` on the shadow host, so the template styles with `:host([data-theme="light"])`. |
+| `widths="1180 1392"` | Width presets in the toolbar; each also re-fits the mock. |
+| `fit="width"` | `width` fits the column (default); `natural` keeps 1:1 and scrolls sideways. |
+| `thumbnail` | Keeps the `⤢` button visible on wide mocks, so a small scaled-down window still says "open me". |
+
+The toolbar is the whole boilerplate: do not rebuild it. For behaviour it cannot guess, use `window.HtmlPlan.ui`:
+
+| Call | Does |
+|---|---|
+| `ui.mock(el)` | Handle for a `<doc-mock>`: `root`, `frame`, `setWidth(w)`, `setTheme(name)`, `fit()`, `reset()`, `inspect()`, `state(init)`, `on(action, fn)`, `emit(action, value)`. |
+| `ui.on(root, sel, type, fn)` | Delegation across the shadow boundary (`composedPath`), for `data-action` inside the template. |
+| `ui.state(target, init)` | Page-scoped state. A string key is shared by every mock; a handle keeps it private. There is no `localStorage` in the plan tab. |
+| `ui.drag(handle, {axis, onMove})` | Pointer drag already divided by the current scale — no `getBoundingClientRect()/offsetWidth` arithmetic. |
+| `ui.scrub(el, {from, to, onSeek, accept})` | Turns a horizontal drag into a value: a ruler, a slider, a timeline. |
+| `ui.inspect(title, target)` | Opens the inspector on any node. |
+
+A prototype's script goes in one page-level `<script>` after `</doc-plan>`. Keep it to the calls above; anything longer belongs in a `doc-code` sketch, not in the page.
 
 ## `doc-attach` — files and images that came with the request
 

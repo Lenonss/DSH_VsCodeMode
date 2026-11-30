@@ -708,13 +708,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.50.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.51.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.50.1
+dsh plugin --profile web add dsh-vscode-mode@0.51.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.50.1/dsh-vscode-mode-0.50.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.51.0/dsh-vscode-mode-0.51.0.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1101,6 +1101,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.51.0 | 计划页的交互原型：`doc-mock` 新增 `proto / theme / widths / fit / thumbnail`——写属性就有「主题 · 宽度 · 1:1 检视 · 重置」工具条，模板用 `:host([data-theme=…])` 接主题；放大改为把**活的节点**搬进弹层（旧实现 `cloneNode` 使副本点不动，且计划页签 iframe 没有 fullscreen），支持缩放 / 拖动平移 / `Esc` 还原，并接给 flow / seq / machine / tree / shot；新增 `window.HtmlPlan.ui`（`mock / on / state / drag / scrub / inspect`，跨 shadow 事件委托、拖动位移已按缩放归一化）；标准页可用 ```ui 围栏直接贴界面 HTML 渲染成原型（含 `<script>` / `on*=` / `javascript:` 净化，其它语言仍是代码块）；SKILL §2.2、blocks.md 与示例页同步 |
 | v0.50.1 | 插件自建会话不再掉进「未分组」（主体在 0.50.0 生效，本版补自检与说明）：DSH 的 `session/create` 里 `workspaceId` 与 `cwd` 互斥，插件三处新建会话（AI 深度分析旁路、快捷菜单、SVN 面板）原来只传 `cwd`，会话不进任何工作区的 `sessionIds`，侧栏只能落到「未分组」且没有补挂接口、不会自愈；现在按 `normalizeWsPath` 口径反查已注册工作区，命中就改传 `workspaceId`，主路径 / legacy / wire 三条通道共用一份载荷，`cwd` 只是工作区子目录时不硬挂（避免把工作目录抬到工作区根）。本版在建成后回读一次工作区成员，没挂上就打一条 `[dsh-vscode-mode] 会话未挂进工作区`，下次再漏不用等侧栏发现。已经漏登记的历史会话不会追溯处理 |
 | v0.47.0 | 官方 MCP 接入与按版本分线：DSH `>= 0.2.3-alpha.3` 起不再装配项目 MCP 运行时、隔离层与 `discover_project_mcp`（`src/officialMcp.ts` 单一闸门，客户端经 `mcp.official` 读同一结论，探测不到版本按旧版走）；设置「MCP」页签换成官方连接器映射（打开插件页按钮 + `mcpManager` 只读状态）；会话行标记与悬浮详情改读官方台账（全局健康摘要，只有失败或连接中才出现）；技能按版本二选一（新增 `dsh-vscodemode-mcp-connectors`，旧的只在旧版可见，闸门落定后 `control.invalidate()`）。代价：这条线上不再读项目 `.mcp.json`，要保留的服务器改到连接器里配 |
 | v0.39.0 | 差异检测改为「AI 追踪窗口」：只有 `edit` / `write` / `apply_patch` / `str_replace_editor` / `ops_*` 写工具确认改动的文件才开窗，基线取写前磁盘内容；窗口内 Unity、脚本、编辑器保存的改动全部并进同一条差异；Keep / Undo 处理完或内容回到基线即关窗，之后的改动不再生成记录。外部跟随器不再为任何新路径建档（Unity 重写 `index.json`、生成 `.meta` 不再变成待审）；官方 `workspaceChanges` 快照按追踪集合过滤，未开窗文件不落库；关窗路径的覆盖集压住官方旧行与旧工具记录。迁移 v7 一次性清空旧待审、官方快照与旧工具活跃行（不做同步备份），归档批次保留；设置页「实时跟随 / 定期校准」，审查面板按钮改为「校准一次」。取舍：bash / 代码生成器 / MCP 直接写盘不追踪 |

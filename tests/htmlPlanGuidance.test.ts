@@ -21,6 +21,14 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('exit_plan_mode')
     expect(text).toContain('不要运行打包命令')
   })
+
+  it('写明界面稿的两条写法：```ui 围栏与 doc-mock proto', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('```ui')
+    expect(text).toContain('doc-mock proto')
+    expect(text).toContain('HtmlPlan.ui')
+    expect(text).toContain('requestFullscreen')
+  })
 })
 
 describe('htmlPlanPolicyText', () => {
