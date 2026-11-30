@@ -5,8 +5,27 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-11-27 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
 > **发布时先读「发布流程」与「失败恢复」**；下方实录是历史证据，不授权当前重跑发布、改 tag 或部署。冲突旧口径以更新后的规则为准。
+- 2026-11-30 实录（v0.45.0：计划页统一外壳与决策表格 + 计划模式状态旁车 + UI 材料页本地服务与素材收集；
+  基线 v0.44.0 @ `4f1a39f`，发布提交 `03fdfd6`，40 文件 / +4,642 −452）。三门：typecheck 0 / vitest
+  **378 文件（376 通过 + 2 跳过）、4630 通过 / 22 跳过、44.7s** / `node --test` 9/9 / build
+  `index.js` 1,699,542 B + `client.js` 1,388,538 B；ui-kit 自检 `--selftest` 6/6、`--selftest-http`
+  19 checks、`asset-*/standalone` `node --test` 26/26。main CI `46333763351` 绿；Release `46333767759`
+  **一次全绿 11m43s**（Test 1m12s、Publish 接受 01:18:20Z、Verify 8m37s 通过）；registry 约 8–9 分钟后可读。
+  四向闭环：`0.45.0` `gitHead=03fdfd6`、latest=0.45.0、SRI `sha512-VNV7nTRZ…` 与实包 sha512 一致、
+  shasum `09fd6fbb…`、`dist.fileCount=846`；npm 与 GitHub asset 各 846 条文件清单逐一相同，唯一差异
+  `lib/client.js`（1,378,928 / 1,378,914，+14 B，仍是 publish 重跑 prepare 的 minify 顺序）；asset
+  `sha256:a86c6d0c…`（18,041,115 B）与 API digest 一致；包内 `templates/plan-shell.html`、
+  `templates/plan.html`、`src/htmlPlanState.ts`、`src/planPageShell.ts`、`src/htmlPlanPageTool.ts` 齐全。
+  **新坑（ui-kit 母版不能出现 http(s) 字面量）**：给读图设置加 `placeholder="https://api.example.com/v1"`，
+  被宿主 `tests/uiIntakePage.test.ts` 的「母版自包含、无外链」断言拦下（`toMatch(/https?:\/\//i)`）→
+  占位符改成不带协议的 `api.example.com/v1` 即绿。这类模板字面量断言只有全量跑得到，改技能文件时别只跑定向。
+  **事实（模式状态旁车缺失时的表现）**：重启后若 `cache/user/html-plan-mode.v1.json` 不存在，
+  `exit_html_plan_mode` 回「HTML 计划模式未激活」；系统提示里的规则段落是进入模式时粘住的、**不代表当前活跃**，
+  别据此判断模式开着——重打一次 `/html-plan` 即可。
+  **新坑（本轮计时抖动换了两处）**：全量并发下 `tests/search.test.ts`（8.8s）与 `tests/loader.test.ts`
+  （5.0s 超时）各挂 1 例，隔离重跑 46/46 全绿、均不在本批 diff；已知抖动锚点再加两条，别改测试。
 - 2026-11-27 实录（v0.44.0：UI 材料页 `ui_builder_intake` + 对话链接打开被界面状态恢复顶掉的修复；
   基线 v0.43.0 @ `3f5ca84`，发布提交 `c72a4f7`，32 文件 / 7,027+）。三门：typecheck 0 / vitest
   **375 文件（373 通过 + 2 跳过）、4616 用例（4594 通过 / 22 跳过）31.23s** / `node --test` 9/9 /
