@@ -1,0 +1,120 @@
+/**
+ * HTML 计划模式状态旁车测试：写入即读、按会话隔离、落盘后能恢复、坏文件不炸。
+ *
+ * 这层存在的理由：宿主重启后会话投影可能先折出错的活跃态，规则段落与退出工具准入
+ * 不能跟着飘，所以状态按会话 id 单独记一份并落盘。
+ * @author ddj 2026年11月27号
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { htmlPlanModeFile } from '../src/paths.js'
+import {
+  flushHtmlPlan,
+  htmlPlanStateOf,
+  loadHtmlPlanState,
+  resetHtmlPlanState,
+  sessionIdOf,
+  setHtmlPlanActive,
+} from '../src/htmlPlanState.js'
+
+const originalHome = process.env.DSH_HOME
+let home = ''
+
+/** 等到状态文件出现（落盘是异步排队的）。 */
+async function waitFile(timeoutMs = 2000): Promise<boolean> {
+  const file = htmlPlanModeFile()
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(file)) return true
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  return false
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'dsh-htmlplan-state-'))
+  process.env.DSH_HOME = home
+  resetHtmlPlanState()
+})
+
+afterEach(async () => {
+  // 先等排队中的写盘落地，再还原 DSH_HOME，否则迟到的那次写会落进真实 home。
+  await flushHtmlPlan()
+  resetHtmlPlanState()
+  if (originalHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = originalHome
+  rmSync(home, { recursive: true, force: true })
+})
+
+describe('htmlPlanState 写入与读取', () => {
+  it('写入立即可读，entered 一次为真后保持', () => {
+    expect(htmlPlanStateOf('s1')).toBeUndefined()
+    setHtmlPlanActive('s1', true)
+    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true })
+    setHtmlPlanActive('s1', false)
+    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true })
+  })
+
+  it('按会话隔离，互不影响', () => {
+    setHtmlPlanActive('a', true)
+    setHtmlPlanActive('b', false)
+    expect(htmlPlanStateOf('a')).toEqual({ active: true, entered: true })
+    expect(htmlPlanStateOf('b')).toEqual({ active: false, entered: false })
+    expect(htmlPlanStateOf('')).toBeUndefined()
+  })
+
+  it('sessionIdOf 只认字符串 id', () => {
+    expect(sessionIdOf({ id: 'x' })).toBe('x')
+    expect(sessionIdOf({})).toBe('')
+    expect(sessionIdOf(undefined)).toBe('')
+    expect(sessionIdOf({ id: 42 })).toBe('')
+  })
+})
+
+describe('htmlPlanState 落盘与恢复', () => {
+  it('写入后落盘，重新加载能恢复（重启场景）', async () => {
+    setHtmlPlanActive('s1', true)
+    setHtmlPlanActive('s1', false)
+    expect(await waitFile()).toBe(true)
+
+    // 模拟宿主重启：清内存，再从盘上加载。
+    resetHtmlPlanState()
+    await loadHtmlPlanState()
+    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true })
+  })
+
+  it('状态文件缺失或损坏都按无记录处理，不抛错', async () => {
+    await loadHtmlPlanState()
+    expect(htmlPlanStateOf('s1')).toBeUndefined()
+
+    resetHtmlPlanState()
+    const file = htmlPlanModeFile()
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, '{ 这不是 json', 'utf8')
+    await expect(loadHtmlPlanState()).resolves.toBeUndefined()
+    expect(htmlPlanStateOf('s1')).toBeUndefined()
+  })
+
+  it('版本不符的旧文件同样按无记录处理', async () => {
+    const file = htmlPlanModeFile()
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ version: 99, sessions: { s1: { active: true, entered: true } } }), 'utf8')
+    resetHtmlPlanState()
+    await loadHtmlPlanState()
+    expect(htmlPlanStateOf('s1')).toBeUndefined()
+  })
+
+  it('落盘内容是可读 JSON，字段齐全', async () => {
+    setHtmlPlanActive('s1', true)
+    expect(await waitFile()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const parsed = JSON.parse(readFileSync(htmlPlanModeFile(), 'utf8')) as {
+      version: number
+      sessions: Record<string, { active: boolean; entered: boolean }>
+    }
+    expect(parsed.version).toBe(1)
+    expect(parsed.sessions.s1).toEqual({ active: true, entered: true })
+  })
+})

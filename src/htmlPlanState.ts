@@ -1,0 +1,209 @@
+/**
+ * dsh-vscode-mode host — HTML 计划模式的会话状态旁车（进程内缓存 + 用户级落盘）。
+ *
+ * 为什么不拿会话投影当唯一真相：宿主重启后投影是先用「当前加载到的日志片段」折叠的，
+ * 历史分页时可能只折到「进入」没折到「退出」，于是折出「还在活跃」；随后日志出现缺口，
+ * 折叠抛错又落回初始态。模式状态直接决定系统提示里的规则段落与退出工具准入，不能这么飘，
+ * 所以按会话 id 自己记一份；投影仍保留，只负责客户端 chip 的显示。
+ * @author ddj 2026年11月27号
+ */
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { htmlPlanModeFile } from './paths.js'
+import { log } from './log.js'
+
+//region 结构面
+
+/** 单个会话的模式状态。 */
+export interface HtmlPlanRecord {
+  /** 模式是否活跃。 */
+  active: boolean
+  /** 进入过就为真（规则段落据此常驻）。 */
+  entered: boolean
+}
+
+/** 落盘文件结构。 */
+interface StateFile {
+  /** schema 版本。 */
+  version: number
+  /** 会话 id → 状态。 */
+  sessions: Record<string, HtmlPlanRecord>
+}
+
+//endregion
+
+//region 进程内状态
+
+/** 会话 id → 状态（唯一真相；读路径全同步）。 */
+const records = new Map<string, HtmlPlanRecord>()
+/** 是否已尝试加载过落盘文件（失败也算尝试完，避免每次读都重试）。 */
+let loaded = false
+/** 写盘串行链，避免并发写互相覆盖。 */
+let writing: Promise<void> = Promise.resolve()
+/** 最多保留的会话条数（按插入顺序丢最旧的）。 */
+const SESSION_CAP = 200
+
+//endregion
+
+//region 读写
+
+/**
+ * 取异常的展示文案。
+ * @author ddj 2026年11月27号
+ * @param error 捕获值
+ * @returns 可读文本
+ */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error ?? '未知错误')
+}
+
+/**
+ * 把文件内容解析成会话表（损坏或版本不符 → 空表）。
+ * @author ddj 2026年11月27号
+ * @param text 文件文本
+ * @returns 会话表；无法解析时 null
+ */
+function parseState(text: string): Map<string, HtmlPlanRecord> | null {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const file = data as Partial<StateFile> | null
+  if (!file || typeof file !== 'object') return null
+  if (file.version !== 1 || !file.sessions || typeof file.sessions !== 'object') return null
+
+  const parsed = new Map<string, HtmlPlanRecord>()
+  for (const [id, value] of Object.entries(file.sessions)) {
+    const row = value as Partial<HtmlPlanRecord> | null
+    if (!row || typeof row !== 'object') continue
+    if (typeof row.active !== 'boolean' || typeof row.entered !== 'boolean') continue
+    parsed.set(id, { active: row.active, entered: row.entered })
+  }
+  return parsed
+}
+
+/**
+ * 读一次落盘状态；缺失、损坏、读失败都按「没有记录」处理（不阻断装配）。
+ * @author ddj 2026年11月27号
+ * @returns 完成后的 Promise
+ */
+export async function loadHtmlPlanState(): Promise<void> {
+  if (loaded) return
+  loaded = true
+  let text = ''
+  try {
+    text = await readFile(htmlPlanModeFile(), 'utf8')
+  } catch {
+    return
+  }
+  const parsed = parseState(text)
+  if (parsed === null) {
+    log.warn('/html-plan 状态文件无法解析，按无记录处理：' + htmlPlanModeFile())
+    return
+  }
+  for (const [id, row] of parsed) {
+    if (records.has(id)) continue
+    records.set(id, row)
+  }
+}
+
+/**
+ * 把当前内存状态写回文件（失败只告警，不影响模式本身）。
+ * @author ddj 2026年11月27号
+ * @returns 完成后的 Promise
+ */
+async function persistState(): Promise<void> {
+  const file = htmlPlanModeFile()
+  const sessions: Record<string, HtmlPlanRecord> = {}
+  for (const [id, row] of records) sessions[id] = { active: row.active, entered: row.entered }
+  const body = JSON.stringify({ version: 1, sessions }, null, 2)
+  try {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, body, 'utf8')
+  } catch (error) {
+    log.warn('/html-plan 状态落盘失败：' + messageOf(error))
+  }
+}
+
+/**
+ * 排一次写盘：串在写链尾部，谁最后写谁赢。
+ * @author ddj 2026年11月27号
+ * @returns 无
+ */
+function queuePersist(): void {
+  writing = writing.then(persistState).catch(() => undefined)
+}
+
+/**
+ * 等当前排队的写盘全部结束（单测在还原 DSH_HOME 前调用，避免写进真实 home）。
+ * @author ddj 2026年11月27号
+ * @returns 完成后的 Promise
+ */
+export async function flushHtmlPlan(): Promise<void> {
+  await writing.catch(() => undefined)
+}
+
+//endregion
+
+//region 对外接口
+
+/**
+ * 取会话 id（宿主 Session 上就是 `id`）。
+ * @author ddj 2026年11月27号
+ * @param session 会话
+ * @returns 会话 id；取不到时空串
+ */
+export function sessionIdOf(session: unknown): string {
+  const id = (session as { id?: unknown } | undefined)?.id
+  return typeof id === 'string' ? id : ''
+}
+
+/**
+ * 读某会话的模式状态。
+ * @author ddj 2026年11月27号
+ * @param sessionId 会话 id
+ * @returns 状态；没有记录（旧会话或本次启动从未操作过）时 undefined
+ */
+export function htmlPlanStateOf(sessionId: string): HtmlPlanRecord | undefined {
+  if (!sessionId) return undefined
+  const row = records.get(sessionId)
+  return row === undefined ? undefined : { ...row }
+}
+
+/**
+ * 记一次模式切换：立刻更新内存，异步落盘。
+ * @author ddj 2026年11月27号
+ * @param sessionId 会话 id
+ * @param active 目标是否活跃
+ * @returns 无
+ */
+export function setHtmlPlanActive(sessionId: string, active: boolean): void {
+  if (!sessionId) return
+  const previous = records.get(sessionId)
+  const entered = previous?.entered === true || active
+  if (previous !== undefined && previous.active === active && previous.entered === entered) return
+
+  records.delete(sessionId)
+  records.set(sessionId, { active, entered })
+  while (records.size > SESSION_CAP) {
+    const oldest = records.keys().next()
+    if (oldest.done === true) break
+    records.delete(oldest.value)
+  }
+  queuePersist()
+}
+
+/**
+ * 清空进程内状态（单测用；不影响落盘文件）。
+ * @author ddj 2026年11月27号
+ * @returns 无
+ */
+export function resetHtmlPlanState(): void {
+  records.clear()
+  loaded = false
+}
+
+//endregion

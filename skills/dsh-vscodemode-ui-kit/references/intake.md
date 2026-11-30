@@ -1,133 +1,124 @@
-# 材料页、草稿与本机服务
+# 材料页与技能本地服务
 
-材料页只负责收集“做这屏界面需要的东西”，正式设计页在收到清单后生成。两者约束不同：材料页可以访问带令牌的本机服务、可以保存草稿；设计页仍然单文件自包含。
+## 独立运行
 
-## 两种入口
+材料收集、项目扫描、候选搜索、读图与保存都由技能自己的 Node 运行时执行。只需要 Node 22 或更高版本，不导入 DSH 插件、不调用宿主 RPC，也不读取插件的模型配置或密钥。
 
-| 入口 | 适用 | 保存/投递 | 草稿 |
-|---|---|---|---|
-| `ui_builder_intake` 宿主工具 | DSH 内、不需要草稿恢复 | 宿主 RPC 保存，客户端把清单发到当前会话 | 无 |
-| `intake.mjs --serve` 本机服务 | 普通浏览器、受限 iframe、需要草稿/重开 | 页面直接 `fetch` 本机服务；有 DSH 宿主时再通知宿主发送 | 有 |
-
-本机服务入口：
+Agent 用后台任务启动以下命令，把输出的 `UI_INTAKE_URL` 交给用户。打开地址即可操作，无需登录 DSH Web：
 
 ```bash
-node .dsh/skills/ui-builder/runtime/intake.mjs --serve --slug <slug> --title <名字>
-node .dsh/skills/ui-builder/runtime/intake.mjs --resume --slug <slug>
+node .dsh/skills/ui-builder/runtime/intake.mjs --serve --wait-submit --slug <slug> --title <名字>
+```
+
+已有材料页时加 `--resume`。旧预览页会迁移为本地服务页，保留令牌、草稿和历史提交。已有正式设计稿时不覆盖设计稿。
+
+```bash
+node .dsh/skills/ui-builder/runtime/intake.mjs --serve --wait-submit --resume --slug <slug>
 node .dsh/skills/ui-builder/runtime/intake.mjs --stop --slug <slug>
 node .dsh/skills/ui-builder/runtime/intake.mjs --status --slug <slug>
 ```
 
-`--serve` 输出 `UI_INTAKE_URL`、`UI_INTAKE_PAGE`、`UI_INTAKE_TASK`、`UI_INTAKE_STATE`。服务只监听 `127.0.0.1`，随机令牌放在 URL 路径里；关闭服务不会删草稿或提交。
+`--wait-submit` 等待服务启动后的下一次成功提交；不读取旧草稿冒充新提交。清单保存后，命令输出 `UI_INTAKE_REQUEST=<绝对路径>`、提交编号和继续设计指令，然后关闭自己启动的服务。Agent 收到后台任务完成通知后，收集任务输出并读取该清单，继续生成 HTML 设计页。
 
-## 页面字段
+不带 `--wait-submit` 时服务保持运行，适合反复编辑；收集结束执行 `--stop`。已由其他任务运行的服务不能再次启动等待者，应先停止后恢复。关闭服务不删用户材料。
 
-- 界面名称（必填，1~120 字）
-- 设计宽度/高度（100~10000 的整数；默认来自 `config.json`）
-- 设计说明、目标 Prefab 路径（本阶段只记录，不搭建）
-- 效果图路径（只记录路径，不读外部文件）
-- 素材目录、Sprite 名称
-- 效果图：选择或拖入、预览、移除，最多 1 张
-- 素材图：多选/多次拖入、预览、移除，最多 50 张、单张 8 MB、合计 32 MB
-- 仅接受 PNG/JPEG/WebP/GIF，单图最多 4000 万像素、边长最多 10000
+后台任务机制取决于运行 Agent 的工具。工具不支持完成通知时，明确告知用户返回会话后继续读取本次清单；不能把保存成功写成“对话已收到”。页面保留清单路径与继续指令供恢复。
 
-文件名只作为数据清洗：保留原名给清单，落盘名去掉路径和控制字符；任何文件名、路径或文本都不作为命令执行。
+## 页面布局
 
-## 提交与状态
+页面按视口高度铺满，整页不滚动：顶部是标题和“读图设置”，下面四个页签——界面信息、效果图、素材图、收集素材。内容多的卡片在自己内部滚动；窄屏（980px 以下）自动改为单列，页签横向不溢出。窗口高度不足 720px 时压缩头尾留白。
 
-- 提交按钮必须是 `type="button"`，直接调用保存函数；不要用原生表单导航，也不要依赖 `requestSubmit()`。这样 `sandbox="allow-scripts"`、没有 `allow-forms` 的 iframe 也能提交。
-- 先校验名称和尺寸，再等待草稿（尤其图片）保存完成；草稿没落盘不能进入正式提交。
-- 页面分别显示：
-  - 材料：未保存 / 保存中 / 已保存 / 保存失败
-  - 草稿：文字保存中 / 图片保存中 / 已保存，可以离开 / 失败待重试
-  - 对话：连接中 / 未连接 / 正在发送 / 已确认收到 / 未确认
-- 正式提交成功只代表“材料已保存到项目”。有宿主时再发 `saved` 通知，收到宿主 `accepted` 才能显示“对话已确认收到”；没有宿主或发送失败时显示可复制的继续指令。
-- 保存失败或超时：显示具体原因，保留表单和已选图片，按钮恢复可重试；同一 `submissionId` 重试由服务幂等复用，编辑内容后才换新编号。
-- 不允许用 HTTP 200、脚本语法通过或“页面看起来正常”代替按钮可用的证据。
+页签可以用鼠标点击，也可以聚焦后按左右方向键切换。收集界面缺必要素材时，提交会被拦下并自动切到“收集素材”页签，而不是把按钮滚到眼前。读图弹窗是原生 `<dialog>`，打开后焦点落在接口地址，关闭只取消这次测试，不影响已保存配置。
 
-## 草稿
+## 自动收集项目素材
 
-草稿固定写在：
+“更新项目缓存”扫描 `assets.collection.roots`。默认包含 `Assets/GameData/Sprite`、`Assets/GameData/Texture`、`Assets/GameData/TextureDynamic`；图集只读取引用。项目共用缓存写在 `.dsh/ui-kit/cache/assets/`，原始图片和 Unity 导入设置只读。
 
-```
-plans/ui/<slug>/intake/draft/draft.json
-plans/ui/<slug>/intake/draft/assets/<hash>.png|jpg|webp|gif
-```
+自动收集走**模板匹配**，不靠模型猜区域。用户上传效果图和素材图后点“自动匹配素材”：页面把素材图当模板，在效果图上逐档缩放搜索位置，命中即得到一条带精确区域的素材需求，并把该素材文件名绑上去。整个过程在浏览器里跑，不联网、不调模型。工作分辨率取效果图长边 700 像素，素材模板长边 240 像素，缩放档位从 0.2 倍到 3.4 倍。搜索分两步：先在长边 280 像素的缩小图上按 1.12 倍密档粗扫（差 1% 的缩放会让得分掉下阈值，档位必须密），候选位置换算回工作分辨率，再用 0.9／0.94／0.97／1／1.03／1.06／1.1 七个倍数各精修一次；最后对每个候选密集采样复核（256 点）。
 
-`draft.json` 的核心字段：
+只看相似度会两头出错，所以分数门槛和“算不算确定”要分开：**相似度 0.80 以上**才算这个位置有这张素材图，再叠两道复核才判“确定”——**峰值落差**不低于 0.45、**平均颜色**距离不超过 0.18。落差是最高分减去“横向或纵向挪开半个模板尺寸”后拿到的最高分：真实素材的峰值是孤立的，挪开就掉；成片相似的花纹到处都高分，挪开几乎不掉，落差一测就露馅。颜色是命中区域的平均 RGB 和素材有效像素平均 RGB 的距离，形状撞车但色相完全不同的，靠这一条删掉。实测三张真素材得分 0.848–0.945、落差 0.64–0.83、色差 0.006–0.022，全部判为确定；80 张与效果图无关的项目素材里 9 张能凑到 0.80 以上（最高 0.96），但没有一张过落差和颜色这两关。
+
+过了分数门槛、但落差或颜色不够格的命中不会当成“确定”：照样生成需求、位置照给，只标成**待你确认**并写明“位置像是这张素材图，但相似度只有 X%，请确认它是不是这里用的图”，必要性默认关掉。这样宁可多问一句，也不谎称素材齐全。
+
+匹配用灰度归一化互相关，透明像素不参与打分，所以带透明留白的图标也能定位。同一张素材在效果图上出现多次会各生成一条需求。素材图完全没找到（相似度连 0.80 都不到）时列进“没匹配上的素材”，提示补齐效果图或确认该素材没用在这屏。缩得太小的小图标偶尔会因为像素太少被漏掉，把效果图分辨率提高或把该素材手动绑一次即可。
+
+效果图上没有任何素材覆盖的空白，会按最大全空白矩形逐块取出，单块面积限制在整张图 6% 以内、最多 3 块，生成“待确认区域 N”（默认非必要，编号按视觉顺序重排），并拿这块区域去项目缓存里搜候选：缓存里唯一确定命中就改为必要并自动绑定，有多个相似候选就列出供确认。空白区域是“还差什么”的提示，不是断言，用户按实际取舍。
+
+需求可改名称、区域、类型和必要性，也可合并、删除、确认候选或绑定已上传文件名。文字和纯色不强制找图片；复合控件需要人工核对。候选每页五张，显示真实路径、Sprite 名称和匹配依据。
+
+只有裁切像素、比例、候选差距和缓存完整性均满足条件，才自动选中。相似候选、复合控件和色块等待确认。索引保留 GUID、裁切区域、九宫格边距以及源图与 `.meta` 哈希。同图可以共用特征，不丢失不同路径。
+
+“标签”按钮才需要读图模型：它给已缓存的项目素材缩略图打文字标签，帮助在候选列表里辨认，不会改动匹配结果。不配模型时匹配、搜索、确认与提交都照常可用。
+
+必要图片缺失时列出缺项。补齐或改为非必要后才能提交。已选引用、必要性和手动绑定写入清单的 `collection.needs`。提交前重新校验源图与元数据；已失效引用拒绝提交。
+
+需求草稿按页面令牌隔离。取消和重新匹配保留已确认引用、手动绑定及非必要设置；换效果图或改素材列表后清除旧匹配，要求重新核对。
+
+## 配置独立读图接口
+
+支持 OpenAI 兼容的 `POST /chat/completions`，图片使用 `image_url`，响应须包含完整的 JSON 内容。模型需明确支持图片。没有配置时，页面显示空模型目录，仍可框选、搜索、确认与提交。
+
+优先在材料页点击“配置读图模型”。填写接口地址和密钥后点“拉取模型”，再从下拉框选择，模型名会自动填入。也可直接手填模型名。最后点“测试连接”和“保存并使用”。测试发送一张很小的图片，可能产生少量费用；不会上传效果图，也不会提前覆盖原配置。保存后立即选中模型，无需重启服务。
+
+“拉取模型”使用当前未保存的地址和密钥，请求同一接口的 `GET /models`；也支持已经填到 `/chat/completions` 的完整地址。同一地址的已保存密钥可留空复用，更换地址不会转发旧密钥。拉取本身不保存设置，超时或失败仍可手填。列表去重并过滤明确不接收图片的模型；接口没提供能力信息时标注“图片能力待确认”，需要用连接测试核对。
+
+地址和模型名保存在当前用户的 `~/.ui-builder/vision/` 下，按项目隔离，不修改项目文件。**同一个项目里的所有材料页共用一份配置**：配置按项目根目录的哈希命名，与页面 slug 无关，所以在 `plans/ui/` 下新建多少页都读同一份地址、模型与密钥，配置一次即可。密钥默认只在本次服务进程中暂存，服务一重启就没了；勾选“加密保存在这台电脑”后才由 Windows DPAPI 绑定当前用户落盘，重启仍可用。密钥不返回页面、不写 HTML、不进入材料清单；重新打开弹窗只显示是否已设置。空白表示保留同一接口的密钥，换接口时须重新填写。“清除密钥”在保存后生效。
+
+读图如果被截断（推理模型把输出额度花在思考上），内部会自动把上限从 4000 提到 12000 重试一次。仍然失败时页面给出具体原因：接口报错会带原文，401/403 会提示重新填写密钥，其余情况才提示重试。
+
+不使用弹窗时，仍可将非敏感参数写入项目配置的 `assets.collection.vision`：
 
 ```json
 {
-  "v": 1,
-  "projectRoot": "D:/Project",
-  "slug": "gift-popup",
-  "pagePath": "plans/ui/gift-popup/intake/materials.html",
-  "textRevision": 12,
-  "assetRevision": 4,
-  "fields": { "title": "…", "width": "1080", "height": "2400", "notes": "…", "targetPrefab": "…", "mockPath": "…", "assetPaths": "…", "sprites": "…" },
-  "assets": [
-    { "role": "mock", "originalName": "效果图 中文.png", "file": "ab12…-0.png", "mediaType": "image/png", "width": 360, "height": 640, "bytes": 3664, "sha256": "…" }
-  ],
-  "submitted": { "ok": true, "text": "/ui-builder 继续设计…", "manifestPath": "plans/ui/gift-popup/intake/submissions/…/request.json" }
+  "baseUrl": "https://your-provider.example/v1",
+  "model": "your-vision-model",
+  "apiKeyEnv": "UI_BUILDER_VISION_API_KEY"
 }
 ```
 
-规则：
+未保存弹窗配置时，地址和模型也可通过 `UI_BUILDER_VISION_URL`、`UI_BUILDER_VISION_MODEL` 环境变量提供，优先于项目配置。旧方式的密钥从指定环境变量读取，默认变量名为 `UI_BUILDER_VISION_API_KEY`。保存过弹窗后，以本机设置为准。不要把密钥写进项目配置、HTML、对话或验收报告。无需密钥的本地模型可留空。
 
-1. 文字变化只递增 `textRevision`，不重复上传图片；图片变化递增 `assetRevision`，保存时提交当前完整图片快照。
-2. 服务分别比较两个版本；旧文字请求不能覆盖新文字，旧图片快照不能覆盖新图片；被旧请求拒绝时返回当前草稿，页面不改本地内容。
-3. 文字或图片任何一项变化都清除 `submitted`，页面同时隐藏旧清单；旧提交结果不能继续显示。
-4. 移除图片时保存新的完整快照；重新打开只恢复当前 `assets` 列表，已移除的图片不会复活。
-5. 草稿读取失败时表单保持不可用、提交禁用，显示“重试读取草稿”；禁止用空白内容覆盖原 `draft.json`。
-6. 图片保存完成前不能提示“可以离开”；只有完整图片快照落盘后才显示可以离开，`beforeunload` 在有未保存/保存中内容时拦截。
-7. 恢复时用服务返回的原始字节重新构造 `File`，写回文件选择、预览和提交结果；不依赖 `localStorage`。
+弹窗配置立即生效。更改进程环境变量时仍需重新启动服务。模型调用最多等待 90 秒；可取消同页任务。HTTP 失败、截断、非法结果和取消都不写模型缓存。缓存按图片、接口、模型与提示版本区分，不同页面可复用。
 
-## 正式提交
+本功能不会自动读取 DSH 设置，也不会因其他插件已配置模型而声称这里已可用。
 
-`POST /t/<token>/submit` 只接受当前草稿的字段和版本，复制草稿图片到：
+## 字段和限制
 
+- 名称必填，最多 120 字；宽高为 100~10000 的整数，默认使用项目配置。
+- 可填设计说明、目标 Prefab、效果图路径、素材目录和 Sprite 名称。路径字段只记录数据，不执行命令，不自动读取外部文件。
+- 最多一张效果图和五十张素材图；单张 8 MB，合计 32 MB。
+- 接受 PNG/JPEG/WebP/GIF；单图最多四千万像素、最长边一万像素。
+- 文件名保留在清单里；落盘名去除路径与控制字符。
+
+## 草稿与提交
+
+文字和图片分别使用 `textRevision`、`assetRevision`，旧请求不能覆盖新内容。只有完整图片快照保存后，页面才提示可离开。恢复失败时禁用提交，允许重试，不能用空内容覆盖旧草稿。
+
+```text
+plans/ui/<slug>/intake/draft/draft.json
+plans/ui/<slug>/intake/draft/assets/<hash>.png|jpg|webp|gif
+plans/ui/<slug>/intake/submissions/<id>/request.json
+plans/ui/<slug>/intake/submissions/<id>/original/<文件名>
 ```
-plans/ui/<slug>/intake/submissions/<submissionId>/request.json
-plans/ui/<slug>/intake/submissions/<submissionId>/original/<原始文件名>
-```
 
-清单是 v2：`v`、`kind`、`schema`、`projectRoot`、`pagesDir`、`slug`、`submissionId`、`createdAt`、`page`、`title`、`screen`、`notes`、`targetPrefab`、`mockPath`、`assetPaths`、`sprites`、`project`、`assets`、`message`。`assets[]` 同时带 `originalName`、`savedName`、`relativePath`、`absolutePath`、`mediaType`、`width`、`height`、`bytes`、`sha256`。
+提交先校验字段、等待草稿落盘，再复制原始图片字节并生成不可变清单。同一提交编号重复请求复用已有结果；编辑后使用新编号。草稿和历史提交只由明确的材料操作更新，不因升级或停止服务删除。
 
-- 同一 `submissionId` 重复提交返回已有清单，不新建目录。
-- `intake/submissions/` 只增不改；用户原图与历史清单不能被草稿、升级或重新提交删除。
-- 服务不覆盖 `plan.html`；新 slug 发现已有正式设计稿时拒绝，恢复材料页也绝不写设计稿。
+清单保留 v2 的项目、页面、尺寸、说明、素材目录、原文件名、落盘名、绝对/相对路径、媒体类型、宽高、字节数和哈希，并可带 `collection`。设计前读取真实清单，核对项目与 slug，再读取实际图片；本阶段不创建 Unity 预制体。
 
-## 本机服务
+## 服务边界
 
-- 只监听 `127.0.0.1`；所有业务路由形如 `/t/<token>/draft`、`/asset/<file>`、`/submit`，令牌错误返回 403。
-- CORS 允许 `*`、`POST` 和 `Content-Type`，并带 `Access-Control-Allow-Private-Network: true`；不使用浏览器登录凭据。
-- 请求体上限 32 MB；每个文件 8 MB；字段长度有限制；只允许 `mock` / `materials` 附件字段。
-- 端口默认随机；`--resume` 优先复用原端口和令牌，端口被占用时换随机端口并更新页面，草稿仍保留。
-- 状态写在 `plans/ui/<slug>/intake/service.json`：`taskId`、`pid`、`port`、`token`、`url`、`pagePath`、`startedAt`、`status`。`--stop` 只调用该端口/令牌的关闭接口，不按进程名杀进程。
-- 收集结束由 Agent 执行 `--stop`；不要删除草稿或 submissions。
+服务只监听 `127.0.0.1`，业务接口带随机令牌。CORS 支持受限 iframe，不使用浏览器登录凭据；不能依赖 `localStorage`、父页面 DOM 或宿主消息桥。
 
-## 容器差异
+状态写入 `intake/service.json`，包含任务编号、PID、端口、令牌、URL、页面与运行状态。端口默认随机，恢复时优先复用原端口。停止只调用对应端口和令牌的接口，不按进程名终止其他程序。
 
-| 容器 | 能做什么 | 不能做什么 |
-|---|---|---|
-| 普通浏览器打开 `UI_INTAKE_URL` | 完整草稿、预览、提交；HTTP 保存后复制指令 | 无 DSH 对话时不能自动投递 |
-| DSH 官方 HTML 预览（文件页） | 页面可 `fetch` 本机服务；若宿主桥在，提交后自动发到当前会话 | 没有宿主桥时仍需复制指令 |
-| 计划页 iframe（`sandbox="allow-scripts"`，无 same-origin） | 本机服务页可保存、提交；不能读父页 DOM、不能依赖同源 | 不能把 `localStorage` 当唯一存储 |
-| 外部浏览器 | 与普通浏览器相同 | 不能用项目内相对路径读文件 |
+材料页可以访问本地服务；正式设计页仍须单文件自包含。页面保存成功和 Agent 实际读取成功是两个事实，分别报告。
 
-## 收到清单后
-
-1. 先读 `request.json`，核对 `projectRoot` 是当前项目、`slug` 与设计目录一致。
-2. 用 `read_image` 逐张读 `assets[].absolutePath`（或 `relativePath`）实际看内容；不要只凭文件名猜。
-3. 按 `references/spec.md` 建 `spec.json`，沿用同一 slug 生成 `plans/ui/<slug>/plan.html`。
-4. 本阶段不搭建 Unity 预制体，不修改项目已有资源。
-5. 需要用户调整时，走“改 spec → 重新 build”的原流程。
-
-## 回归
+## 验证
 
 ```bash
 node .dsh/skills/ui-builder/runtime/intake.mjs --selftest
 node .dsh/skills/ui-builder/runtime/intake.mjs --selftest-http
+node --test .dsh/skills/ui-builder/runtime/intake/standalone.test.mjs .dsh/skills/ui-builder/runtime/intake/asset-cache.test.mjs .dsh/skills/ui-builder/runtime/intake/asset-settings.test.mjs .dsh/skills/ui-builder/runtime/intake/asset-models.test.mjs
 ```
 
-HTTP 自检覆盖：空草稿、图片原始字节、文字/图片乱序、正式清单原名与字节、同一提交编号幂等、错误令牌、无效尺寸、服务停止。浏览器/iframe 验收另见 `references/verify.md`；不能用 `--selftest-http` 代替按钮点击证据。
+HTTP 自检覆盖草稿、图片原始字节、乱序、必要项、百项清单、重复提交、错误令牌及关闭。独立测试直接启动 Node 子进程，验证保存后输出真实清单并退出；模型测试使用模拟响应，不代替真实供应商验收。

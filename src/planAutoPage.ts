@@ -11,8 +11,14 @@
  * @author ddj 2026年11月26号（改为结构化计划页：主张树 + 决策 + 不改什么）
  */
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { skillsDirOf } from './paths.js'
+import {
+  BUILTIN_PLAN_SHELL,
+  escapeHtml,
+  escapeScriptText,
+  fillPlanShell,
+  planSkillFile,
+  PLAN_SHELL_FILE,
+} from './planPageShell.js'
 
 //region 结构面
 
@@ -22,6 +28,8 @@ export interface PlanRuntimeAssets {
   css: string
   /** htmlplan.js 原文。 */
   js: string
+  /** 页面外壳模板原文（`templates/plan-shell.html`；缺失时是内置兜底）。 */
+  shell: string
 }
 
 /** 计划正文块种类。 */
@@ -99,9 +107,6 @@ interface DraftSection {
 /** 计划正文上限：超过直接报错，避免把超大文本塞进 iframe。 */
 export const AUTO_PAGE_MARKDOWN_CAP = 256 * 1024
 
-/** 技能名（随包目录）。 */
-const SKILL_DIR = 'dsh-vscodemode-html-plan'
-
 /** 计划页标记行（作者页声明），自动页里必须剥掉。 */
 const PAGE_MARK_LINE = /^[ \t]*HTML[ \t]*计划页[ \t]*[:：].*$/gim
 
@@ -119,17 +124,20 @@ const DECIDE_HEAD = /^(?:待)?(?:决策|拍板|定夺|确认|选择项|开放问
 let assetsCache: Promise<PlanRuntimeAssets> | null = null
 
 /**
- * 读取技能自带的 htmlplan 运行时（进程内缓存；失败不缓存，便于重试）。
+ * 读取技能自带的 htmlplan 运行时与页面外壳（进程内缓存；失败不缓存，便于重试）。
+ *
+ * 外壳模板缺失时用内置兜底，不让旧安装直接白屏；样式与脚本缺失仍然报错。
  * @author ddj 2026年11月25号
- * @returns 样式与脚本原文
+ * @author ddj 2026年11月27号（增加外壳模板）
+ * @returns 样式、脚本与外壳原文
  */
 export function planRuntimeAssets(): Promise<PlanRuntimeAssets> {
   if (!assetsCache) {
-    const dir = join(skillsDirOf(import.meta.url), SKILL_DIR, 'runtime')
     assetsCache = Promise.all([
-      readFile(join(dir, 'htmlplan.css'), 'utf8'),
-      readFile(join(dir, 'htmlplan.js'), 'utf8'),
-    ]).then(([css, js]) => ({ css, js })).catch((error: unknown) => {
+      readFile(planSkillFile('runtime/htmlplan.css'), 'utf8'),
+      readFile(planSkillFile('runtime/htmlplan.js'), 'utf8'),
+      readFile(planSkillFile(PLAN_SHELL_FILE), 'utf8').catch(() => BUILTIN_PLAN_SHELL),
+    ]).then(([css, js, shell]) => ({ css, js, shell })).catch((error: unknown) => {
       assetsCache = null
       throw error
     })
@@ -140,19 +148,6 @@ export function planRuntimeAssets(): Promise<PlanRuntimeAssets> {
 //endregion
 
 //region 文本与行内
-
-/** Markdown 子集里会用到的转义。 */
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
-
-/**
- * HTML 转义。
- * @author ddj 2026年11月25号
- * @param text 原文本
- * @returns 可安全放进 HTML 的文本
- */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"]/g, (char) => ESCAPES[char] ?? char)
-}
 
 /**
  * 把行内 Markdown（代码、粗体、斜体、链接）转成 HTML；其余文本先转义。
@@ -468,6 +463,52 @@ function choiceOf(text: string): PlanChoice | null {
 }
 
 /**
+ * 把一行表格当决策读：首列是问题，其余列是选项（去空格子，最多 5 个）。
+ * @author ddj 2026年11月27号
+ * @param row 表格数据行
+ * @returns 决策；首列为空返回 null
+ */
+function choiceRowOf(row: string[]): PlanChoice | null {
+  const question = String(row[0] ?? '').trim()
+  if (!question) return null
+
+  const options = row.slice(1).map((cell) => String(cell ?? '').trim()).filter(Boolean).slice(0, 5)
+  return { question, options }
+}
+
+/**
+ * 取小节（含子小节）里用表格写的决策：决策清单被写成多列表格时走这条路径。
+ * @author ddj 2026年11月27号
+ * @param section 小节
+ * @returns 决策列表
+ */
+function tableChoicesOf(section: PlanSection): PlanChoice[] {
+  const out: PlanChoice[] = []
+  for (const block of section.blocks) {
+    if (block.kind !== 'table') continue
+    for (const row of block.rows) {
+      const choice = choiceRowOf(row)
+      if (choice) out.push(choice)
+    }
+  }
+  for (const sub of section.subs) out.push(...tableChoicesOf(sub))
+  return out
+}
+
+/**
+ * 取小节里的全部决策：表格能读出决策就用表格，读不到再退回「问题 | A | B」的列表与段落写法。
+ * @author ddj 2026年11月27号
+ * @param section 小节
+ * @returns 决策列表
+ */
+function choicesOf(section: PlanSection): PlanChoice[] {
+  const fromTable = tableChoicesOf(section)
+  if (fromTable.length) return fromTable
+
+  return textsOf(section).map(choiceOf).filter((choice): choice is PlanChoice => choice !== null)
+}
+
+/**
  * 草稿小节 → 正式小节（解析正文块、递归子小节）。
  * @author ddj 2026年11月26号
  * @param draft 草稿小节
@@ -504,7 +545,10 @@ function findTitleLine(lines: string[]): number {
 
 /**
  * 把计划 Markdown 解析成结构（标题、引言、为什么、主张、决策、不改什么）。
+ *
+ * 决策小节优先读表格行（`问题 | 选项A | 选项B` 写成三列表格），读不到再退回列表与段落。
  * @author ddj 2026年11月26号
+ * @author ddj 2026年11月27号（决策支持表格写法）
  * @param markdown 计划正文
  * @returns 计划结构
  */
@@ -523,7 +567,7 @@ export function parsePlanDoc(markdown: string): PlanDoc {
     intro: parseBlocks(drafts.intro, 0, drafts.intro.length),
     why,
     claims: sections.filter((section) => section.kind === 'claim'),
-    choices: decisionSections.flatMap(textsOf).map(choiceOf).filter((choice): choice is PlanChoice => choice !== null),
+    choices: decisionSections.flatMap(choicesOf),
     choicesTitle: decisionSections[0]?.title || '待拍板的决策',
     scope,
   }
@@ -660,12 +704,16 @@ function renderThreadHtml(why: string[]): string {
 
 /**
  * 组装结构化计划页主体（引言 + 主张树 + 决策 + 不改什么）。
+ *
+ * 自动页默认展开一层：主张句来自 Markdown 的 `##` 标题，收起后读者只看得到标题，
+ * 看不到正文与代码块；作者页仍按运行时缺省值收起。
  * @author ddj 2026年11月26号
+ * @author ddj 2026年11月27号（doc-plan 默认展开一层）
  * @param doc 计划结构
  * @returns main 内 HTML
  */
 function renderPlanBody(doc: PlanDoc): string {
-  const parts: string[] = [renderBlocksHtml(doc.intro), '<doc-plan>']
+  const parts: string[] = [renderBlocksHtml(doc.intro), '<doc-plan open="1">']
   for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false))
   parts.push(renderChoicesHtml(doc))
   if (doc.scope) parts.push(renderClaimHtml(doc.scope, true))
@@ -777,10 +825,12 @@ export function renderPlanMarkdown(markdown: string): { title: string; body: str
  *
  * 有计划结构（至少一条主张）时输出标准计划页；否则退回文档式渲染，保证「有页可读」。
  * 有决策时才打开页面自带的答复条（`data-feedback`），没有决策就不干扰阅读。
+ * 页面框架来自 `templates/plan-shell.html`，与作者页共用同一份外壳。
  * @author ddj 2026年11月25号
  * @author ddj 2026年11月26号（改为结构化计划页）
+ * @author ddj 2026年11月27号（外壳改由模板提供）
  * @param markdown 计划正文
- * @param assets 运行时样式与脚本
+ * @param assets 运行时样式、脚本与外壳
  * @returns 完整 HTML 文本
  */
 export function renderAutoPlanPage(markdown: string, assets: PlanRuntimeAssets): string {
@@ -795,32 +845,18 @@ export function renderAutoPlanPage(markdown: string, assets: PlanRuntimeAssets):
   const body = structured ? renderPlanBody(doc) : (fallback?.body ?? '')
   const title = structured ? doc.title : (fallback?.title ?? '计划')
   const thread = structured ? renderThreadHtml(doc.why) : ''
-  const script = String(assets?.js ?? '').replace(/<\/script/gi, '<\\/script')
-  const style = String(assets?.css ?? '')
+  const header = ['<h1>' + renderInline(title) + '</h1>', thread].filter(Boolean).join('\n')
 
-  return [
-    '<!doctype html>',
-    '<html lang="zh-CN" data-htmlplan-packed>',
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<title>' + escapeHtml(title) + '</title>',
-    '<style data-htmlplan>',
-    style,
-    '</style>',
-    '<body data-feedback="' + (doc.choices.length ? 'on' : 'off') + '">',
-    '<header><h1>' + renderInline(title) + '</h1>',
-    thread,
-    '</header>',
-    '<main>',
-    body,
-    '</main>',
-    '<script data-htmlplan>',
-    script,
-    '</script>',
-    '</body>',
-    '</html>',
-    '',
-  ].join('\n')
+  return fillPlanShell(assets?.shell || BUILTIN_PLAN_SHELL, {
+    lang: 'zh-CN',
+    title: escapeHtml(title),
+    header,
+    main: body,
+    extra: '',
+    feedback: doc.choices.length ? 'on' : 'off',
+    style: String(assets?.css ?? ''),
+    script: escapeScriptText(String(assets?.js ?? '')),
+  })
 }
 
 //endregion

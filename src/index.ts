@@ -29,6 +29,7 @@ import { ensureActiveBridge } from './openBridge.js'
 import { installPlanTool } from './svnPlanTool.js'
 import { installNoteTool } from './pending/noteTool.js'
 import { installUiIntakeTool } from './uiIntakeTool.js'
+import { installPlanPageTool } from './htmlPlanPageTool.js'
 import { clearNotes } from './pending/notes.js'
 import { disposeIndex } from './treeIndex.js'
 import { sweepTreeCache } from './paths.js'
@@ -217,6 +218,8 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   await installNoteTool(ctx, (session) => cwdOfSession(ctx, session as never))
   // UI 材料页：`/ui-builder 创建ui` 的默认入口，生成页面后由客户端在官方 HTML 预览布打开
   await installUiIntakeTool(ctx, (session) => cwdOfSession(ctx, session as never))
+  // HTML 计划页骨架：模型只填 <main>，外壳由插件统一套用
+  await installPlanPageTool(ctx, (session) => cwdOfSession(ctx, session as never))
   ctx.effect(mountInbox, 'vscode-mode:open-inbox')
   ctx.effect(() => shellMenuLifecycle(ctx), 'vscode-mode:integration')
   /** @author ddj 2026年10月12号 @returns Active-profile bridge disposer; failures never block boot. */

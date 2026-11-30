@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>{{title}}</title>
+<link rel="stylesheet" href="runtime/htmlplan.css">
+<script src="runtime/htmlplan.js" defer></script>
+<body>
+<!-- 外壳由插件统一套用：只改 <main> 里的内容。标题栏写一个 h1；需要「为什么」就加 details.thread。 -->
+<header>
+  <h1>{{title}}</h1>
+</header>
+<main>
+<doc-plan>
+  <doc-claim>
+    <p>把这里换成一句可真可假的主张。</p>
+    <p>依据写在主张下面：清单、表格、代码块、doc-mock 都可以。</p>
+  </doc-claim>
+  <doc-claim aux="scope">
+    <p>不改：把这里换成这次明确不动的东西。</p>
+  </doc-claim>
+</doc-plan>
+</main>
+</body>
+</html>

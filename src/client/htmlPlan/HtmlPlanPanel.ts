@@ -383,7 +383,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     const result = await submitPlanResponse(sessionId, body)
     setBusy(false)
     setNotice(result.ok
-      ? hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'
+      ? (result.notice ?? (hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'))
       : String(result.error ?? '发送失败'))
     try {
       frameRef.current?.contentWindow?.postMessage({
@@ -420,7 +420,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     setBusy(false)
     if (result.ok) {
       setActed(action)
-      setNotice(action === 'approved' ? '已批准，等待 agent 开始执行' : action === 'revising' ? '已提交「继续规划」，等待 agent 修订' : '已退出计划模式')
+      setNotice(result.notice ?? (action === 'approved' ? '已批准，等待 agent 开始执行' : action === 'revising' ? '已提交「继续规划」，等待 agent 修订' : '已退出计划模式'))
     } else {
       setNotice(String(result.error ?? '操作失败'))
     }

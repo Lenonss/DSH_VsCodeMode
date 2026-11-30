@@ -2,6 +2,7 @@
  * HTML 计划模式兜底页测试：Markdown 子集渲染、页面外壳、运行时资产与体积上限。
  * @author ddj 2026年11月25号
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   AUTO_PAGE_MARKDOWN_CAP,
@@ -10,8 +11,9 @@ import {
   renderInline,
   renderPlanMarkdown,
 } from '../src/planAutoPage.js'
+import { BUILTIN_PLAN_SHELL, planSkillFile, PLAN_SHELL_FILE } from '../src/planPageShell.js'
 
-const ASSETS = { css: 'body{color:#111}', js: 'console.log("htmlplan")' }
+const ASSETS = { css: 'body{color:#111}', js: 'console.log("htmlplan")', shell: BUILTIN_PLAN_SHELL }
 
 describe('renderInline', () => {
   it('转义 HTML，并渲染行内代码、粗体、斜体与 http 链接', () => {
@@ -89,7 +91,7 @@ describe('renderAutoPlanPage', () => {
   })
 
   it('脚本里的 </script 被转义，避免截断页面', () => {
-    const html = renderAutoPlanPage('# x', { css: '', js: 'const a = "</script>"' })
+    const html = renderAutoPlanPage('# x', { ...ASSETS, js: 'const a = "</script>"' })
     expect(html).toContain('<\\/script>')
   })
 
@@ -99,10 +101,12 @@ describe('renderAutoPlanPage', () => {
 })
 
 describe('planRuntimeAssets', () => {
-  it('能读到技能自带的样式与脚本（随包资产在位）', async () => {
+  it('能读到技能自带的样式、脚本与外壳模板（随包资产在位）', async () => {
     const assets = await planRuntimeAssets()
     expect(assets.css).toContain('.nw-')
     expect(assets.js).toContain('HtmlPlan')
+    expect(assets.shell).toContain('{{main}}')
+    expect(assets.shell).toContain('{{header}}')
   })
 })
 
@@ -132,7 +136,7 @@ describe('renderAutoPlanPage · 结构化计划页', () => {
   it('按正文生成主张树、决策与不改什么，并打开答复条', () => {
     const html = renderAutoPlanPage(PLAN, ASSETS)
     expect(html).toContain('<h1>完善 ui-builder 规范</h1>')
-    expect(html).toContain('<doc-plan>')
+    expect(html).toContain('<doc-plan open="1">')
     expect(html).toContain('<details class="thread"><summary>为什么 · 1 个诉求</summary>')
     expect(html).toContain('<p>新建预制体统一根节点命名。</p>')
     expect(html).toContain('<ul><li>不批量重命名旧预制体。</li></ul>')
@@ -156,7 +160,7 @@ describe('renderAutoPlanPage · 结构化计划页', () => {
 
   it('没有小节标题时退回文档式渲染，不臆造主张树', () => {
     const html = renderAutoPlanPage('# 计划：纯文档\n\n一段正文。\n\n- 一项', ASSETS)
-    expect(html).not.toContain('<doc-plan>')
+    expect(html).not.toContain('<doc-plan')
     expect(html).toContain('<ul><li>一项</li></ul>')
     expect(html).toContain('data-feedback="off"')
   })
@@ -164,5 +168,79 @@ describe('renderAutoPlanPage · 结构化计划页', () => {
   it('正文按转义输出，代码块不会截断页面', () => {
     const html = renderAutoPlanPage('# 计划：x\n\n## 代码\n\n```html\n<b>&</b>\n```', ASSETS)
     expect(html).toContain('<textarea class="src" hidden>&lt;b&gt;&amp;&lt;/b&gt;</textarea>')
+  })
+
+  it('外壳取自技能目录的 templates/plan-shell.html', async () => {
+    const assets = await planRuntimeAssets()
+    expect(assets.shell).toBe(readFileSync(planSkillFile(PLAN_SHELL_FILE), 'utf8'))
+  })
+})
+
+describe('renderAutoPlanPage · 决策清单的表格写法', () => {
+  const TABLE_PLAN = [
+    '# 计划：某活动断网点击拦截',
+    '',
+    '摘要一段。',
+    '',
+    '## 断网时只飘字。',
+    '',
+    '正文与代码块。',
+    '',
+    '## 决策清单',
+    '',
+    '| 问题 | 选项A | 选项B |',
+    '| --- | --- | --- |',
+    '| 断网时点什么 | 只飘字 | 打开界面 |',
+    '| 判定来源 | 本地网络 | 活动配置 |',
+    '',
+    '## 不改什么',
+    '',
+    '- 不动别的模块。',
+  ].join('\n')
+
+  it('三列表格的每一行生成一张决策卡，选项取第 2、3 列', () => {
+    const html = renderAutoPlanPage(TABLE_PLAN, ASSETS)
+    expect((html.match(/<doc-ask /g) ?? []).length).toBe(2)
+    expect(html).toContain('<input type="radio" name="d1" value="只飘字" checked>')
+    expect(html).toContain('<input type="radio" name="d1" value="打开界面">')
+    expect(html).toContain('<input type="radio" name="d2" value="本地网络" checked>')
+    expect(html).toContain('<input type="radio" name="d2" value="活动配置">')
+    expect(html).toContain('data-feedback="on"')
+  })
+
+  it('不改什么仍排在决策之后', () => {
+    const html = renderAutoPlanPage(TABLE_PLAN, ASSETS)
+    expect(html.indexOf('<doc-claim aux="scope">')).toBeGreaterThan(html.indexOf('name="d2"'))
+  })
+
+  it('只有两列时降级成自由填写框', () => {
+    const plan = '# 计划：x\n\n## 决策清单\n\n| 问题 | 答案 |\n| --- | --- |\n| 缓存放哪 | 内存 |'
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect(html).toContain('<textarea name="d1"')
+    expect(html).not.toContain('<div class="opts-row">')
+  })
+
+  it('表格写在决策小节的子小节里也能读出来', () => {
+    const plan = [
+      '# 计划：x',
+      '',
+      '## 决策清单',
+      '',
+      '### 断网判定',
+      '',
+      '| 问题 | 选项A | 选项B |',
+      '| --- | --- | --- |',
+      '| 点什么 | 只飘字 | 打开界面 |',
+    ].join('\n')
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect((html.match(/<doc-ask /g) ?? []).length).toBe(1)
+    expect(html).toContain('<input type="radio" name="d1" value="只飘字" checked>')
+  })
+
+  it('决策小节之外的表格仍然当表格显示，不生成决策卡', () => {
+    const plan = '# 计划：x\n\n## 改动范围\n\n| 文件 | 改动 |\n| --- | --- |\n| a.ts | 加一行 |'
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect(html).not.toContain('<doc-ask')
+    expect(html).toContain('<tbody><tr><td>a.ts</td><td>加一行</td></tr></tbody>')
   })
 })

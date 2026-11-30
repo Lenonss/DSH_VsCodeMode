@@ -34,6 +34,8 @@ export const TREE_CACHE_SCHEMA = 1
 export const UI_STATE_SCHEMA = 1
 /** LSP provider 发现缓存 schema 版本（格式变更即递增，旧文件自动失效）。 */
 export const LSP_SPEC_CACHE_SCHEMA = 4
+/** HTML 计划模式状态 schema 版本（格式变更即递增，旧文件自动失效）。 */
+export const HTML_PLAN_STATE_SCHEMA = 1
 /** 树缓存保留期：超期文件视为废弃（工作区搬迁/废弃残留）。 */
 export const TREE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** 插件缓存目录总预算：超限按 mtime 从旧到新删文件，防任意增长撑爆磁盘（最后兜底）。 */
@@ -156,6 +158,20 @@ export function userCacheDir(home = dshHome()): string {
 /** LSP provider 发现结果缓存文件（用户级：user/lsp-specs.v<schema>.json，跨会话/跨重启共享）。 */
 export function lspSpecCacheFile(home = dshHome(), schema = LSP_SPEC_CACHE_SCHEMA): string {
   return join(userCacheDir(home), 'lsp-specs.v' + schema + '.json')
+}
+
+/**
+ * 用户级 HTML 计划模式状态文件（user/html-plan-mode.v<schema>.json）。
+ *
+ * 装的是每个会话「模式是否活跃」，宿主重启后必须立刻可信：会话投影在重启时先用
+ * 当前加载到的日志片段折叠，历史分页时会折出错的活跃态，所以这份状态单独落盘。
+ * @author ddj 2026年11月27号
+ * @param home DSH home（测试可注入）
+ * @param schema schema 版本（缺省 HTML_PLAN_STATE_SCHEMA）
+ * @returns 状态文件绝对路径
+ */
+export function htmlPlanModeFile(home = dshHome(), schema = HTML_PLAN_STATE_SCHEMA): string {
+  return join(userCacheDir(home), 'html-plan-mode.v' + schema + '.json')
 }
 
 /** 插件日志根（~/.dsh/dsh-vscode-mode/logs，用户级）。 */

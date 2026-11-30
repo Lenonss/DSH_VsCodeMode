@@ -30,6 +30,7 @@ import { purgeArchiveDb, scheduleArchiveRewrite } from './archivePurge.js'
 import { hasOfficial } from './reviewDb.js'
 import { log } from './log.js'
 import { planRuntimeAssets, renderAutoPlanPage } from './planAutoPage.js'
+import { wrapAuthoredHtml } from './planPageShell.js'
 import { packPlanPage } from './planPagePack.js'
 import { beginOperation } from './slowLog.js'
 import type { Registry, SessionScope } from './registry.js'
@@ -905,13 +906,17 @@ export function buildHandlers(
     },
     /**
      * HTML 计划模式作者页打包：只允许会话工作区内的 .html/.htm，结果进内存、不落工作区。
+     * 打包完成后把页面外壳换成标准外壳（保留作者页的头部与正文），与自动页同版式。
      * @author ddj 2026年11月25号
+     * @author ddj 2026年11月27号（作者页统一套壳）
      */
     'edrv.planPage.pack': async (args) => {
       const sc = await resolveScope(ctx, args.sessionId)
       if ('err' in sc) return { ok: false, error: sc.err }
       try {
-        return { ok: true, html: await packPlanPage(sc.cwd, String(args.path ?? '')) }
+        const packed = await packPlanPage(sc.cwd, String(args.path ?? ''))
+        const assets = await planRuntimeAssets()
+        return { ok: true, html: wrapAuthoredHtml(packed, assets.shell, assets) }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }

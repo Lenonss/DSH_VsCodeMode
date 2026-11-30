@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path'
 import { cwdOfSession, type Ctx } from './store.js'
 import { attachmentLines, slugFromTask, stageAttachments } from './htmlPlanAttachments.js'
 import { readChunks, rollbackFiles, toBytes } from './attachmentBytes.js'
+import { sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
 import { HTML_PLAN_COMMAND } from './shared/htmlPlanMode.js'
 
 //region 命令元信息
@@ -44,7 +45,7 @@ interface CommandCtxLike {
 /** 官方命令调用（只声明本命令用到的字段）。 */
 export interface HtmlPlanInvocation {
   /** 接收命令的 agent。 */
-  agent?: { steer?: (message: unknown) => unknown }
+  agent?: { steer?: (message: unknown) => unknown; session?: { id?: string } }
   /** 命令名之后的原始输入。 */
   rawInput?: unknown
   /** 取消信号。 */
@@ -219,9 +220,12 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
     handler: async (invocation: HtmlPlanInvocation) => {
       const parsed = parseHtmlPlanInput(invocation?.rawInput)
       const blocks = Array.isArray(invocation?.attachments) ? invocation.attachments.filter(Boolean) : []
+      const sessionId = sessionIdOf(invocation?.agent?.session)
 
       if (parsed.action === 'off') {
         if (blocks.length) return { kind: 'error', text: '离开 HTML 计划模式不能附带图片或文件' }
+        // 旁车先落状态：规则段落与退出工具准入都以它为准，不等命令事件被折叠。
+        setHtmlPlanActive(sessionId, false)
         return { kind: 'success', text: 'HTML 计划模式已关闭。' }
       }
 
@@ -256,6 +260,7 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
       }
 
       const saved = prep && prep.count > 0 && prep.slug ? '（' + String(prep.count) + ' 个附件在 plans/' + prep.slug + '/assets/）' : ''
+      setHtmlPlanActive(sessionId, true)
       const opened = parsed.task
         ? 'HTML 计划模式已开启（离开用 /html-plan off）。'
         : 'HTML 计划模式已开启：请描述要规划的任务（离开用 /html-plan off）。'

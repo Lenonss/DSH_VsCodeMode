@@ -8,7 +8,9 @@
  *    `html-plan:status`（每个请求按 active 输出一句话）。
  * 3. `/html-plan [off|任务]` 命令：只切换模式并把任务作为普通用户消息送进会话。
  * 4. `exit_html_plan_mode` 工具：从首次进入起常驻准入（对齐官方渐进式披露），执行时再校验活跃；
- *    审批走官方 `userQuestions` 的 `plan-review` intent，批准后执行 `/html-plan off` 收尾。
+ *    审批走官方 `userQuestions` 的 `plan-review` intent，批准后执行 `/html-plan off` 收尾；
+ *    用户没点按钮、直接打字接管审批（`ASK_CANCELLED`）时同样退出模式——计划页已经交付，
+ *    再挂着只会让后续几轮继续受「只探索、只规划」约束。
  *
  * 官方 `plan/mode` 状态、`/plan`、`exit_plan_mode` 一律不碰；本模式与官方计划模式互斥：
  * 任意一次成功的 `/plan` 命令都会把本模式折回 inactive。
@@ -19,6 +21,7 @@ import { log } from './log.js'
 import { loadHostModule } from './hostImport.js'
 import { htmlPlanCommandDefinition, type AttachmentPrep, type HtmlPlanInvocation } from './htmlPlanCommand.js'
 import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
+import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
 import { HTML_PLAN_EXIT_TOOL, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from './shared/htmlPlanMode.js'
 import type { Ctx } from './store.js'
 
@@ -45,6 +48,8 @@ interface ProjectionHandleLike {
 /** 会话投影服务最小结构面。 */
 interface ProjectionsLike {
   register?: (definition: unknown) => Promise<ProjectionHandleLike>
+  /** 变更订阅（只在真实事件上触发，重启恢复不会触发）。 */
+  onChanged?: (listener: (session: unknown, key: string, value: unknown) => void) => unknown
 }
 
 /** 系统提示服务最小结构面。 */
@@ -158,6 +163,25 @@ const APPROVE_LABEL = 'Approve'
 /** 继续规划标签（与官方 plan-review 一致）。 */
 const KEEP_PLANNING_LABEL = 'Keep planning'
 
+/** 退出命令的尝试次数：命令事件偶发失败时不该把模式留在开着状态。 */
+const EXIT_ATTEMPTS = 2
+
+/** 退出工具的返回（`approved` 为真时 `exited` 必为真）。 */
+export interface ExitHtmlPlanResult {
+  /** 用户是否批准了计划。 */
+  approved: boolean
+  /** 模式是否已经退出（用户打字接管审批时也会尝试退出）。 */
+  exited?: boolean
+}
+
+/** plan-review 的单条答案（只声明用到的字段）。 */
+interface ReviewItem {
+  /** 用户勾选的标签。 */
+  selected?: string[]
+  /** 用户填的自定义内容。 */
+  custom?: string
+}
+
 /**
  * 取计划正文第一个标题，用作工具卡标题。
  * @author ddj 2026年11月25号
@@ -194,6 +218,84 @@ export interface ExitHtmlPlanToolDeps {
 }
 
 /**
+ * 取并校验计划正文：必须以一级标题开头。
+ * @author ddj 2026年11月27号
+ * @param args 工具参数
+ * @returns 计划正文
+ */
+function planOf(args: { plan?: unknown } | undefined): string {
+  const plan = String(args?.plan ?? '').trim()
+  if (!/^#\s+\S/.test(plan)) throw new Error('exit_html_plan_mode 需要以 # 标题开头的完整 markdown 计划')
+  return plan
+}
+
+/**
+ * 构造 plan-review 的审批问题（标签与官方 plan-review 一致）。
+ * @author ddj 2026年11月27号
+ * @param plan 计划正文
+ * @param callId 本次工具调用 id
+ * @returns 问答服务接受的单条问题
+ */
+function reviewQuestion(plan: string, callId: unknown): Record<string, unknown> {
+  return {
+    id: REVIEW_ID,
+    header: 'Plan review',
+    question: 'Approve this plan and leave HTML plan mode?',
+    detail: plan,
+    options: [
+      { label: APPROVE_LABEL, description: 'Leave HTML plan mode; the plan is carried out from the next step.' },
+      { label: KEEP_PLANNING_LABEL, description: 'Stay in HTML plan mode; feedback goes back to the model.' },
+    ],
+    intent: { kind: 'plan-review', approve: APPROVE_LABEL, callId },
+  }
+}
+
+/**
+ * 从问答结果里取唯一一条 plan-review 答案。
+ * @author ddj 2026年11月27号
+ * @param answer 问答结果
+ * @returns 答案项；缺失或不唯一时 undefined
+ */
+function reviewItemOf(answer: { answers?: ReviewItem[] } | undefined): ReviewItem | undefined {
+  const items = (answer?.answers ?? []).filter((item) => (item as { id?: unknown } | undefined)?.id === REVIEW_ID)
+  return items.length === 1 ? items[0] : undefined
+}
+
+/**
+ * 判断答案是否为「批准」：单选批准标签，且没有填自定义内容。
+ * @author ddj 2026年11月27号
+ * @param item plan-review 答案
+ * @returns 是否批准
+ */
+function isApproved(item: ReviewItem | undefined): boolean {
+  if (!item || item.selected?.length !== 1) return false
+  if (item.selected[0] !== APPROVE_LABEL) return false
+  return !item.custom
+}
+
+/**
+ * 用户以发言方式接管审批时收尾：计划页已交付，退出模式并结束本轮。
+ *
+ * 退出失败不抛错：用户在等自己的这轮发言，模式留着由用户手动 `/html-plan off`。
+ * @author ddj 2026年11月27号
+ * @param deps 退出动作
+ * @param agent 调用方 agent
+ * @param exec 调用上下文
+ * @returns 未批准 + 是否已退出
+ */
+async function leaveOnTakeover(deps: ExitHtmlPlanToolDeps, agent: unknown, exec: ExitToolExec): Promise<ExitHtmlPlanResult> {
+  let exited = false
+  try {
+    const outcome = await deps.exitMode(agent, exec.signal)
+    exited = outcome.ok === true
+  } catch {
+    exited = false
+  }
+  if (typeof exec.concludeTurn === 'function') exec.concludeTurn()
+  return { approved: false, exited }
+}
+
+/**
  * 构造退出工具定义（`defineTool` 的入参）。
  * @author ddj 2026年11月25号
  * @param deps 状态读取、问答通道与退出动作
@@ -201,55 +303,40 @@ export interface ExitHtmlPlanToolDeps {
  */
 export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
   /**
-   * 提交计划并等待审批；批准则退出模式。
+   * 提交计划并等待审批；批准或用户打字接管后退出模式。
    * @author ddj 2026年11月25号
+   * @author ddj 2026年11月27号（接管发言也退出模式）
    * @param args 工具参数
    * @param exec 调用上下文
-   * @returns `{ approved }`
+   * @returns `{ approved, exited }`
    */
-  async function execute(args: { plan?: unknown }, exec: ExitToolExec): Promise<{ approved: boolean }> {
+  async function execute(args: { plan?: unknown }, exec: ExitToolExec): Promise<ExitHtmlPlanResult> {
     const agent = exec?.agent
     const session = agent?.session
     if (!agent || !session) throw new Error('exit_html_plan_mode 需要调用方 agent')
     if (!deps.activeOf(session)) throw new Error('HTML 计划模式未激活：请先 /html-plan 进入模式')
 
-    const plan = String(args?.plan ?? '').trim()
-    if (!/^#\s+\S/.test(plan)) throw new Error('exit_html_plan_mode 需要以 # 标题开头的完整 markdown 计划')
-
+    const plan = planOf(args)
     const questions = deps.questions()
     if (!questions || typeof questions.ask !== 'function') {
       throw new Error('当前宿主没有用户问答通道；请用 /html-plan off 离开模式')
     }
 
-    let answer: { answers?: Array<{ id?: string; selected?: string[]; custom?: string }> }
+    let answer: { answers?: ReviewItem[] }
     try {
       answer = await questions.ask({
-        questions: [{
-          id: REVIEW_ID,
-          header: 'Plan review',
-          question: 'Approve this plan and leave HTML plan mode?',
-          detail: plan,
-          options: [
-            { label: APPROVE_LABEL, description: 'Leave HTML plan mode; the plan is carried out from the next step.' },
-            { label: KEEP_PLANNING_LABEL, description: 'Stay in HTML plan mode; feedback goes back to the model.' },
-          ],
-          intent: { kind: 'plan-review', approve: APPROVE_LABEL, callId: exec.callId },
-        }],
+        questions: [reviewQuestion(plan, exec.callId)],
         agent,
         signal: exec.signal,
       })
     } catch (cause) {
-      // 用户关闭审批改为发言：结束本轮，不算失败（与官方一致）。
-      if ((cause as { code?: unknown } | null)?.code === 'ASK_CANCELLED') {
-        if (typeof exec.concludeTurn === 'function') exec.concludeTurn()
-        return { approved: false }
-      }
+      // 用户关闭审批改为发言：计划页已交付，退出模式后结束本轮。
+      if ((cause as { code?: unknown } | null)?.code === 'ASK_CANCELLED') return await leaveOnTakeover(deps, agent, exec)
       throw cause
     }
 
-    const items = (answer?.answers ?? []).filter((item) => item?.id === REVIEW_ID)
-    const item = items.length === 1 ? items[0] : undefined
-    if (!item || item.selected?.length !== 1 || item.selected[0] !== APPROVE_LABEL || item.custom) {
+    const item = reviewItemOf(answer)
+    if (!isApproved(item)) {
       const feedback = item?.custom ?? ''
       throw new Error(feedback
         ? '用户选择继续规划；反馈：' + feedback
@@ -258,7 +345,7 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
 
     const exited = await deps.exitMode(agent, exec.signal)
     if (!exited.ok) throw new Error('批准后无法退出 HTML 计划模式：' + String(exited.error ?? '未知原因') + '；请手动执行 /html-plan off')
-    return { approved: true }
+    return { approved: true, exited: true }
   }
 
   return {
@@ -271,14 +358,19 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { approved: { type: 'boolean', required: true } },
+        properties: {
+          approved: { type: 'boolean', required: true },
+          exited: { type: 'boolean' },
+        },
       },
-      /** @author ddj 2026年11月25号 @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
-      render: (_args: unknown, result: { approved?: boolean }) => [{
+      /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（接管发言也退出） @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
+      render: (_args: unknown, result: { approved?: boolean; exited?: boolean }) => [{
         type: 'text',
         text: result?.approved === true
           ? 'Plan approved — HTML plan mode exited; carry out the plan starting with your next step.'
-          : 'The user dismissed the plan review to reply in their own words; HTML plan mode remains active.',
+          : result?.exited === true
+            ? 'The user dismissed the plan review to reply in their own words; HTML plan mode has been left, so handle their message as a normal follow-up.'
+            : 'The user dismissed the plan review to reply in their own words; HTML plan mode remains active.',
       }],
     },
     /** @author ddj 2026年11月25号 @param args 参数 @returns 工具调用卡片 */
@@ -390,6 +482,9 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
     return false
   }
 
+  // 先把旁车状态读进内存：它在重启后立刻可信，投影则可能先折出错的活跃态。
+  await loadHtmlPlanState()
+
   let handle: ProjectionHandleLike
   try {
     handle = await projections.register(htmlPlanProjectionDefinition as unknown)
@@ -398,8 +493,12 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
     return false
   }
 
-  /** @author ddj 2026年11月25号 @param session 会话 @returns 投影状态（异常按未进入处理） */
+  /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（旁车优先，投影兜底） @param session 会话 @returns 模式状态 */
   function stateOf(session: unknown): HtmlPlanModeState {
+    const id = sessionIdOf(session)
+    const stored = id ? htmlPlanStateOf(id) : undefined
+    // 旁车有记录就以它为准：投影在重启后的第一次折叠可能只覆盖部分日志。
+    if (stored) return { active: stored.active, entered: stored.entered, running: null }
     if (!session) return HTML_PLAN_MODE_INITIAL
     try {
       const raw = handle.stateOf(session) as Partial<HtmlPlanModeState> | undefined
@@ -415,6 +514,20 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
   /** @author ddj 2026年11月25号 @param session 会话 @returns 是否进入过模式 */
   function enteredOf(session: unknown): boolean {
     return stateOf(session).entered === true
+  }
+
+  // 官方 /plan 打开时本模式让位（与投影折叠一致）。change feed 只在真实命令事件上触发，
+  // 不会把重启后那次可能错误的恢复折叠喂进来。
+  if (typeof projections.onChanged === 'function') {
+    /** @author ddj 2026年11月27号 @param session 会话 @param key 投影键 @param value 新视图值 @returns 无 */
+    const onProjectionChanged = (session: unknown, key: string, value: unknown): void => {
+      if (key !== 'plan') return
+      if ((value as { active?: unknown } | undefined)?.active !== true) return
+      const id = sessionIdOf(session)
+      if (!id || htmlPlanStateOf(id)?.active !== true) return
+      setHtmlPlanActive(id, false)
+    }
+    effectOf(ctx, () => projections.onChanged!(onProjectionChanged), 'vscode-mode: html plan mutual exclusion')
   }
 
   // 两条系统提示 section（对齐官方 plan:policy / plan:status）。
@@ -507,25 +620,51 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
 }
 
 /**
- * 执行 `/html-plan off` 并归一成败（退出工具收尾用）。
- * @author ddj 2026年11月25号
- * @param ctx 宿主上下文
+ * 执行一次 `/html-plan off` 并归一成败。
+ * @author ddj 2026年11月27号
+ * @param commands 命令服务
  * @param agent 调用方 agent
  * @param signal 取消信号
  * @returns ok + 失败原因
  */
-async function runExitLine(ctx: unknown, agent: unknown, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
-  const commands = serviceOf(ctx, 'commands') as CommandsLike | undefined
-  if (!commands || typeof commands.execute !== 'function') return { ok: false, error: '命令服务不可用' }
+async function runOffOnce(
+  commands: CommandsLike,
+  agent: unknown,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; error?: string }> {
   try {
-    const execution = await commands.execute(agent, HTML_PLAN_OFF_LINE, [], signal)
+    const execution = await commands.execute!(agent, HTML_PLAN_OFF_LINE, [], signal)
     if (!execution) return { ok: false, error: '命令没有返回结果' }
-    const kind = execution.result?.kind
-    if (kind === 'success') return { ok: true }
+    if (execution.result?.kind === 'success') return { ok: true }
     return { ok: false, error: String(execution.result?.text ?? '未知原因') }
   } catch (error) {
     return { ok: false, error: messageOf(error) }
   }
+}
+
+/**
+ * 执行 `/html-plan off` 并归一成败（退出工具收尾用）。
+ *
+ * 命令事件偶发失败（审批刚结算、命令服务短暂不可用）时重试一次，
+ * 避免模式因为一次瞬时错误继续挂在开着状态。
+ * @author ddj 2026年11月25号
+ * @author ddj 2026年11月27号（失败重试一次；取消信号不可用时用新信号）
+ * @param ctx 宿主上下文
+ * @param agent 调用方 agent
+ * @param signal 取消信号
+ * @returns ok + 最后一次失败原因
+ */
+async function runExitLine(ctx: unknown, agent: unknown, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
+  const commands = serviceOf(ctx, 'commands') as CommandsLike | undefined
+  if (!commands || typeof commands.execute !== 'function') return { ok: false, error: '命令服务不可用' }
+
+  const usable = signal !== undefined && !signal.aborted ? signal : new AbortController().signal
+  let last: { ok: boolean; error?: string } = { ok: false, error: '未执行' }
+  for (let attempt = 0; attempt < EXIT_ATTEMPTS; attempt += 1) {
+    last = await runOffOnce(commands, agent, usable)
+    if (last.ok) return last
+  }
+  return last
 }
 
 /**

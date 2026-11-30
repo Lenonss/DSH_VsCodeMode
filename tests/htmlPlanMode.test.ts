@@ -2,7 +2,10 @@
  * HTML 计划模式 host 装配与行为测试：投影折叠、两条 section、退出工具、命令装配。
  * @author ddj 2026年11月25号
  */
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   HTML_PLAN_MODE_INITIAL,
   exitHtmlPlanToolOptions,
@@ -12,7 +15,23 @@ import {
   setupHtmlPlanMode,
   type HtmlPlanModeState,
 } from '../src/htmlPlanMode.js'
+import { flushHtmlPlan, setHtmlPlanActive } from '../src/htmlPlanState.js'
 import { HTML_PLAN_COMMAND, HTML_PLAN_EXIT_TOOL } from '../src/shared/htmlPlanMode.js'
+
+// 状态旁车会落盘：测试期间把 DSH home 指到临时目录，别写进用户真实状态文件。
+const originalHome = process.env.DSH_HOME
+let tempHome = ''
+beforeAll(() => {
+  tempHome = mkdtempSync(join(tmpdir(), 'dsh-htmlplan-mode-'))
+  process.env.DSH_HOME = tempHome
+})
+afterAll(async () => {
+  // 先等排队中的写盘落地，再还原 DSH_HOME。
+  await flushHtmlPlan()
+  if (originalHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = originalHome
+  rmSync(tempHome, { recursive: true, force: true })
+})
 
 //region 夹具
 
@@ -41,10 +60,13 @@ function fakeCtx(overrides: {
   sections?: unknown[]
   tools?: Array<{ definition: unknown; options?: unknown }>
   commands?: Array<{ definition: unknown }>
+  answer?: () => Promise<unknown>
+  execute?: () => Promise<unknown>
 } = {}) {
   const sections = overrides.sections ?? []
   const tools = overrides.tools ?? []
   const commands = overrides.commands ?? []
+  const execute = overrides.execute ?? (async () => ({ result: { kind: 'success' } }))
   let registered: unknown
   const state = overrides.state ?? HTML_PLAN_MODE_INITIAL
   const ctx = {
@@ -72,16 +94,16 @@ function fakeCtx(overrides: {
       if (name === 'commands') {
         return {
           register: (definition: unknown) => { commands.push({ definition }); return () => {} },
-          execute: async () => ({ result: { kind: 'success' } }),
+          execute,
         }
       }
-      if (name === 'userQuestions') return { ask: async () => ({ answers: [] }) }
+      if (name === 'userQuestions') return { ask: overrides.answer ?? (async () => ({ answers: [] })) }
       return undefined
     },
     effect: (run: () => unknown) => { run(); return () => {} },
     inject: (_services: string[], callback: (sctx: unknown) => void) => {
       callback({
-        commands: { register: (definition: unknown) => { commands.push({ definition }); return () => {} }, execute: async () => ({ result: { kind: 'success' } }) },
+        commands: { register: (definition: unknown) => { commands.push({ definition }); return () => {} }, execute },
         effect: (run: () => unknown) => run(),
       })
     },
@@ -166,7 +188,7 @@ describe('exitHtmlPlanToolOptions', () => {
       exitMode: async (agent, signal) => { exits.push({ agent, signal }); return { ok: true } },
     })
     const agent = { session: {} }
-    await expect(execute({ plan: '# 计划：x' }, { agent })).resolves.toEqual({ approved: true })
+    await expect(execute({ plan: '# 计划：x' }, { agent })).resolves.toEqual({ approved: true, exited: true })
     expect(exits).toHaveLength(1)
   })
 
@@ -186,15 +208,29 @@ describe('exitHtmlPlanToolOptions', () => {
     await expect(failedExit({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/命令服务不可用/)
   })
 
-  it('用户取消审批时结束本轮，不退出模式', async () => {
+  it('用户取消审批（自己打字接管）时退出模式并结束本轮', async () => {
+    let concluded = 0
+    const exits: unknown[] = []
+    const execute = executeOf({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { throw Object.assign(new Error('cancelled'), { code: 'ASK_CANCELLED' }) } }),
+      exitMode: async (agent) => { exits.push(agent); return { ok: true } },
+    })
+    const result = await execute({ plan: '# 计划：x' }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
+    expect(result).toEqual({ approved: false, exited: true })
+    expect(exits).toHaveLength(1)
+    expect(concluded).toBe(1)
+  })
+
+  it('取消审批时退出失败不抛错，模式留给用户手动关', async () => {
     let concluded = 0
     const execute = executeOf({
       activeOf: () => true,
       questions: () => ({ ask: async () => { throw Object.assign(new Error('cancelled'), { code: 'ASK_CANCELLED' }) } }),
-      exitMode: async () => ({ ok: true }),
+      exitMode: async () => { throw new Error('boom') },
     })
     const result = await execute({ plan: '# 计划：x' }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
-    expect(result).toEqual({ approved: false })
+    expect(result).toEqual({ approved: false, exited: false })
     expect(concluded).toBe(1)
   })
 })
@@ -266,5 +302,56 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     // 规则段落首次进入后常驻（与官方 plan:policy 一致），状态段落切换为不活跃。
     expect(inactivePolicy.text(asm)).toContain('exit_html_plan_mode')
     expect(inactiveStatus.text(asm)).toContain('is inactive')
+  })
+
+  it('退出命令偶发失败时重试一次，仍失败才放弃', async () => {
+    let calls = 0
+    const retry = fakeCtx({
+      state: { active: true, entered: true, running: null },
+      answer: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }),
+      execute: async () => {
+        calls += 1
+        return calls === 1 ? { result: { kind: 'error', text: '临时失败' } } : { result: { kind: 'success' } }
+      },
+    })
+    await setupHtmlPlanMode(retry.ctx as never, { loadModule: retry.loadModule })
+    const tool = (retry.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
+    const agent = { session: {} }
+    await expect(tool.execute({ plan: '# 计划：x' }, { agent, signal: new AbortController().signal }))
+      .resolves.toEqual({ approved: true, exited: true })
+    expect(calls).toBe(2)
+
+    let alwaysCalls = 0
+    const failing = fakeCtx({
+      state: { active: true, entered: true, running: null },
+      answer: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }),
+      execute: async () => { alwaysCalls += 1; return { result: { kind: 'error', text: '一直失败' } } },
+    })
+    await setupHtmlPlanMode(failing.ctx as never, { loadModule: failing.loadModule })
+    const failingTool = (failing.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
+    await expect(failingTool.execute({ plan: '# 计划：x' }, { agent, signal: new AbortController().signal }))
+      .rejects.toThrow(/一直失败/)
+    expect(alwaysCalls).toBe(2)
+  })
+
+  it('旁车有记录时以旁车为准，投影折错也不影响规则与准入', async () => {
+    // 投影说「还在活跃」（重启后只折到了部分日志），旁车说这个会话已经关了。
+    const fake = fakeCtx({ state: { active: true, entered: true, running: null } })
+    setHtmlPlanActive('sess-1', true)
+    setHtmlPlanActive('sess-1', false)
+    await setupHtmlPlanMode(fake.ctx as never, { loadModule: fake.loadModule })
+
+    const asm = { agent: { session: { id: 'sess-1' } } }
+    const policy = fake.sections[0] as { text: (asm: unknown) => string }
+    const status = fake.sections[1] as { text: (asm: unknown) => string }
+    // 已退出：状态段落说不活跃，规则段落仍常驻（entered 粘性）。
+    expect(status.text(asm)).toContain('is inactive')
+    expect(policy.text(asm)).toContain('exit_html_plan_mode')
+
+    // 准入仍开放（进过模式），但执行时被拦下：模式确实不活跃。
+    const when = (fake.tools[0].options as { when?: (context: { agent: { session: unknown } }) => boolean }).when
+    expect(when?.(asm)).toBe(true)
+    const tool = (fake.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
+    await expect(tool.execute({ plan: '# 计划：x' }, { agent: asm.agent })).rejects.toThrow(/未激活/)
   })
 })

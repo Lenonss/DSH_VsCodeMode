@@ -43,6 +43,10 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
    **只用 doc-\* 元素排版，不要自带布局 CSS、不要自己画卡片**：模型自造的样式会把
    计划树挤成卡片堆。没有 `doc-plan` / `doc-claim` 的页面，计划签会当成文档页并默认改用标准页
    （页签上有「看作者页」可以切回去）。
+   **要写页面先拿骨架**：调 `html_plan_page(slug)`，它按插件自带的 `templates/plan.html` 生成
+   `plans/<slug>/plan.html`，你只改 `<main>` 里的内容。**外壳由插件统一套用**：打包时会把页面头尾
+   换成 `templates/plan-shell.html`（标题栏、内联运行时、答复条开关），你写的 `<html>/<head>/<body>`
+   外壳会被忽略；页级 `<style>` / `<script>` 作为附加块保留。
 3. **不需要你自己打包**：计划签打开时插件自动调用 `pack.mjs`，输出到系统临时文件再读回；
    不删你的 `plan.html` 与 `assets/`。不要为页面跑 `plan.mjs` 或任何 node 命令。
    只有在没有插件、要手动看文件时，才按旧流程跑

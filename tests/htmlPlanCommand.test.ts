@@ -3,7 +3,7 @@
  * 模式装配（投影/规则/退出工具）见 tests/htmlPlanMode.test.ts。
  * @author ddj 2026年11月25号
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,10 +13,11 @@ import {
   parseHtmlPlanInput,
   stagePlanFiles,
 } from '../src/htmlPlanCommand.js'
+import { flushHtmlPlan, htmlPlanStateOf } from '../src/htmlPlanState.js'
 
 type Steer = (message: unknown) => unknown
 type Handler = (invocation: {
-  agent?: { steer?: Steer }
+  agent?: { steer?: Steer; session?: { id?: string } }
   rawInput?: unknown
   signal?: AbortSignal
   attachments?: readonly unknown[]
@@ -203,5 +204,46 @@ describe('stagePlanFiles', () => {
   it('没有附件时不落盘', async () => {
     const prep = await stagePlanFiles({ get: () => ({}) }, { agent: {} }, 'x')
     expect(prep).toMatchObject({ slug: null, count: 0, lines: [] })
+  })
+})
+
+describe('htmlPlanCommandDefinition 写模式状态', () => {
+  const originalHome = process.env.DSH_HOME
+  let home = ''
+
+  // 状态旁车会落盘：换到临时 home，别写进用户真实状态文件。
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), 'dsh-htmlplan-command-'))
+    process.env.DSH_HOME = home
+  })
+  afterAll(async () => {
+    await flushHtmlPlan()
+    if (originalHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = originalHome
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('进入写活跃、off 写已退出，entered 保持', async () => {
+    const handler = handlerOf(htmlPlanCommandDefinition({}))
+    const agent = { steer: (_message: unknown) => undefined, session: { id: 'sess-cmd' } }
+
+    expect((await handler({ rawInput: '', agent })).kind).toBe('success')
+    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: true, entered: true })
+
+    expect((await handler({ rawInput: 'off', agent })).kind).toBe('success')
+    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: false, entered: true })
+  })
+
+  it('失败结算不写状态', async () => {
+    const definition = htmlPlanCommandDefinition({}, {
+      buildUserMessage: (text: string) => ({ text }),
+      prepareAttachments: async () => ({ slug: null, count: 0, lines: [], rollback: async () => {} }),
+    })
+    const handler = handlerOf(definition)
+    // 没有 steer 能力：进入失败，状态不该变成活跃。
+    const broken = { session: { id: 'sess-bad' } }
+    const failed = await handler({ rawInput: '做点事', agent: broken })
+    expect(failed.kind).toBe('error')
+    expect(htmlPlanStateOf('sess-bad')).toBeUndefined()
   })
 })

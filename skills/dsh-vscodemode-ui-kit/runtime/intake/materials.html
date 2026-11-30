@@ -5,230 +5,490 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UI 材料 · 提交后继续设计</title>
 <style>
+:root {
+  color-scheme: light dark;
+  --paper: #eaeeec;
+  --sheet: #ffffff;
+  --sunken: #f4f7f6;
+  --ink: #16262c;
+  --muted: #5b6f76;
+  --rule: #d6dfdc;
+  --rule-strong: #aebbb7;
+  --accent: #0e5c54;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0efeb;
+  --ok: #0a6b4d;
+  --ok-soft: #e2f3ea;
+  --warn: #8a5410;
+  --warn-soft: #fbf1de;
+  --bad: #a52929;
+  --bad-soft: #fbe9e7;
+  --font: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r: 6px;
+  --rail: max(16px, calc((100% - 1520px) / 2));
+}
+@media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: light dark;
-    --bg: #f3f6fa;
-    --panel: #ffffff;
-    --panel-2: #f8fafc;
-    --text: #1f2937;
-    --muted: #61708a;
-    --line: #d9e2ee;
-    --line-strong: #b9c8da;
-    --accent: #2563eb;
-    --accent-soft: #e8f0ff;
-    --ok: #067a55;
-    --ok-soft: #e7f7f0;
-    --warn: #a15c00;
-    --warn-soft: #fff5e5;
-    --bad: #c02626;
-    --bad-soft: #fdeceb;
-    --shadow: 0 12px 32px rgba(31, 55, 90, .08);
-    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    --paper: #0a1113;
+    --sheet: #111b1e;
+    --sunken: #0d1719;
+    --ink: #e3edeb;
+    --muted: #94a7a5;
+    --rule: #22343a;
+    --rule-strong: #3c5257;
+    --accent: #6cc6b6;
+    --accent-ink: #062420;
+    --accent-soft: #163531;
+    --ok: #7bd4ad;
+    --ok-soft: #12302a;
+    --warn: #e2b56c;
+    --warn-soft: #2f2515;
+    --bad: #f0a49e;
+    --bad-soft: #331b1a;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1620;
-      --panel: #182230;
-      --panel-2: #121b27;
-      --text: #e5edf7;
-      --muted: #9bacc2;
-      --line: #2a3a4d;
-      --line-strong: #40546b;
-      --accent: #6aa8ff;
-      --accent-soft: #172c4a;
-      --ok: #6ee7b7;
-      --ok-soft: #102e25;
-      --warn: #f2c66d;
-      --warn-soft: #33270f;
-      --bad: #fca5a5;
-      --bad-soft: #3a1717;
-      --shadow: 0 12px 32px rgba(0, 0, 0, .35);
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
-  body { font-size: 14px; line-height: 1.6; }
-  button, input, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  .app { min-height: 100vh; display: flex; flex-direction: column; }
-  header {
-    display: flex; align-items: center; gap: 14px; padding: 16px 22px;
-    background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
-  }
-  .brand { font-size: 17px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
-  .brand small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
-  .project { min-width: 0; flex: 1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .project b { color: var(--text); font-weight: 600; }
-  .conn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); background: var(--panel-2); white-space: nowrap; }
-  .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
-  .conn.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); background: var(--ok-soft); }
-  .conn.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-  .conn.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); background: var(--bad-soft); }
-  .conn.bad .dot { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
-  .notice { margin: 12px 22px 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-soft); }
-  .notice.bad { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
-  .notice.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
-  .notice[hidden] { display: none; }
-  main {
-    flex: 1; display: grid; gap: 16px; padding: 16px 22px 12px;
-    grid-template-columns: minmax(250px, 320px) minmax(280px, 1fr) minmax(260px, 350px);
-    align-items: start;
-  }
-  @media (max-width: 1080px) { main { grid-template-columns: minmax(240px, 1fr) minmax(260px, 1fr); } .materials { grid-column: 1 / -1; } }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .materials { grid-column: auto; } }
-  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); }
-  h2 { font-size: 14px; margin: 0 0 12px; letter-spacing: .02em; display: flex; align-items: baseline; gap: 8px; }
-  h2 .sub { font-size: 11px; font-weight: 400; color: var(--muted); }
-  label.field { display: block; margin: 13px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
-  label.field .tip { font-weight: 400; }
-  input[type="text"], input[type="number"], textarea {
-    width: 100%; margin-top: 5px; border: 1px solid var(--line-strong); border-radius: 8px;
-    padding: 9px 10px; background: var(--panel-2); color: var(--text); outline: none;
-  }
-  input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  textarea { resize: vertical; min-height: 74px; line-height: 1.6; }
-  .sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .facts { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
-  .fact { font-size: 11px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; }
-  .canvas {
-    width: min(100%, 340px); max-height: 58vh; margin: 0 auto;
-    aspect-ratio: var(--ratio, 1080 / 2400); border-radius: 12px; border: 1px solid var(--line-strong);
-    background:
-      linear-gradient(var(--panel-2) 1px, transparent 1px) 0 0 / 24px 24px,
-      linear-gradient(90deg, var(--panel-2) 1px, transparent 1px) 0 0 / 24px 24px,
-      var(--panel);
-    display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
-  }
-  .canvas img { width: 100%; height: 100%; object-fit: contain; background: var(--panel); }
-  .canvas .empty { text-align: center; padding: 20px; max-width: 230px; color: var(--muted); }
-  .canvas .empty b { display: block; color: var(--text); font-size: 14px; margin-bottom: 6px; }
-  .drop { border: 1.5px dashed var(--line-strong); border-radius: 12px; padding: 12px; margin-top: 12px; background: var(--panel-2); text-align: center; transition: .15s border-color, .15s background; }
-  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .drop strong { display: block; font-size: 13px; margin-bottom: 4px; }
-  .drop p { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
-  .drop input[type="file"] { margin-top: 8px; max-width: 100%; font-size: 12px; }
-  .drop button { margin-top: 8px; }
-  .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 10px; }
-  .filecard { position: relative; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel-2); }
-  .filecard img { display: block; width: 100%; height: 72px; object-fit: cover; background: var(--panel); }
-  .filecard .meta { padding: 5px 6px 7px; }
-  .filecard .name { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .filecard .size { font-size: 10px; color: var(--muted); }
-  .filecard .remove {
-    position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0;
-    border-radius: 50%; border: 1px solid rgba(0,0,0,.15); background: rgba(255,255,255,.9); color: #333;
-    font-size: 14px; line-height: 18px; opacity: 0; transition: .15s opacity;
-  }
-  .filecard:hover .remove, .filecard:focus-within .remove { opacity: 1; }
-  .empty-files { font-size: 12px; color: var(--muted); padding: 4px 0 0; }
-  footer {
-    position: sticky; bottom: 0; z-index: 20; display: flex; gap: 14px; align-items: center;
-    padding: 12px 22px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 92%, transparent);
-    backdrop-filter: blur(8px);
-  }
-  .status { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); }
-  .status[data-kind="ok"] { color: var(--ok); }
-  .status[data-kind="warn"] { color: var(--warn); }
-  .status[data-kind="bad"] { color: var(--bad); }
-  .status .path { display: block; margin-top: 3px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-  .bar { width: 150px; height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; display: none; }
-  .bar.on { display: block; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
-  .bar.indeterminate i { width: 38%; animation: slide 1.1s infinite ease-in-out; }
-  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(300%); } }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-  .btn {
-    border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text);
-    border-radius: 8px; padding: 8px 13px; font-size: 13px; white-space: nowrap;
-  }
-  .btn:hover:not(:disabled) { border-color: var(--accent); }
-  .btn:disabled { opacity: .55; cursor: not-allowed; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
-  .btn.ghost { background: transparent; }
-  .hint { font-size: 11px; color: var(--muted); margin: 6px 0 0; }
-  .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .statusRows { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
-  .statusRows span { white-space: nowrap; }
-  .statusRows span.bad { color: var(--bad); }
-  .statusRows span.ok { color: var(--ok); }
-  .result { max-width: 1600px; margin: 0 auto 40px; padding: 18px 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-  .result h2 { margin: 0 0 8px; font-size: 17px; }
-  .result textarea { width: 100%; min-height: 118px; font: inherit; line-height: 1.6; border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px; background: var(--panel-2); color: var(--text); }
-  .resultActions { margin-top: 8px; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper); color: var(--ink);
+  font: 14px/1.55 var(--font);
+  overflow: hidden;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+.app { height: 100vh; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; overflow: hidden; }
+
+/* ---------- 顶部 ---------- */
+.top {
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 var(--rail); height: 54px;
+  background: var(--sheet); border-bottom: 1px solid var(--rule);
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-mark { width: 4px; height: 26px; border-radius: 2px; background: var(--accent); }
+.brand-text { display: flex; flex-direction: column; line-height: 1.2; }
+.brand-text b { font-size: 14px; letter-spacing: .01em; }
+.brand-text small { font-size: 10.5px; color: var(--muted); }
+.project {
+  flex: 1; min-width: 0; font: 11px/1.4 var(--mono); color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.project b { color: var(--ink); font-weight: 600; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.conn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px;
+  border-radius: 999px; font-size: 11.5px; border: 1px solid var(--rule);
+  background: var(--sunken); white-space: nowrap; color: var(--muted);
+}
+.conn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.conn.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 34%, var(--rule)); background: var(--ok-soft); }
+.conn.ok .dot { background: var(--ok); }
+.conn.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 34%, var(--rule)); background: var(--bad-soft); }
+.conn.bad .dot { background: var(--bad); }
+.ghost-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--rule-strong); background: var(--sheet); border-radius: var(--r);
+  padding: 6px 11px; font-size: 12.5px; white-space: nowrap;
+}
+.ghost-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.notice { margin: 10px var(--rail) 0; padding: 7px 12px; border-radius: var(--r); font-size: 12.5px; border: 1px solid var(--rule); color: var(--muted); background: var(--sunken); }
+.notice.bad { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.notice.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+
+/* ---------- 页签 ---------- */
+.tabs { display: flex; align-items: stretch; gap: 2px; padding: 0 var(--rail); height: 44px; background: var(--sheet); border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  padding: 0 14px; border: 0; border-bottom: 2px solid transparent;
+  background: none; color: var(--muted); font-size: 13px; white-space: nowrap;
+}
+.tab .n { font: 11px/1 var(--mono); color: var(--rule-strong); letter-spacing: .04em; }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.tab[aria-selected="true"] .n { color: var(--accent); }
+.tab .badge { font: 10px/1 var(--mono); min-width: 16px; text-align: center; padding: 3px 4px; border-radius: 3px; background: var(--sunken); color: var(--muted); border: 1px solid var(--rule); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---------- 主体 ---------- */
+.sheet { display: flex; justify-content: center; min-height: 0; min-width: 0; overflow: hidden; padding: 14px 16px; }
+.pane { display: none; flex: 1; width: 100%; max-width: 1520px; min-width: 0; min-height: 0; gap: 14px; }
+.pane.is-on { display: grid; }
+.pane > * { min-width: 0; min-height: 0; }
+#paneInfo.is-on { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+#paneMock.is-on { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+#paneAssets.is-on { grid-template-columns: minmax(0, 1.15fr) minmax(280px, 380px); }
+#paneCollect.is-on { grid-template-columns: minmax(0, 1fr); }
+
+.card {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden;
+}
+.card > h2 {
+  display: flex; align-items: baseline; gap: 8px; margin: 0;
+  padding: 9px 14px; border-bottom: 1px solid var(--rule);
+  font-size: 12px; font-weight: 600; color: var(--ink); letter-spacing: .02em;
+  flex: none;
+}
+.card > h2 .sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+.card > .body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; min-height: 0; overflow: auto; }
+.card > .body.fill { padding: 10px; gap: 0; overflow: hidden; }
+.card > .body.stretch { flex: 1; }
+
+.field { display: grid; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.field .tip { font-weight: 400; }
+input[type="text"], input[type="number"], input[type="url"], input[type="password"], textarea, select {
+  width: 100%; border: 1px solid var(--rule-strong); border-radius: 4px;
+  padding: 8px 10px; background: var(--sunken); color: var(--ink); outline: none;
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+textarea { resize: vertical; min-height: 84px; line-height: 1.6; }
+.hint { margin: 0; font-size: 11.5px; color: var(--muted); }
+.sizes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; }
+.sizes .times { padding-bottom: 9px; font: 12px/1 var(--mono); color: var(--muted); }
+.sizes input { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+.fact { font-size: 11px; color: var(--muted); background: var(--sunken); border: 1px solid var(--rule); border-radius: 3px; padding: 4px 7px; }
+.fact b { color: var(--ink); font-weight: 600; }
+
+/* 基本信息：首行并排名称与尺寸，说明占满剩余高度，配置收进卡片底部 */
+.card > .body.info-body {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr);
+  gap: 12px; flex: 1 1 auto; overflow: auto;
+}
+.info-fields {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+  grid-template-rows: auto auto; gap: 6px 20px; align-items: start;
+}
+.info-fields .hint { grid-column: 1 / -1; }
+.info-notes { min-width: 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.info-notes textarea { height: 100%; min-height: 120px; resize: vertical; }
+.card-foot {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 9px 14px; border-top: 1px solid var(--rule); background: var(--sunken);
+}
+.foot-label { font-size: 11px; font-weight: 600; color: var(--muted); }
+.card-foot .hint { flex: 1 1 220px; }
+@media (max-width: 720px) {
+  .info-fields { grid-template-columns: minmax(0, 1fr); }
+  .card > .body.info-body { gap: 10px; }
+  .info-notes textarea { height: auto; min-height: 76px; }
+}
+
+/* 预览画布 */
+.canvas {
+  position: relative; flex: 1; min-height: 0; height: 100%;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: 4px; border: 1px dashed var(--rule-strong);
+  background:
+    linear-gradient(color-mix(in srgb, var(--rule) 60%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, color-mix(in srgb, var(--rule) 60%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--sunken);
+}
+.canvas img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: var(--sheet); box-shadow: 0 0 0 1px var(--rule); }
+.canvas .empty { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 20px; }
+.canvas .empty b { font-size: 15px; letter-spacing: .01em; }
+.canvas .empty > span { font-size: 12px; color: var(--muted); }
+.canvas .empty .empty-mark {
+  width: 46px; height: 34px; margin-bottom: 2px; border-radius: 5px;
+  border: 1.5px solid var(--rule-strong); background: var(--sheet);
+  box-shadow: 5px -5px 0 -1px var(--sheet), 5px -5px 0 0 var(--rule);
+}
+.canvas .empty .empty-tags { font: 10.5px/1 var(--mono); letter-spacing: .08em; color: var(--rule-strong); }
+
+/* 拖放区 */
+.drop {
+  display: grid; gap: 6px; padding: 12px; border: 1.5px dashed var(--rule-strong);
+  border-radius: var(--r); background: var(--sunken); transition: border-color .15s, background .15s;
+}
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop strong { font-size: 12.5px; font-weight: 600; }
+.drop p { margin: 0; font-size: 11px; color: var(--muted); }
+.drop input[type="file"] { max-width: 100%; font-size: 11.5px; color: var(--muted); }
+.drop button { justify-self: start; }
+
+/* 素材缩略图 */
+.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; align-content: start; }
+.filecard { position: relative; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; background: var(--sunken); }
+.filecard img { display: block; width: 100%; height: 64px; object-fit: cover; background: var(--sheet); }
+.filecard .meta { padding: 4px 6px 6px; }
+.filecard .name { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filecard .size { font: 10px/1.3 var(--mono); color: var(--muted); }
+.filecard .remove {
+  position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--rule); background: color-mix(in srgb, var(--sheet) 88%, transparent);
+  color: var(--ink); font-size: 13px; line-height: 1; opacity: 0; transition: opacity .15s;
+}
+.filecard:hover .remove, .filecard:focus-within .remove { opacity: 1; }
+.empty-files { margin: 0; font-size: 11.5px; color: var(--muted); }
+
+/* ---------- 底栏 ---------- */
+.bottom {
+  display: flex; align-items: center; gap: 12px; padding: 0 var(--rail); min-height: 58px;
+  background: var(--sheet); border-top: 1px solid var(--rule);
+}
+.statusBlock { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 8px 0; }
+.status { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.status[data-kind="ok"] { color: var(--ok); }
+.status[data-kind="warn"] { color: var(--warn); }
+.status[data-kind="bad"] { color: var(--bad); }
+.status .path { display: block; margin-top: 2px; font: 10.5px/1.35 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.statusRows { display: none; gap: 4px 14px; font-size: 11px; color: var(--muted); }
+.statusRows:not([hidden]) { display: flex; flex-wrap: wrap; }
+.statusRows span { white-space: nowrap; }
+.statusRows span.bad { color: var(--bad); }
+.statusRows span.ok { color: var(--ok); }
+.bar { width: 96px; height: 3px; border-radius: 999px; background: var(--rule); overflow: hidden; display: none; flex: none; }
+.bar.on { display: block; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.bar.indeterminate i { width: 38%; animation: slide 1.1s infinite ease-in-out; }
+@keyframes slide { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
+.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.btn {
+  border: 1px solid var(--rule-strong); background: var(--sheet); color: var(--ink);
+  border-radius: var(--r); padding: 7px 12px; font-size: 12.5px; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); color: var(--accent-ink); }
+.btn.ghost { background: transparent; }
+.hint { font-size: 11.5px; color: var(--muted); margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- 提交结果浮层 ---------- */
+.result {
+  position: fixed; right: 16px; bottom: 72px; z-index: 30;
+  width: min(560px, calc(100vw - 32px)); max-height: min(60vh, 460px);
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 16px; background: var(--sheet); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: var(--r);
+  box-shadow: 0 18px 40px rgba(9, 24, 26, .18);
+}
+.result h2 { margin: 0; font-size: 13px; }
+.result p { margin: 0; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.result textarea { min-height: 96px; font: 11.5px/1.6 var(--mono); }
+.resultActions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- 素材收集面板 ---------- */
+#assetCollection { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; }
+.collector-head { padding: 9px 14px; border-bottom: 1px solid var(--rule); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.collector-head h2 { margin: 0; font-size: 12px; font-weight: 600; }
+.collector-head p { margin: 0; font-size: 11.5px; color: var(--muted); }
+.collector-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--rule); align-items: center; flex: none; }
+.collector-tools button {
+  border: 1px solid var(--rule-strong); background: var(--sunken); border-radius: 4px;
+  padding: 6px 10px; font-size: 12px; white-space: nowrap;
+}
+.collector-tools button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.collector-tools button[data-op="match"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.collector-tools button:disabled { opacity: .5; cursor: not-allowed; }
+.collector-tools select { width: auto; min-width: 180px; max-width: 260px; padding: 6px 8px; font-size: 12px; }
+.collector-sep { width: 1px; height: 18px; background: var(--rule); margin: 0 2px; }
+.collector-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+.collector-left { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; min-height: 0; border-right: 1px solid var(--rule); }
+.collector-right { display: flex; flex-direction: column; min-height: 0; }
+.collector-status { margin: 0; font-size: 11.5px; color: var(--muted); min-height: 18px; }
+#assetCrop { position: relative; flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center; touch-action: none; outline: none; border: 1px dashed var(--rule-strong); border-radius: 4px; background: var(--sunken); overflow: hidden; }
+#assetCrop:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#assetCrop > img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; user-select: none; box-shadow: 0 0 0 1px var(--rule); }
+#assetCrop .region { position: absolute; border: 1.5px solid var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); font: 10px/1.2 var(--mono); padding: 2px 3px; overflow: hidden; pointer-events: none; }
+.collector-note { margin: 0; font-size: 11px; color: var(--muted); }
+.needs-head { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; border-bottom: 1px solid var(--rule); font-size: 12px; font-weight: 600; flex: none; }
+.needs-head span:last-child { font: 11px/1 var(--mono); color: var(--muted); font-weight: 400; }
+#assetNeeds { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.asset-need { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sunken); font-size: 12px; }
+.asset-need > p { flex: 1 1 100%; margin: 0; font-size: 11.5px; color: var(--muted); }
+.asset-need label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.asset-need input[type="text"], .asset-need select { width: auto; min-width: 96px; max-width: 200px; padding: 5px 7px; font-size: 12px; background: var(--sheet); }
+.asset-need small { flex: 1 1 100%; font-size: 11px; color: var(--muted); }
+.asset-need button { border: 1px solid var(--rule-strong); background: var(--sheet); border-radius: 3px; padding: 4px 8px; font-size: 11.5px; }
+.asset-need button:hover { border-color: var(--accent); color: var(--accent); }
+.asset-candidates { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.asset-candidate { display: grid; gap: 4px; max-width: 190px; padding: 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); font-size: 11px; }
+.asset-candidate small { overflow-wrap: anywhere; color: var(--muted); }
+.asset-candidate img, .asset-target { width: 72px; height: 72px; object-fit: contain; background: repeating-conic-gradient(var(--rule) 0% 25%, transparent 0% 50%) 0 / 14px 14px; }
+.asset-candidate button { border: 1px solid var(--rule-strong); background: var(--sunken); border-radius: 3px; padding: 3px 6px; font-size: 11px; }
+
+/* ---------- 读图设置弹窗 ---------- */
+#visionDialog {
+  width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  padding: 0; border: 1px solid var(--rule-strong); border-radius: var(--r);
+  background: var(--sheet); color: var(--ink); overflow: hidden;
+}
+#visionDialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#visionDialog::backdrop { background: rgba(8, 22, 24, .45); }
+.vision-heading { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.vision-heading h2 { margin: 0; flex: 1; font-size: 13px; }
+.vision-heading button { border: 1px solid var(--rule-strong); background: var(--sunken); border-radius: 4px; padding: 5px 10px; font-size: 12px; }
+.vision-body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 14px 16px; overflow: auto; min-height: 0; }
+.vision-body > .full { grid-column: 1 / -1; }
+.vision-body > label { display: grid; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.vision-body > label.wide, .vision-body > .vision-directory, .vision-body > .vision-remember { grid-column: 1 / -1; }
+.vision-directory { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: end; }
+.vision-directory button { border: 1px solid var(--rule-strong); background: var(--sunken); border-radius: 4px; padding: 7px 10px; font-size: 12px; }
+.vision-directory select { padding: 7px 8px; font-size: 12px; }
+.vision-remember { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+#visionDialog p { margin: 0; font-size: 11.5px; color: var(--muted); }
+#visionFeedback { min-height: 18px; color: var(--ink); font-size: 12px; }
+.vision-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--rule); }
+.vision-actions button { border: 1px solid var(--rule-strong); background: var(--sunken); border-radius: 4px; padding: 7px 12px; font-size: 12px; }
+.vision-actions #visionSave { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+#visionDialog input:focus-visible, #visionDialog button:focus-visible, #visionDialog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 980px) {
+  .top { height: auto; padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+  .project { order: 3; width: 100%; }
+  .tabs { padding: 0 10px; }
+  .sheet { padding: 10px; overflow: auto; }
+  .pane.is-on { grid-template-columns: 1fr; grid-auto-rows: minmax(0, auto); }
+  #paneInfo.is-on, #paneMock.is-on, #paneAssets.is-on { grid-template-columns: 1fr; }
+  #paneMock .card:first-child { min-height: 320px; }
+  .collector-grid { grid-template-columns: 1fr; }
+  .collector-left { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .bottom { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .statusBlock { flex: 1 1 100%; }
+  .actions { width: 100%; justify-content: flex-end; }
+  .result { right: 10px; left: 10px; width: auto; bottom: 96px; }
+}
+@media (max-height: 720px) {
+  .top { height: 48px; }
+  .tabs { height: 40px; }
+  .bottom { min-height: 52px; }
+  .project { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
 </style>
 </head>
 <body>
 <div class="app">
-  <header>
-    <div class="brand">UI 材料台<small>先在 DSH 内收材料，再生成设计页</small></div>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text"><b>UI 材料台</b><small>先收集材料，再生成设计页</small></span>
+    </div>
     <div class="project" id="projectLine"></div>
-    <div class="conn" id="conn"><span class="dot"></span><span id="connText">正在连接 DSH…</span></div>
+    <div class="top-actions">
+      <div class="conn" id="conn"><span class="dot"></span><span id="connText">正在连接本机材料服务…</span></div>
+      <button class="ghost-btn" id="openVision" type="button" aria-haspopup="dialog">读图设置</button>
+    </div>
   </header>
-  <div class="notice" id="notice">此页需要 DSH 的交互式 HTML 预览。若没有出现「已连接」，页面不会自动提交，也不会假装提交成功。</div>
+  <div class="notice" id="notice">材料保存到当前项目。点击提交后，后台等待任务会把清单路径返回会话，再继续生成设计页。</div>
 
-  <main>
-    <section class="panel">
-      <h2>界面信息</h2>
-      <label class="field" for="title">界面名称 <span class="tip">（必填）</span></label>
-      <input id="title" type="text" maxlength="120" autocomplete="off" placeholder="例如：限时礼包弹窗">
-      <div class="sizes">
-        <div>
-          <label class="field" for="width">设计宽度</label>
-          <input id="width" type="number" min="100" max="10000" step="1">
+  <nav class="tabs" role="tablist" aria-label="材料分区">
+    <button class="tab" id="tabInfo" type="button" role="tab" aria-selected="true" aria-controls="paneInfo" data-pane="paneInfo">界面信息</button>
+    <button class="tab" id="tabMock" type="button" role="tab" aria-selected="false" aria-controls="paneMock" data-pane="paneMock">效果图</button>
+    <button class="tab" id="tabAssets" type="button" role="tab" aria-selected="false" aria-controls="paneAssets" data-pane="paneAssets">素材图<span class="badge" id="tabAssetsCount">0</span></button>
+    <button class="tab" id="tabCollect" type="button" role="tab" aria-selected="false" aria-controls="paneCollect" data-pane="paneCollect">收集素材<span class="badge" id="tabCollectCount">0</span></button>
+  </nav>
+
+  <main class="sheet">
+    <section class="pane is-on" id="paneInfo" role="tabpanel" aria-labelledby="tabInfo">
+      <div class="card">
+        <h2>基本信息 <span class="sub">先定名字和尺寸</span></h2>
+        <div class="body info-body">
+          <div class="info-fields">
+            <label class="field" for="title">界面名称 <span class="tip">（必填）</span>
+              <input id="title" type="text" maxlength="120" autocomplete="off" placeholder="例如：限时礼包弹窗">
+            </label>
+            <div class="sizes">
+              <label class="field" for="width">设计宽度<input id="width" type="number" min="100" max="10000" step="1"></label>
+              <span class="times" aria-hidden="true">×</span>
+              <label class="field" for="height">设计高度<input id="height" type="number" min="100" max="10000" step="1"></label>
+            </div>
+            <p class="hint">默认尺寸来自项目 config.json；界面尺寸由你确认，不要用场景里别的尺寸覆盖。</p>
+          </div>
+          <label class="field info-notes" for="notes">设计说明
+            <textarea id="notes" maxlength="12000" placeholder="哪些区域滚动、哪些按钮固定、文字/交互/复用要求，都可以写在这里。"></textarea>
+          </label>
         </div>
-        <div>
-          <label class="field" for="height">设计高度</label>
-          <input id="height" type="number" min="100" max="10000" step="1">
+        <div class="card-foot">
+          <span class="foot-label">当前配置</span>
+          <div class="facts" id="facts"></div>
+          <p class="hint">界面尺寸、素材目录和绑定方式只做记录；提交后由设计页和预制体步骤继续使用。</p>
         </div>
       </div>
-      <p class="hint">默认尺寸来自项目 config.json；界面尺寸由你确认，不要用场景里别的尺寸覆盖。</p>
-      <label class="field" for="notes">设计说明</label>
-      <textarea id="notes" maxlength="12000" placeholder="哪些区域滚动、哪些按钮固定、文字/交互/复用要求，都可以写在这里。"></textarea>
-      <div class="facts" id="facts"></div>
     </section>
 
-    <section class="panel">
-      <h2>效果图 <span class="sub">没有效果图也能按文字需求继续</span></h2>
-      <div class="canvas" id="canvas">
-        <div class="empty" id="empty"><b>从一张效果图开始</b>拖入后在这里预览；也可以只填设计说明。</div>
-        <img id="mockPreview" alt="效果图预览" hidden>
+    <section class="pane" id="paneMock" role="tabpanel" aria-labelledby="tabMock" hidden>
+      <div class="card">
+        <h2>效果图预览 <span class="sub">没有效果图也能按文字需求继续</span></h2>
+        <div class="body fill stretch">
+          <div class="canvas" id="canvas">
+            <div class="empty" id="empty">
+              <span class="empty-mark" aria-hidden="true"></span>
+              <b>把效果图拖进来</b>
+              <span>也可以只写设计说明，材料齐了再补图。</span>
+              <span class="empty-tags">PNG · JPG · WebP · GIF</span>
+            </div>
+            <img id="mockPreview" alt="效果图预览" hidden>
+          </div>
+        </div>
       </div>
-      <div class="drop" id="mockDrop">
-        <strong>拖入效果图，或选择文件</strong>
-        <input id="mockInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="选择效果图">
-        <p id="mockLimit">PNG / JPG / WebP / GIF</p>
-        <button class="btn ghost" id="clearMock" type="button" hidden>移除效果图</button>
+      <div class="card">
+        <h2>选择与路径</h2>
+        <div class="body">
+          <div class="drop" id="mockDrop">
+            <strong>拖入效果图，或选择文件</strong>
+            <input id="mockInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="选择效果图">
+            <p id="mockLimit">PNG / JPG / WebP / GIF</p>
+            <button class="btn ghost" id="clearMock" type="button" hidden>移除效果图</button>
+          </div>
+          <label class="field" for="mockPath">本机效果图路径 <span class="tip">（选填；不读取文件内容，只记录路径）</span>
+            <input id="mockPath" type="text" maxlength="1024" autocomplete="off" placeholder="例如：D:/Art/礼包效果图.png">
+          </label>
+        </div>
       </div>
-      <label class="field" for="mockPath">也可以填写本机效果图路径 <span class="tip">（选填；不读取文件内容，只记录路径）</span></label>
-      <input id="mockPath" type="text" maxlength="1024" autocomplete="off" placeholder="例如：D:/Art/礼包效果图.png">
     </section>
 
-    <section class="panel materials">
-      <h2>素材图 <span class="sub" id="materialCount">0 张</span></h2>
-      <div class="drop" id="materialDrop">
-        <strong>把按钮、图标、背景拖到这里</strong>
-        <input id="materialInput" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" aria-label="选择素材图">
-        <p id="materialLimit">可多次添加；图片保留原始字节</p>
+    <section class="pane" id="paneAssets" role="tabpanel" aria-labelledby="tabAssets" hidden>
+      <div class="card">
+        <h2>素材图 <span class="sub" id="materialCount">0 张</span></h2>
+        <div class="body">
+          <div class="drop" id="materialDrop">
+            <strong>把按钮、图标、背景拖到这里</strong>
+            <input id="materialInput" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" aria-label="选择素材图">
+            <p id="materialLimit">可多次添加；图片保留原始字节</p>
+          </div>
+          <div class="files" id="files"></div>
+          <p class="empty-files" id="filesEmpty">还没有素材图。已有素材可以只填右侧的项目路径或 Sprite 名称。</p>
+        </div>
       </div>
-      <div class="files" id="files"></div>
-      <p class="empty-files" id="filesEmpty">还没有素材图。已有素材可以只填下面的项目路径或 Sprite 名称。</p>
-      <label class="field" for="assetPaths">已有项目资源路径 / 本机素材目录</label>
-      <textarea id="assetPaths" maxlength="12000" placeholder="每行一项，例如：Assets/GameData/Atlas/UI/Common&#10;Z:/Art/UI/Gift"></textarea>
-      <label class="field" for="sprites">Sprite 名称</label>
-      <textarea id="sprites" maxlength="4000" placeholder="每行一个，例如：btn_close&#10;bg_gift_panel"></textarea>
-      <label class="field" for="targetPrefab">目标 Prefab 路径 <span class="tip">（本阶段只记录，不搭建）</span></label>
-      <input id="targetPrefab" type="text" maxlength="512" autocomplete="off" placeholder="Assets/…/GiftPopup.prefab">
+      <div class="card">
+        <h2>已有素材 <span class="sub">按行填写</span></h2>
+        <div class="body">
+          <label class="field" for="assetPaths">项目资源路径 / 本机素材目录
+            <textarea id="assetPaths" maxlength="12000" placeholder="每行一项，例如：Assets/GameData/Atlas/UI/Common&#10;Z:/Art/UI/Gift"></textarea>
+          </label>
+          <label class="field" for="sprites">Sprite 名称
+            <textarea id="sprites" maxlength="4000" placeholder="每行一个，例如：btn_close&#10;bg_gift_panel"></textarea>
+          </label>
+          <label class="field" for="targetPrefab">目标 Prefab 路径 <span class="tip">（本阶段只记录，不搭建）</span>
+            <input id="targetPrefab" type="text" maxlength="512" autocomplete="off" placeholder="Assets/…/GiftPopup.prefab">
+          </label>
+        </div>
+      </div>
     </section>
+
+    <section class="pane" id="paneCollect" role="tabpanel" aria-labelledby="tabCollect" hidden></section>
   </main>
 
-  <footer>
+  <footer class="bottom">
     <div class="bar" id="bar"><i id="barFill"></i></div>
-    <div class="status" id="status" role="status" aria-live="polite">材料只保存在当前项目；提交后会生成材料清单并发送到当前会话。</div>
-    <div class="statusRows" id="statusRows" hidden>
-      <span id="saveStatus">材料：未保存</span>
-      <span id="sendStatus">对话：未连接</span>
-      <span id="draftStatus">草稿：准备中</span>
+    <div class="statusBlock">
+      <div class="status" id="status" role="status" aria-live="polite">材料只保存在当前项目；提交后会生成材料清单并发送到当前会话。</div>
+      <div class="statusRows" id="statusRows" hidden>
+        <span id="saveStatus">材料：未保存</span>
+        <span id="sendStatus">对话：未连接</span>
+        <span id="draftStatus">草稿：准备中</span>
+      </div>
     </div>
     <div class="actions">
       <button class="btn" id="retryRestore" type="button" hidden>重试读取草稿</button>
@@ -240,12 +500,14 @@
   </footer>
 </div>
 
-<section id="result" class="result" hidden>
+<section id="result" class="result" hidden aria-live="polite">
   <h2>材料已保存</h2>
   <p id="resultNote"></p>
   <textarea id="reply" readonly aria-label="继续设计指令"></textarea>
   <div class="resultActions"><button class="btn" id="copy" type="button">复制继续指令</button></div>
 </section>
+
+<div id="visionDialogHost"></div>
 
 <script type="application/json" id="dsh-ui-intake-config">__DSH_UI_INTAKE_CONFIG__</script>
 <script>
@@ -538,6 +800,7 @@
         mockPath: String(mockPathInput.value || ''),
         assetPaths: String(assetPathsInput.value || ''),
         sprites: String(spritesInput.value || ''),
+        collection: window.uiAssetCollection?.(),
       },
     }
   }
@@ -1342,17 +1605,17 @@
       payload.append('textRevision', String(textRevision))
       payload.append('assetRevision', String(assetRevision))
       payload.append('submissionId', submissionId)
+      const collection = window.uiAssetCollection?.()
+      if (collection) payload.append('collection', JSON.stringify(collection))
       const data = await api('/submit', { method: 'POST', body: payload })
       submitPhase = 'saved'
       resubmit.hidden = false
       setSave('材料：已保存', 'ok')
       showResult(data)
       setStatus('材料已保存到项目。')
-      if (hostReady) sendSaved(data)
-      else {
-        setSend('对话：未连接', 'bad')
-        setStatus('材料已保存；当前页面没有对话连接，请复制下方继续指令回到当前对话。')
-      }
+      retrySend.hidden = true
+      setSend(cfg.waitSubmit ? '通知：由后台任务接收' : '材料：本地已保存', 'ok')
+      setStatus(cfg.waitSubmit ? '材料已保存。技能后台任务将读取本次清单并继续设计。' : '材料已保存，请让技能读取本次材料清单。')
     } catch (error) {
       if (String(error.message).includes('刷新草稿')) {
         setStatus('页面草稿已被更新，正在重新读取…')
@@ -1456,12 +1719,14 @@
     addFact('UI 体系', cfg.ui?.system || 'other')
     addFact('绑定', cfg.ui?.bindStyle || 'componentName')
     addFact('素材目录', cfg.assets?.inProject || '未配置')
-    notice.textContent = '本机材料服务模式：草稿和正式材料保存到当前项目的 intake/ 目录；没有 DSH 对话连接时，提交后复制继续指令回到对话。'
+    notice.textContent = cfg.waitSubmit
+      ? '材料保存到当前项目。点击提交后，后台等待任务会把清单路径返回会话，再继续生成设计页。'
+      : '材料保存到当前项目。提交后可复制继续指令，回到会话继续设计。'
     statusRows.hidden = false
     saveDraftButton.hidden = false
-    setConn('connecting', '正在连接 DSH…')
+    setConn('connecting', '正在连接本机材料服务…')
     setSave('材料：未保存', '')
-    setSend('对话：连接中', '')
+    setSend('材料：等待提交', '')
     setDraft('草稿：准备中', '')
     bindDrop('mockDrop', (files) => setMock(files))
     bindDrop('materialDrop', (files) => addMaterials(files))
@@ -1496,11 +1761,1107 @@
       }
     })
     restore().then(() => {
+      if (restoring) return
+      setConn('ok', '已连接本机材料服务')
       setSave('材料：未保存', '')
-      hello()
+      setSend('材料：技能本地接收', '')
     })
   }
   init()
+})()
+</script>
+<script id="asset-collector">
+(function () {
+  'use strict'
+  var cfg = JSON.parse(document.getElementById('dsh-ui-intake-config').textContent)
+
+  /* ---------- 页签切换 ---------- */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs [role="tab"]'))
+  /**
+   * 切换可见分区。
+   * @author ddj 2026年11月27号
+   * @param {string} name 分区 id。
+   */
+  function activatePane(name) {
+    for (var index = 0; index < tabs.length; index += 1) {
+      var tab = tabs[index]
+      var on = tab.getAttribute('data-pane') === name
+      tab.setAttribute('aria-selected', on ? 'true' : 'false')
+      tab.tabIndex = on ? 0 : -1
+      var pane = document.getElementById(tab.getAttribute('data-pane'))
+      pane.hidden = !on
+      pane.classList.toggle('is-on', on)
+    }
+  }
+  tabs.forEach(function (tab, index) {
+    tab.addEventListener('click', function () { activatePane(tab.getAttribute('data-pane')) })
+    tab.addEventListener('keydown', function (event) {
+      var step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+      if (!step) return
+      event.preventDefault()
+      var next = tabs[(index + step + tabs.length) % tabs.length]
+      activatePane(next.getAttribute('data-pane'))
+      next.focus()
+    })
+  })
+
+  /* ---------- 计数徽标 ---------- */
+  var assetBadge = document.getElementById('tabAssetsCount')
+  var collectBadge = document.getElementById('tabCollectCount')
+  var countNode = document.getElementById('materialCount')
+  if (assetBadge && countNode) {
+    var syncAssetBadge = function () { assetBadge.textContent = String(parseInt(countNode.textContent, 10) || 0) }
+    new MutationObserver(syncAssetBadge).observe(countNode, { childList: true, characterData: true, subtree: true })
+    syncAssetBadge()
+  }
+
+  /* ---------- 模板匹配：把素材图当模板，在效果图上定位 ---------- */
+  /** 效果图参与匹配的工作分辨率长边；越大越准，越慢。 */
+  var MATCH_LONG = 700
+  /** 素材图缩到多长再建模板；缩放档位都以这个尺寸为基准。 */
+  var TEMPLATE_LONG = 240
+  /** 允许的缩放范围与相邻档位倍数；1% 级别的尺寸误差要靠密档才扫得到。 */
+  var SCALE_MIN = 0.2
+  var SCALE_MAX = 3.4
+  var SCALE_STEP = 1.12
+  /** 粗搜底图长边；精度由后面的精修补回，这里只求不漏掉位置。 */
+  var COARSE_LONG = 280
+  /** 模板在粗搜底图上小于这个像素数就分不清形状，跳过这一档。 */
+  var MIN_SIDE = 4
+  /** 粗搜索每隔几个像素取一个位置，以及每档保留几个。 */
+  var COARSE_STEP = 2
+  var COARSE_KEEP = 4
+  /** 粗搜索每个位置用多少个采样点打分。 */
+  var COARSE_LIMIT = 40
+  /** 每个缩放档位取前几个位置进精修。 */
+  var BAND_KEEP = 2
+  /** 精修用的缩放倍数，覆盖相邻档位之间约 ±11% 的空隙。 */
+  var REFINE_FACTORS = [0.9, 0.94, 0.97, 1, 1.03, 1.06, 1.1]
+  /** 精修时在粗搜位置周围逐像素搜索的半径。 */
+  var REFINE_SPAN = 6
+  /** 一次最多精修多少个候选位置，控制总耗时。 */
+  var REFINE_LIMIT = 12
+  /** 精修打分用的采样数。 */
+  var REFINE_SAMPLES = 200
+  /** 复核用采样数；真命中在密集采样下仍保持高分，假阳性能掉下去。 */
+  var VERIFY_SAMPLES = 256
+  /** 认定「这个位置找到了这张素材」的最低分。分数只决定找到了，是不是「就是它」还要过落差和颜色两道。 */
+  var MATCH_SCORE = 0.8
+  /** 峰值落差：最高分与偏离半个模板尺寸处的分数之差。真素材挪开就掉，成片相似的假阳性挪开还在。 */
+  var CONFIDENT_DROP = 0.45
+  /** 量峰值落差时，横向/纵向各偏移模板尺寸的多少倍。 */
+  var AWAY_RATIO = 0.5
+  /** 颜色距离上限；灰度量纲相近但色相完全不同的两张图靠这一步分开。 */
+  var COLOR_LIMIT = 0.18
+
+  /**
+   * RGBA 转灰度；alphaThreshold 大于 0 时同时产出有效像素遮罩。
+   * @author ddj 2026年11月27号
+   * @param {ArrayLike<number>} rgba 像素数据
+   * @param {number} width 宽
+   * @param {number} height 高
+   * @param {number} threshold 透明度阈值
+   * @returns {object} { width, height, lum, mask }
+   */
+  function toGray(rgba, width, height, threshold) {
+    var lum = new Float32Array(width * height)
+    var mask = threshold > 0 ? new Uint8Array(width * height) : null
+    for (var index = 0; index < width * height; index += 1) {
+      var at = index * 4
+      if (mask && rgba[at + 3] < threshold) continue
+      if (mask) mask[index] = 1
+      lum[index] = (0.299 * rgba[at] + 0.587 * rgba[at + 1] + 0.114 * rgba[at + 2]) / 255
+    }
+    return { width: width, height: height, lum: lum, mask: mask }
+  }
+
+  /**
+   * 面积平均缩放；有遮罩时只统计不透明像素，避免透明边缘混入背景色。
+   * @author ddj 2026年11月27号
+   * @param {object} image 灰度图
+   * @param {number} width 目标宽
+   * @param {number} height 目标高
+   * @returns {object} 新的灰度图
+   */
+  function resample(image, width, height) {
+    var out = new Float32Array(width * height)
+    var mask = image.mask ? new Uint8Array(width * height) : null
+    var stepX = image.width / width
+    var stepY = image.height / height
+    for (var y = 0; y < height; y += 1) {
+      var y0 = Math.floor(y * stepY)
+      var y1 = Math.max(y0 + 1, Math.min(image.height, Math.ceil((y + 1) * stepY)))
+      for (var x = 0; x < width; x += 1) {
+        var x0 = Math.floor(x * stepX)
+        var x1 = Math.max(x0 + 1, Math.min(image.width, Math.ceil((x + 1) * stepX)))
+        var sum = 0
+        var keep = 0
+        var all = 0
+        for (var sy = y0; sy < y1; sy += 1) {
+          var row = sy * image.width
+          for (var sx = x0; sx < x1; sx += 1) {
+            all += 1
+            if (image.mask && !image.mask[row + sx]) continue
+            sum += image.lum[row + sx]
+            keep += 1
+          }
+        }
+        var at = y * width + x
+        out[at] = keep ? sum / keep : 0
+        if (mask) mask[at] = keep * 2 >= all ? 1 : 0
+      }
+    }
+    return { width: width, height: height, lum: out, mask: mask }
+  }
+
+  /**
+   * 按长边缩到目标尺寸；只缩不放，避免把小图放大得失真。
+   * @author ddj 2026年11月27号
+   * @param {object} image 灰度图
+   * @param {number} long 目标长边
+   * @returns {object} 缩放后的灰度图
+   */
+  function fitLong(image, long) {
+    var scale = Math.min(1, long / Math.max(image.width, image.height))
+    if (scale >= 1) return image
+    return resample(image, Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)))
+  }
+
+  /**
+   * 挑出参与打分的模板像素。
+   * 按行列等分成格子、取每格中心，比按固定步长抽样更均匀，小模板缩小后也不会整行漏掉笔画。
+   * @author ddj 2026年11月27号
+   * @param {object} template 模板灰度图
+   * @param {number} limit 目标采样数
+   * @returns {object|null} 采样点与统计量
+   */
+  function pickSamples(template, limit) {
+    var width = template.width
+    var height = template.height
+    var lum = template.lum
+    var mask = template.mask
+    var target = Math.max(6, Math.min(limit, width * height))
+    var aspect = width / height
+    var rows = Math.max(1, Math.round(Math.sqrt(target / aspect)))
+    var cols = Math.max(1, Math.round(target / rows))
+    while (rows * cols > target * 1.5 && rows > 1) rows -= 1
+    while (rows * cols > target * 1.5 && cols > 1) cols -= 1
+    var sx = []
+    var sy = []
+    var values = []
+    for (var r = 0; r < rows; r += 1) {
+      var y = Math.min(height - 1, Math.floor((r + 0.5) * height / rows))
+      for (var c = 0; c < cols; c += 1) {
+        var x = Math.min(width - 1, Math.floor((c + 0.5) * width / cols))
+        var at = y * width + x
+        if (mask && !mask[at]) continue
+        sx.push(x); sy.push(y); values.push(lum[at])
+      }
+    }
+    var n = values.length
+    if (n < 6) return null
+    var sum = 0
+    var sum2 = 0
+    for (var index = 0; index < n; index += 1) { sum += values[index]; sum2 += values[index] * values[index] }
+    var variance = sum2 - sum * sum / n
+    if (!(variance > 1e-5)) return null
+    return { sx: sx, sy: sy, values: values, n: n, sum: sum, sum2: sum2 }
+  }
+
+  /**
+   * 某个左上角位置的归一化互相关。
+   * @author ddj 2026年11月27号
+   * @param {object} image 被搜索的图
+   * @param {object} samples 采样点
+   * @param {number} x 左上角 x
+   * @param {number} y 左上角 y
+   * @returns {number} -1..1
+   */
+  function scoreAt(image, samples, x, y) {
+    var n = samples.n
+    var sumI = 0
+    var sumI2 = 0
+    var sumIT = 0
+    var width = image.width
+    for (var k = 0; k < n; k += 1) {
+      var value = image.lum[(y + samples.sy[k]) * width + x + samples.sx[k]]
+      sumI += value; sumI2 += value * value; sumIT += value * samples.values[k]
+    }
+    var numerator = sumIT - sumI * samples.sum / n
+    var denominator = Math.sqrt(Math.max(0, sumI2 - sumI * sumI / n) * (samples.sum2 - samples.sum * samples.sum / n))
+    if (!(denominator > 1e-9)) return 0
+    return Math.max(-1, Math.min(1, numerator / denominator))
+  }
+
+  /**
+   * 单尺度全图搜索，保留最高的一批位置。
+   * @author ddj 2026年11月27号
+   * @param {object} image 图
+   * @param {object} template 目标尺寸的模板
+   * @param {number} limit 采样数
+   * @param {number} step 步长
+   * @param {number} keep 保留数
+   * @returns {object[]} 命中
+   */
+  function scanImage(image, template, limit, step, keep) {
+    var samples = pickSamples(template, limit)
+    if (!samples) return []
+    if (template.width > image.width || template.height > image.height) return []
+    var hits = []
+    var lastX = image.width - template.width
+    var lastY = image.height - template.height
+    for (var y = 0; y <= lastY; y += step) {
+      for (var x = 0; x <= lastX; x += step) {
+        var score = scoreAt(image, samples, x, y)
+        if (score <= 0) continue
+        if (hits.length >= keep && score <= hits[hits.length - 1].score) continue
+        hits.push({ x: x, y: y, score: score })
+        hits.sort(function (a, b) { return b.score - a.score })
+        if (hits.length > keep) hits.pop()
+      }
+    }
+    return hits
+  }
+
+  /**
+   * 两个框按较小面积算重叠比例。
+   * @author ddj 2026年11月27号
+   * @param {object} first 框
+   * @param {object} second 框
+   * @returns {number} 0..1
+   */
+  function overlapOf(first, second) {
+    var left = Math.max(first.x, second.x)
+    var top = Math.max(first.y, second.y)
+    var right = Math.min(first.x + first.width, second.x + second.width)
+    var bottom = Math.min(first.y + first.height, second.y + second.height)
+    if (right <= left || bottom <= top) return 0
+    return (right - left) * (bottom - top) / Math.min(first.width * first.height, second.width * second.height)
+  }
+
+  /**
+   * 去重后按分数挑出互不重叠的命中。
+   * @author ddj 2026年11月27号
+   * @param {object[]} hits 候选
+   * @param {number} maxHits 最多保留
+   * @param {number} minScore 最低分
+   * @returns {object[]} 命中
+   */
+  function rankHits(hits, maxHits, minScore) {
+    var sorted = hits.slice().sort(function (a, b) { return b.score - a.score })
+    var kept = []
+    for (var index = 0; index < sorted.length; index += 1) {
+      var hit = sorted[index]
+      if (hit.score < minScore) continue
+      var clash = false
+      for (var at = 0; at < kept.length; at += 1) if (overlapOf(kept[at], hit) > 0.4) { clash = true; break }
+      if (clash) continue
+      kept.push(hit)
+      if (kept.length >= maxHits) break
+    }
+    return kept
+  }
+
+  /**
+   * 在候选附近精修缩放与位置。
+   * @author ddj 2026年11月27号
+   * @param {object} image 工作图
+   * @param {object} template 原始模板
+   * @param {object} candidate 粗搜候选
+   * @returns {object|null} 精修命中
+   */
+  function refineHit(image, template, candidate) {
+    var best = null
+    for (var index = 0; index < REFINE_FACTORS.length; index += 1) {
+      var scale = candidate.scale * REFINE_FACTORS[index]
+      if (scale < SCALE_MIN || scale > SCALE_MAX) continue
+      var width = Math.max(3, Math.round(template.width * scale))
+      var height = Math.max(3, Math.round(template.height * scale))
+      if (width > image.width || height > image.height) continue
+      var samples = pickSamples(resample(template, width, height), REFINE_SAMPLES)
+      if (!samples) continue
+      var fromX = Math.max(0, Math.round(candidate.x - REFINE_SPAN))
+      var fromY = Math.max(0, Math.round(candidate.y - REFINE_SPAN))
+      var toX = Math.min(image.width - width, Math.round(candidate.x + REFINE_SPAN))
+      var toY = Math.min(image.height - height, Math.round(candidate.y + REFINE_SPAN))
+      for (var y = fromY; y <= toY; y += 1) {
+        for (var x = fromX; x <= toX; x += 1) {
+          var score = scoreAt(image, samples, x, y)
+          if (!best || score > best.score) best = { x: x, y: y, width: width, height: height, scale: scale, score: score }
+        }
+      }
+    }
+    return best
+  }
+
+  /**
+   * 用密集采样在命中位置附近复核一次，并微调一两个像素。
+   * 粗搜为了速度只取几十个点，容易把纹理相似的地方打高分；
+   * 复核用几百个点，真命中会保持高分，假阳性能掉下去。
+   * @author ddj 2026年11月27号
+   * @param {object} image 工作图
+   * @param {object} template 原始模板
+   * @param {object} hit 待复核命中
+   * @param {number} limit 采样点数
+   * @param {number} radius 位置微调半径
+   * @returns {object|null} 复核后的命中
+   */
+  function verifyHit(image, template, hit, limit, radius) {
+    var samples = pickSamples(resample(template, hit.width, hit.height), limit)
+    if (!samples) return null
+    var best = null
+    var fromX = Math.max(0, hit.x - radius)
+    var fromY = Math.max(0, hit.y - radius)
+    var toX = Math.min(image.width - hit.width, hit.x + radius)
+    var toY = Math.min(image.height - hit.height, hit.y + radius)
+    for (var y = fromY; y <= toY; y += 1) {
+      for (var x = fromX; x <= toX; x += 1) {
+        var score = scoreAt(image, samples, x, y)
+        if (!best || score > best.score) best = { x: x, y: y, width: hit.width, height: hit.height, scale: hit.scale, score: score }
+      }
+    }
+    return best
+  }
+
+  /**
+   * 量一次命中的峰值是否孤立：挪开半个模板尺寸后分数是不是掉下来。
+   * 真素材只在一处对得上，挪开就废；纹理撞车的假阳性是成片相似，挪开还在。
+   * @author ddj 2026年11月27号
+   * @param {object} image 工作分辨率的图
+   * @param {object} template 原始模板
+   * @param {object} hit 已复核的命中
+   * @returns {object} { drop, away }
+   */
+  function peakDrop(image, template, hit) {
+    var samples = pickSamples(resample(template, hit.width, hit.height), REFINE_SAMPLES)
+    if (!samples) return { drop: 0, away: hit.score }
+    var stepX = Math.max(2, Math.round(hit.width * AWAY_RATIO))
+    var stepY = Math.max(2, Math.round(hit.height * AWAY_RATIO))
+    var away = -1
+    var offsets = [[stepX, 0], [-stepX, 0], [0, stepY], [0, -stepY]]
+    for (var index = 0; index < offsets.length; index += 1) {
+      var x = Math.min(image.width - hit.width, Math.max(0, hit.x + offsets[index][0]))
+      var y = Math.min(image.height - hit.height, Math.max(0, hit.y + offsets[index][1]))
+      away = Math.max(away, scoreAt(image, samples, x, y))
+    }
+    return { drop: hit.score - away, away: away }
+  }
+
+  /**
+   * 在粗搜底图上按缩放档位粗扫，返回换算回工作分辨率的候选。
+   * @author ddj 2026年11月27号
+   * @param {object} coarse 粗搜底图
+   * @param {number} ratio 粗搜底图到工作分辨率的比例
+   * @param {object} template 原始模板
+   * @returns {object[]} 候选位置
+   */
+  function coarseBands(coarse, ratio, template) {
+    var candidates = []
+    for (var scale = SCALE_MIN; scale <= SCALE_MAX; scale *= SCALE_STEP) {
+      var width = Math.round(template.width * scale * ratio)
+      var height = Math.round(template.height * scale * ratio)
+      if (Math.min(width, height) < MIN_SIDE) continue
+      if (width >= coarse.width || height >= coarse.height) continue
+      var found = scanImage(coarse, resample(template, width, height), COARSE_LIMIT, COARSE_STEP, COARSE_KEEP)
+      for (var index = 0; index < Math.min(BAND_KEEP, found.length); index += 1) {
+        candidates.push({ x: found[index].x / ratio, y: found[index].y / ratio, scale: scale, score: found[index].score })
+      }
+    }
+    return candidates
+  }
+
+  /**
+   * 多尺度模板匹配：素材图在效果图里出现几次、各在什么位置。
+   * 分数只决定「找到了」；是不是「就是它」还要看峰值是否孤立，见 peakDrop。
+   * @author ddj 2026年11月27号
+   * @param {object} image 效果图工作分辨率
+   * @param {object} template 素材图
+   * @param {object} [options] { minScore, maxHits, coarseLong }
+   * @returns {object} { ok, reason, hits, drop, confident }
+   */
+  function matchTemplate(image, template, options) {
+    options = options || {}
+    var long = Math.max(template.width, template.height)
+    if (long < 4 || template.width < 3 || template.height < 3) return { ok: false, reason: '素材图太小，请手动框选', hits: [], confident: false }
+    if (long * SCALE_MIN > Math.max(image.width, image.height)) return { ok: false, reason: '素材图比效果图还大', hits: [], confident: false }
+    var coarse = fitLong(image, options.coarseLong || COARSE_LONG)
+    var ratio = coarse.width / image.width
+    var candidates = coarseBands(coarse, ratio, template)
+    if (!candidates.length) return { ok: false, reason: '素材图比效果图大，或长宽比例对不上', hits: [], confident: false }
+    candidates.sort(function (a, b) { return b.score - a.score })
+    var refined = []
+    for (var cursor = 0; cursor < Math.min(REFINE_LIMIT, candidates.length); cursor += 1) {
+      var hit = refineHit(image, template, candidates[cursor])
+      if (!hit) continue
+      var checked = verifyHit(image, template, hit, VERIFY_SAMPLES, 2)
+      if (checked) refined.push(checked)
+    }
+    var hits = rankHits(refined, options.maxHits || 4, options.minScore || MATCH_SCORE)
+    if (!hits.length) return { ok: false, reason: '效果图里没有找到这张素材图', hits: [], confident: false }
+    var peak = peakDrop(image, template, hits[0])
+    var confident = hits[0].score >= MATCH_SCORE && peak.drop >= CONFIDENT_DROP
+    return { ok: true, reason: '', hits: hits, drop: peak.drop, confident: confident }
+  }
+
+  /**
+   * 把图片画到指定长边的画布并转灰度。
+   * 缩小时逐级减半：一次缩三四倍，浏览器只采样到少数像素，细笔画会整段丢掉。
+   * @author ddj 2026年11月27号
+   * @param {CanvasImageSource} source 图片
+   * @param {number} maxLong 最长边
+   * @returns {object} { canvas, gray }
+   */
+  function grayOf(source, maxLong) {
+    var width = source.naturalWidth || source.width
+    var height = source.naturalHeight || source.height
+    var ratio = Math.min(1, maxLong / Math.max(width, height))
+    var canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * ratio))
+    canvas.height = Math.max(1, Math.round(height * ratio))
+    var context = canvas.getContext('2d', { willReadFrequently: true })
+    var sourceWidth = width
+    var sourceHeight = height
+    var current = source
+    while (sourceWidth > canvas.width * 2 && sourceHeight > canvas.height * 2) {
+      var step = document.createElement('canvas')
+      sourceWidth = Math.max(canvas.width, Math.round(sourceWidth / 2))
+      sourceHeight = Math.max(canvas.height, Math.round(sourceHeight / 2))
+      step.width = sourceWidth
+      step.height = sourceHeight
+      var stepContext = step.getContext('2d', { willReadFrequently: true })
+      stepContext.imageSmoothingEnabled = true
+      stepContext.imageSmoothingQuality = 'high'
+      stepContext.drawImage(current, 0, 0, sourceWidth, sourceHeight)
+      current = step
+    }
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(current, 0, 0, canvas.width, canvas.height)
+    var data = context.getImageData(0, 0, canvas.width, canvas.height).data
+    return { canvas: canvas, gray: toGray(data, canvas.width, canvas.height, 8), data: data }
+  }
+
+  /**
+   * 求一块区域的平均 RGB。灰度量纲相同但色相不同的图，只能靠颜色分开。
+   * @author ddj 2026年11月27号
+   * @param {Uint8ClampedArray} rgba RGBA 像素
+   * @param {number} width 图宽
+   * @param {number} left 区域左上角 x
+   * @param {number} top 区域左上角 y
+   * @param {number} regionWidth 区域宽
+   * @param {number} regionHeight 区域高
+   * @param {Uint8Array|null} mask 只统计有效像素；按区域宽高索引
+   * @returns {number[]|null} [r, g, b]
+   */
+  function meanColor(rgba, width, left, top, regionWidth, regionHeight, mask) {
+    var red = 0; var green = 0; var blue = 0; var kept = 0
+    for (var y = 0; y < regionHeight; y += 1) {
+      for (var x = 0; x < regionWidth; x += 1) {
+        if (mask && !mask[y * regionWidth + x]) continue
+        var at = ((top + y) * width + left + x) * 4
+        red += rgba[at]; green += rgba[at + 1]; blue += rgba[at + 2]; kept += 1
+      }
+    }
+    if (!kept) return null
+    return [red / kept / 255, green / kept / 255, blue / kept / 255]
+  }
+
+  /**
+   * 两个平均颜色的差，按归一化 RGB 的欧氏距离算。
+   * @author ddj 2026年11月27号
+   * @param {number[]|null} left 第一个颜色
+   * @param {number[]|null} right 第二个颜色
+   * @returns {number} 距离
+   */
+  function colorDistance(left, right) {
+    if (!left || !right) return 1
+    var red = left[0] - right[0]
+    var green = left[1] - right[1]
+    var blue = left[2] - right[2]
+    return Math.sqrt(red * red + green * green + blue * blue)
+  }
+
+  /**
+   * 命中处的平均颜色和素材图的平均颜色差多少。
+   * 灰度量纲相近、色相完全不同的两张图，落差可以很高，颜色一对就露馅。
+   * @author ddj 2026年11月27号
+   * @param {object} effect 效果图 { gray, data }
+   * @param {object} picture 素材图 { gray, data }
+   * @param {object} hit 命中
+   * @returns {number} 颜色距离
+   */
+  function hitColorGap(effect, picture, hit) {
+    var region = meanColor(effect.data, effect.gray.width, hit.x, hit.y, hit.width, hit.height, null)
+    var sprite = meanColor(picture.data, picture.gray.width, 0, 0, picture.gray.width, picture.gray.height, picture.gray.mask)
+    return colorDistance(region, sprite)
+  }
+
+  /**
+   * 页面上已上传的素材图；文件名与第二段脚本里的 File 一致。
+   * @author ddj 2026年11月27号
+   * @returns {object[]} { name, image }
+   */
+  function uploadedMaterials() {
+    var cards = document.querySelectorAll('#files .filecard')
+    var list = []
+    for (var index = 0; index < cards.length; index += 1) {
+      var image = cards[index].querySelector('img')
+      var name = cards[index].querySelector('.name')
+      if (!image || !name) continue
+      list.push({ name: name.textContent, image: image })
+    }
+    return list
+  }
+
+  /**
+   * 等图片解码完成，避免 drawImage 拿到空图。
+   * @author ddj 2026年11月27号
+   * @param {HTMLImageElement} image 图片
+   * @returns {Promise<HTMLImageElement>} 已解码图片
+   */
+  async function ready(image) {
+    if (image.complete && image.naturalWidth) return image
+    await image.decode()
+    return image
+  }
+
+  /* ---------- 收集面板 ---------- */
+  var draft = { version: 1, mockHash: '', model: '', needs: [] }
+  var stopped = false
+  var busy = false
+  var mockSource = ''
+  var revision = 0
+  var saveTimer
+  var paneCollect = document.getElementById('paneCollect')
+  var panel = document.createElement('section')
+  panel.id = 'assetCollection'
+  panel.innerHTML = '<div class="collector-head"><h2>用素材图匹配效果图</h2><p>上传的素材图会当作模板，在效果图上定位；匹配到的位置直接成为素材需求，没被任何素材覆盖的区域列为待确认。</p></div>'
+    + '<div class="collector-tools"><button type="button" data-op="match">自动匹配素材</button><button type="button" data-op="scan">更新项目缓存</button><button type="button" data-op="add">添加区域</button><span class="collector-sep"></span><select aria-label="标签用读图模型" id="assetModel"><option value="">标签：未选模型</option></select><button type="button" data-op="models">读取模型</button><button type="button" data-op="config">读图设置</button><button type="button" data-op="cancel">取消任务</button></div>'
+    + '<div class="collector-grid"><div class="collector-left"><p id="assetStatus" class="collector-status" role="status">尚未匹配。先在「素材图」页签上传素材图，再点“自动匹配素材”。</p><div id="assetCrop" tabindex="0" aria-label="拖动框选素材区域"></div><p class="collector-note">橙色框是匹配结果或待确认区域；在预览图上拖动可手动补框。匹配全程在本机完成，不调用任何模型；只有“标签”会把缩略图发给所选模型。</p></div>'
+    + '<div class="collector-right"><div class="needs-head"><span>素材需求</span><span id="needsCount">0 项</span></div><div id="assetNeeds"></div></div></div>'
+  paneCollect.append(panel)
+
+  var status = panel.querySelector('#assetStatus')
+  var model = panel.querySelector('#assetModel')
+  var cropView = panel.querySelector('#assetCrop')
+  var needsBox = panel.querySelector('#assetNeeds')
+  var needsCount = panel.querySelector('#needsCount')
+
+  var dialog = document.createElement('dialog')
+  dialog.id = 'visionDialog'
+  dialog.setAttribute('aria-labelledby', 'visionHeading')
+  dialog.innerHTML = '<div class="vision-heading"><h2 id="visionHeading">读图设置</h2><button type="button" id="visionClose">关闭</button></div>'
+    + '<div class="vision-body">'
+    + '<p class="full">素材匹配不需要模型。这里的模型只用于给候选素材写一句标签，帮助判断它是什么。</p>'
+    + '<label class="wide" for="visionUrl">接口地址<input id="visionUrl" type="url" placeholder="api.example.com/v1" autocomplete="off" spellcheck="false"></label>'
+    + '<label for="visionName">模型名<input id="visionName" type="text" placeholder="填写服务提供方的视觉模型名" autocomplete="off" spellcheck="false"></label>'
+    + '<label for="visionKey">API 密钥<input id="visionKey" type="password" autocomplete="new-password" spellcheck="false"></label>'
+    + '<div class="vision-directory"><button type="button" id="visionFetch">拉取模型</button><label for="visionOptions">从接口选择模型<select id="visionOptions"><option value="">拉取后选择，或手填模型名</option></select></label></div>'
+    + '<label class="vision-remember full"><input id="visionRemember" type="checkbox">加密保存在这台电脑，仅当前 Windows 用户可用</label>'
+    + '<p class="full" id="visionKeyInfo"></p>'
+    + '<p class="full">默认只在本次服务中暂存密钥；密钥不会进入项目文件或材料清单。更换接口地址时请重新填写密钥。</p>'
+    + '<p class="full">测试会发送一张小图片，可能产生少量费用。</p>'
+    + '<p class="full" id="visionFeedback" role="status" aria-live="polite"></p>'
+    + '</div>'
+    + '<div class="vision-actions"><button type="button" id="visionClear">清除密钥</button><button type="button" id="visionTest">测试连接</button><button type="button" id="visionSave">保存并使用</button></div>'
+  document.getElementById('visionDialogHost').append(dialog)
+
+  var visionUrl = dialog.querySelector('#visionUrl')
+  var visionName = dialog.querySelector('#visionName')
+  var visionKey = dialog.querySelector('#visionKey')
+  var modelOptions = dialog.querySelector('#visionOptions')
+  var remember = dialog.querySelector('#visionRemember')
+  var feedback = dialog.querySelector('#visionFeedback')
+  var configBusy = false
+  var testingVision = false
+  var canRemember = false
+  var clearSecret = false
+
+  /** @private @author ddj 2026年11月27号 @param {string} preferred 已选模型标识 @returns {Promise<void>} 更新并选中当前配置的模型。 */
+  async function loadModels(preferred = draft.model) {
+    const result = await call('models'); const choices = result.models || result
+    model.replaceChildren(new Option('标签：未选模型', ''))
+    for (const item of choices) model.add(new Option('标签：' + item.label, item.key))
+    model.value = choices.some((item) => item.key === preferred) ? preferred : choices[0]?.key || ''
+    if (draft.model !== model.value) { draft.model = model.value; changed() }
+    if (!choices.length) tell('尚未配置读图模型；素材匹配不受影响，只有“标签”需要模型。')
+  }
+  /** @private @author ddj 2026年11月27号 @returns {Promise<void>} 打开弹窗，仅读取公开配置，不回填密钥。 */
+  async function openVision() {
+    clearSecret = false; visionKey.value = ''; clearModels(); feedback.textContent = '正在读取配置…'
+    if (!dialog.open) dialog.showModal()
+    try {
+      const result = await call('vision-config')
+      if (!dialog.open) return
+      canRemember = result.canRemember
+      visionUrl.value = result.baseUrl; visionName.value = result.model
+      remember.checked = result.rememberKey; remember.disabled = !result.canRemember
+      visionKey.placeholder = result.hasKey ? '已有密钥，留空保留' : '本地接口无需密钥时可留空'
+      dialog.querySelector('#visionKeyInfo').textContent = result.hasKey ? '已有密钥，页面不会读取其内容。' : '尚未设置密钥。'
+      feedback.textContent = ''; visionUrl.focus()
+    } catch (error) { feedback.textContent = error.message }
+  }
+  /** @private @author ddj 2026年11月27号 @returns {object} 仅发送给当前本机服务的输入。 */
+  function visionInput() {
+    return { baseUrl: visionUrl.value, model: visionName.value, apiKey: visionKey.value, rememberKey: remember.checked, clearKey: clearSecret }
+  }
+  /** @private @author ddj 2026年11月27号 @param {boolean} save 是否保存 @returns {Promise<void>} 测试不改原配置，保存后立即更新模型。 */
+  async function configureVision(save) {
+    if (configBusy) return
+    configBusy = true; testingVision = !save
+    const controls = dialog.querySelectorAll('input,select,#visionFetch,#visionTest,#visionSave,#visionClear')
+    for (const control of controls) control.disabled = true
+    feedback.textContent = save ? '正在保存…' : '正在测试图片请求…'
+    try {
+      const result = await call(save ? 'vision-save' : 'vision-test', visionInput())
+      if (save) { visionKey.value = ''; await loadModels(result.modelKey); dialog.close(); tell('读图配置已保存并选中模型。') }
+      else feedback.textContent = result.message
+    } catch (error) { feedback.textContent = error.message }
+    finally { configBusy = false; testingVision = false; for (const control of controls) control.disabled = false; remember.disabled = !canRemember }
+  }
+  /** @private @author ddj 2026年11月27号 清除旧接口的目录，保留手填模型名。 */
+  function clearModels() { modelOptions.replaceChildren(new Option('拉取后选择，或手填模型名', '')) }
+  /** @private @author ddj 2026年11月27号 @returns {Promise<void>} 拉取当前输入的模型目录；不保存、不修改原配置。 */
+  async function pullModels() {
+    if (configBusy) return
+    configBusy = true
+    const controls = dialog.querySelectorAll('input,select,#visionFetch,#visionTest,#visionSave,#visionClear')
+    for (const control of controls) control.disabled = true
+    feedback.textContent = '正在拉取模型…'
+    try {
+      const result = await call('vision-models', visionInput())
+      if (!dialog.open) return
+      clearModels()
+      for (const item of result.models) modelOptions.add(new Option(item.id + (item.knownVision ? '（支持图片）' : '（图片能力待确认）'), item.id))
+      modelOptions.value = result.models.some((item) => item.id === visionName.value) ? visionName.value : ''
+      feedback.textContent = result.message
+    } catch (error) { feedback.textContent = error.message }
+    finally { configBusy = false; for (const control of controls) control.disabled = false; remember.disabled = !canRemember }
+  }
+  modelOptions.onchange = () => { if (modelOptions.value) visionName.value = modelOptions.value }
+  visionUrl.addEventListener('input', clearModels)
+  visionKey.addEventListener('input', clearModels)
+  dialog.querySelector('#visionFetch').onclick = pullModels
+  dialog.querySelector('#visionClose').onclick = () => dialog.close()
+  dialog.querySelector('#visionTest').onclick = () => configureVision(false)
+  dialog.querySelector('#visionSave').onclick = () => configureVision(true)
+  dialog.querySelector('#visionClear').onclick = () => { clearSecret = true; visionKey.value = ''; feedback.textContent = '保存后会清除密钥；取消关闭则不改配置。' }
+  visionKey.addEventListener('input', () => { if (visionKey.value) clearSecret = false })
+  dialog.addEventListener('close', () => { visionKey.value = ''; if (testingVision) call('cancelVision').catch(() => {}) })
+  var openButton = document.getElementById('openVision')
+  if (openButton) openButton.addEventListener('click', () => openVision())
+
+  /** @private @author ddj 2026年11月27号 @param {string} text 进度说明。 */
+  function tell(text) { status.textContent = text }
+  /** @private @author ddj 2026年11月27号 @param {string} action 操作 @param {object} payload 参数 @returns {Promise<object>} 技能本地结果。 */
+  async function call(action, payload = {}) {
+    if (!cfg.endpoint) throw new Error('请通过技能的 --serve 启动材料页本地服务')
+    const response = await fetch(cfg.endpoint + '/t/' + cfg.token + '/assets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, payload }) })
+    const result = await response.json()
+    if (!response.ok || !result.ok) throw new Error(result.error || result.message || '素材请求失败')
+    return result.result
+  }
+  /** @private @author ddj 2026年11月27号 @returns {HTMLImageElement} 已上传效果图。 */
+  function mockImage() {
+    const image = document.getElementById('mockPreview')
+    if (!image || !image.naturalWidth) throw new Error('请先上传效果图并等待预览完成')
+    return image
+  }
+  /** @private @author ddj 2026年11月27号 @param {CanvasImageSource} image 原图 @param {number[]} box 左上原点像素框 @param {number} size 最长边 @returns {HTMLCanvasElement} 裁切画布。 */
+  function cropCanvas(image, box, size) {
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, size / Math.max(box[2], box[3]))
+    canvas.width = Math.max(1, Math.round(box[2] * scale)); canvas.height = Math.max(1, Math.round(box[3] * scale))
+    canvas.getContext('2d').drawImage(image, ...box, 0, 0, canvas.width, canvas.height)
+    return canvas
+  }
+  /** @private @author ddj 2026年11月27号 @param {HTMLCanvasElement} canvas 图片 @returns {object} 16×16 RGBA 和缩略图。 */
+  function featureOf(canvas) {
+    const small = document.createElement('canvas'); small.width = 16; small.height = 16
+    const context = small.getContext('2d', { willReadFrequently: true }); context.drawImage(canvas, 0, 0, 16, 16)
+    const thumb = cropCanvas(canvas, [0, 0, canvas.width, canvas.height], 192).toDataURL('image/png')
+    return { version: 'rgba-grid-1', pixels: Array.from(context.getImageData(0, 0, 16, 16).data), thumb }
+  }
+  /** @private @author ddj 2026年11月27号 @param {object} need 需求 @returns {HTMLCanvasElement} 效果图局部。 */
+  function needCrop(need) {
+    const image = mockImage()
+    return cropCanvas(image, [need.box[0] * image.naturalWidth, need.box[1] * image.naturalHeight, need.box[2] * image.naturalWidth, need.box[3] * image.naturalHeight], 512)
+  }
+  /** @private @author ddj 2026年11月27号 保存需求草稿；顺序号阻止旧搜索覆盖新选择。 */
+  function changed() {
+    revision += 1
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => { call('draft', { draft }).catch((error) => tell('草稿未保存：' + error.message)) }, 500)
+    render()
+  }
+  /** @private @author ddj 2026年11月27号 @param {string} name 按钮文字 @param {Function} action 点击动作 @returns {HTMLButtonElement} 按钮。 */
+  function button(name, action) {
+    const element = document.createElement('button'); element.type = 'button'; element.textContent = name
+    element.onclick = () => Promise.resolve().then(action).catch((error) => tell(error.message))
+    return element
+  }
+  /** @private @author ddj 2026年11月27号 @param {object} need 需求 @param {object} candidate 候选 @returns {HTMLElement} 可确认候选。 */
+  function candidateView(need, candidate) {
+    const view = document.createElement('div'); view.className = 'asset-candidate'
+    const image = new Image(); image.alt = ''; image.src = candidate.thumb; view.append(image)
+    const text = document.createElement('small'); text.textContent = candidate.entry.path + ' / ' + candidate.entry.spriteName + ' · ' + Math.round(candidate.score * 100) + '%'; view.append(text)
+    view.append(button('确认使用', () => { need.choice = candidate.entry; delete need.manual; need.confirmed = true; changed() }))
+    view.append(button('标签', async () => {
+      if (!model.value) throw new Error('请先读取并选择标签模型')
+      const result = await call('label', { model: model.value, featureKey: candidate.entry.featureKey })
+      tell('标签已缓存：' + result.tags.join('、'))
+    }))
+    return view
+  }
+  /** @private @author ddj 2026年11月27号 @param {object} need 需求 @param {number} offset 候选翻页 @returns {Promise<void>} 候选和保守自动填入。 */
+  async function searchNeed(need, offset = 0) {
+    const ticket = revision
+    const image = needCrop(need)
+    const result = await call('search', { text: need.label, kind: need.kind, model: model.value, feature: featureOf(image), aspect: image.width / image.height, offset })
+    if (ticket !== revision || !draft.needs.includes(need) || stopped) return
+    need.candidates = result.candidates; need.offset = offset; need.total = result.total; need.basis = result.basis
+    if (result.auto && !need.choice && !need.manual && need.required) { need.choice = result.candidates[0].entry; need.confirmed = false }
+    changed()
+  }
+  /** @private @author ddj 2026年11月27号 @param {object} need 需求 @returns {HTMLElement} 区域、状态和修改控件。 */
+  function needView(need) {
+    const row = document.createElement('div'); row.className = 'asset-need'
+    const label = document.createElement('input'); label.type = 'text'; label.value = need.label; label.setAttribute('aria-label', '需求名称'); label.onchange = () => { need.label = label.value; changed() }; row.append(label)
+    const kind = document.createElement('select')
+    for (const [key, text] of [['image','图片'],['compound','复合控件'],['text','文字'],['solid','纯色']]) kind.add(new Option(text, key))
+    kind.value = need.kind; kind.onchange = () => { need.kind = kind.value; if (['text','solid'].includes(need.kind)) { need.required = false; delete need.choice }; changed() }; row.append(kind)
+    const required = document.createElement('label'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = need.required
+    check.onchange = () => { need.required = check.checked; changed() }; required.append(check, '必要'); row.append(required)
+    const box = document.createElement('input'); box.type = 'text'; box.value = need.box.map((part) => Math.round(part * 1000) / 1000).join(','); box.setAttribute('aria-label','区域 x,y,w,h（0到1）')
+    box.onchange = () => { const parts = box.value.split(',').map(Number); if (parts.length !== 4 || !parts.every(Number.isFinite) || parts.some((part) => part < 0 || part > 1) || parts[2] <= 0 || parts[3] <= 0 || parts[0]+parts[2]>1 || parts[1]+parts[3]>1) { tell('区域必须在图内，宽高大于0'); return }; need.box = parts; delete need.choice; delete need.manual; need.candidates = []; changed() }; row.append(box)
+    const state = document.createElement('p'); state.textContent = need.choice ? '已选素材：' + (need.choice.path || need.choice.id) : need.manual ? '素材图：' + need.manual : need.required ? '缺少必要素材' : '待确认'; row.append(state)
+    try { const target = new Image(); target.className = 'asset-target'; target.alt = ''; target.src = needCrop(need).toDataURL('image/png'); row.append(target) } catch {}
+    row.append(button('搜索候选', () => { stopped = false; return searchNeed(need) }))
+    row.append(button('清除绑定', () => { delete need.choice; delete need.manual; changed() }))
+    row.append(button('合并到上一项', () => mergeNeed(need)))
+    row.append(button('删除需求', () => { draft.needs = draft.needs.filter((item) => item !== need); changed() }))
+    const manual = document.createElement('input'); manual.type = 'text'; manual.placeholder = '已上传素材的文件名'; manual.value = need.manual || ''; manual.setAttribute('aria-label','手动绑定文件名')
+    manual.onchange = () => { need.manual = manual.value.trim(); delete need.choice; changed() }; row.append(manual)
+    const basis = document.createElement('small'); basis.textContent = need.basis || '文字、纯色和复合控件请核对拆分方式。'; row.append(basis)
+    const candidates = document.createElement('div'); candidates.className = 'asset-candidates'
+    for (const candidate of need.candidates || []) candidates.append(candidateView(need, candidate))
+    row.append(candidates)
+    if (need.total > 5) row.append(button('下一组候选', () => searchNeed(need, (need.offset + 5) % need.total)))
+    return row
+  }
+  /** @private @author ddj 2026年11月27号 @param {object} need 当前需求；合并保留两项的必要性，重新匹配。 */
+  function mergeNeed(need) {
+    const index = draft.needs.indexOf(need); if (index < 1) throw new Error('第一项没有可合并的上一项')
+    const previous = draft.needs[index - 1]; const left = Math.min(previous.box[0], need.box[0]); const top = Math.min(previous.box[1], need.box[1])
+    previous.box = [left, top, Math.max(previous.box[0] + previous.box[2], need.box[0] + need.box[2]) - left, Math.max(previous.box[1] + previous.box[3], need.box[1] + need.box[3]) - top]
+    previous.kind = 'compound'; previous.label += ' / ' + need.label; previous.required ||= need.required
+    delete previous.choice; delete previous.manual; previous.candidates = []; draft.needs.splice(index, 1); changed()
+  }
+  /** @private @author ddj 2026年11月27号 绘制需求和框；用textContent呈现模型文字。 */
+  function render() {
+    needsBox.replaceChildren(...draft.needs.map(needView))
+    if (collectBadge) collectBadge.textContent = String(draft.needs.length)
+    if (needsCount) needsCount.textContent = draft.needs.length + ' 项'
+    cropView.replaceChildren()
+    try {
+      const image = mockImage().cloneNode(); image.removeAttribute('id'); image.hidden = false; image.draggable = false; cropView.append(image)
+      for (const need of draft.needs) { const region = document.createElement('div'); region.className = 'region'; region.style.cssText = 'left:'+need.box[0]*100+'%;top:'+need.box[1]*100+'%;width:'+need.box[2]*100+'%;height:'+need.box[3]*100+'%'; region.textContent = need.label; cropView.append(region) }
+    } catch {}
+  }
+  /** @private @author ddj 2026年11月27号 @returns {Promise<void>} 扫描与分批构建共享特征缓存。 */
+  async function scan() {
+    stopped = false; let progress = await call('scan')
+    while (progress.state === 'running' && !stopped) { tell('扫描项目图片：' + progress.done + '/' + progress.total); await new Promise((resolve) => setTimeout(resolve, 400)); progress = await call('status') }
+    if (stopped) return
+    if (progress.state !== 'done') throw new Error(progress.error || '缓存扫描未完成：' + progress.state)
+    let batch = { cursor: 0, done: false }; let saved = 0; const failures = []
+    while (!batch.done && !stopped) {
+      batch = await call('pending', { cursor: batch.cursor }); const records = []
+      for (const item of batch.items) {
+        try {
+          const image = new Image(); image.src = 'data:' + item.entry.mediaType + ';base64,' + item.data; await image.decode()
+          const rect = item.entry.rect
+          const canvas = cropCanvas(image, [rect.x, image.naturalHeight - rect.y - rect.h, rect.w, rect.h], 512)
+          records.push({ id: item.entry.id, featureKey: item.entry.featureKey, feature: featureOf(canvas) })
+        } catch { failures.push(item.entry.path) }
+      }
+      if (records.length) { await call('features', { records }); saved += records.length }
+      tell('构建图片特征：' + batch.cursor + '/' + batch.total)
+    }
+    if (stopped) return
+    if (failures.length) tell('部分图片无法解码：' + failures.slice(0,3).join('、') + '。其他图片已缓存。')
+    else tell('缓存可用：' + progress.total + ' 张，复用 ' + progress.reused + ' 张；新增特征 ' + saved + ' 个。')
+  }
+
+  /**
+   * 被素材盖住之外还剩哪些大块空白。
+   * 直接取「最大全空白矩形」会得到一整块把屏幕框住的区域（实测报出 74%×70%），
+   * 对用户没有指导意义，所以每一块都限制面积上限，取完一块就把它标成已占用，再找下一块。
+   * @author ddj 2026年11月27号
+   * @param {number} width 工作图宽
+   * @param {number} height 工作图高
+   * @param {object[]} hits 已命中框
+   * @param {number} maxBoxes 最多输出
+   * @returns {object[]} 归一化框列表，从大到小
+   */
+  function uncoveredBoxes(width, height, hits, maxBoxes) {
+    var cell = Math.max(3, Math.round(Math.min(width, height) / 96))
+    var cols = Math.ceil(width / cell)
+    var rows = Math.ceil(height / cell)
+    var total = cols * rows
+    var covered = new Uint8Array(total)
+    for (var index = 0; index < hits.length; index += 1) {
+      var fromX = Math.max(0, Math.floor(hits[index].x / cell))
+      var fromY = Math.max(0, Math.floor(hits[index].y / cell))
+      var toX = Math.min(cols - 1, Math.floor((hits[index].x + hits[index].width - 1) / cell))
+      var toY = Math.min(rows - 1, Math.floor((hits[index].y + hits[index].height - 1) / cell))
+      for (var y = fromY; y <= toY; y += 1) for (var x = fromX; x <= toX; x += 1) covered[y * cols + x] = 1
+    }
+
+    var minCells = Math.max(4, Math.round(total * 0.012))
+    var maxCells = Math.max(minCells * 3, Math.round(total * 0.06))
+    var picked = []
+    for (var round = 0; round < maxBoxes; round += 1) {
+      var found = largestEmpty(covered, cols, rows, maxCells)
+      if (!found || found.cells < minCells) break
+      var boxLeft = found.left * cell / width
+      var boxTop = found.top * cell / height
+      var boxWidth = Math.min(1 - boxLeft, found.width * cell / width)
+      var boxHeight = Math.min(1 - boxTop, found.height * cell / height)
+      for (var fillY = found.top; fillY < found.top + found.height; fillY += 1) {
+        for (var fillX = found.left; fillX < found.left + found.width; fillX += 1) covered[fillY * cols + fillX] = 1
+      }
+      if (boxWidth <= 0.02 || boxHeight <= 0.02) continue
+      picked.push([boxLeft, boxTop, boxWidth, boxHeight])
+    }
+    return picked
+  }
+
+  /**
+   * 在一张已占用图上找面积不超过上限的最大全空白矩形（柱状图 + 单调栈）。
+   * @author ddj 2026年11月27号
+   * @param {Uint8Array} covered 已占用标记
+   * @param {number} cols 列数
+   * @param {number} rows 行数
+   * @param {number} maxCells 面积上限
+   * @returns {object|null} { cells, left, top, width, height }
+   */
+  function largestEmpty(covered, cols, rows, maxCells) {
+    var heights = new Int32Array(cols)
+    var best = null
+    for (var row = 0; row < rows; row += 1) {
+      for (var col = 0; col < cols; col += 1) heights[col] = covered[row * cols + col] ? 0 : heights[col] + 1
+      var stack = []
+      for (var at = 0; at <= cols; at += 1) {
+        var current = at < cols ? heights[at] : 0
+        while (stack.length && heights[stack[stack.length - 1]] >= current) {
+          var top = stack.pop()
+          var left = stack.length ? stack[stack.length - 1] + 1 : 0
+          var barWidth = at - left
+          var barHeight = heights[top]
+          var cells = barWidth * barHeight
+          if (!cells || cells > maxCells) continue
+          // 同样面积优先要接近 16:9 的横向块：竖长条在手机竖屏上往往是背景，不是缺素材。
+          if (!best || cells > best.cells || (cells === best.cells && barWidth > best.width)) {
+            best = { cells: cells, left: left, top: row - barHeight + 1, width: barWidth, height: barHeight }
+          }
+        }
+        stack.push(at)
+      }
+    }
+    return best
+  }
+
+  /**
+   * 需求按区域排完序后，把「待确认区域」重新按视觉顺序编号，避免出现 1、3、4、2 这种跳跃。
+   * @author ddj 2026年11月27号
+   * @param {object[]} needs 需求列表
+   * @returns {void}
+   */
+  function renumberGaps(needs) {
+    var next = 1
+    for (var index = 0; index < needs.length; index += 1) {
+      if (!/^待确认区域/u.test(needs[index].label)) continue
+      needs[index].label = '待确认区域 ' + next
+      next += 1
+    }
+  }
+
+  /**
+   * 把一次命中整理成需求条目。
+   * 三道关：颜色对不上一律丢弃；分数够高、峰值够孤立、颜色也对得上才算「确定」；
+   * 分数在 0.78–0.80 之间或落差偏小的，只算「待确认」，必要性默认关掉，交给用户拍板。
+   * @author ddj 2026年11月27号
+   * @param {object} effect 效果图 { gray, data }
+   * @param {object} picture 素材图 { canvas, gray, data }
+   * @param {object} item 素材项 { name, image }
+   * @param {object} matched 匹配结果
+   * @param {number} index 第几个命中
+   * @param {number[]} box 归一化后的区域
+   * @param {object} [choice] 自动绑定的项目素材
+   * @returns {object|null} 需求条目；颜色对不上或纯属巧合时返回 null
+   */
+  function matchedNeed(effect, picture, item, matched, index, box, choice) {
+    var hit = matched.hits[index]
+    if (hitColorGap(effect, picture, hit) > COLOR_LIMIT) return null
+    var peak = index === 0 ? matched.drop : peakDrop(effect.gray, picture.gray, hit).drop
+    var certain = hit.score >= MATCH_SCORE && peak >= CONFIDENT_DROP
+    var ratio = peak / Math.max(0.001, hit.score)
+    if (!certain && ratio < 0.5) return null
+    var need = { id: 'n-' + crypto.randomUUID(), label: item.name.replace(/\.[^.]+$/u, ''), kind: 'image', required: certain, box: box, manual: item.name }
+    if (choice) { need.choice = choice; need.confirmed = false }
+    if (certain) {
+      need.basis = '由素材图在效果图第 ' + (index + 1) + ' 处匹配，相似度 ' + Math.round(hit.score * 100) + '%。'
+    } else {
+      need.basis = '位置像是这张素材图，但相似度只有 ' + Math.round(hit.score * 100) + '%，请确认它是不是这里用的图。'
+    }
+    return need
+  }
+
+  /**
+   * 用已上传的素材图在效果图上做模板匹配，生成需求清单。
+   * @author ddj 2026年11月27号
+   * @returns {Promise<void>} 完成提示
+   */
+  async function autoMatch() {
+    var materials = uploadedMaterials(); if (!materials.length) throw new Error('请先在「素材图」页签上传素材图')
+    if (draft.needs.length && typeof confirm === 'function' && !confirm('自动匹配会重建需求列表，当前的手动修改会被覆盖。继续？')) return
+    stopped = false; busy = true
+    var ticket = revision
+    try {
+      tell('正在准备项目缓存…')
+      var cacheReady = true
+      try { await scan() } catch (error) { cacheReady = false; tell('项目缓存不可用（' + error.message + '），只按素材图生成位置。') }
+      if (stopped) return
+      var effect = grayOf(await ready(mockImage()), MATCH_LONG)
+      var needs = []; var allHits = []; var missing = []; var bound = 0
+      for (var index = 0; index < materials.length; index += 1) {
+        if (stopped) return
+        var item = materials[index]
+        tell('匹配 ' + (index + 1) + '/' + materials.length + '：' + item.name)
+        var picture
+        try { picture = grayOf(await ready(item.image), TEMPLATE_LONG) } catch { missing.push(item.name + '（无法解码）'); continue }
+        var matched = matchTemplate(effect.gray, picture.gray, { maxHits: 4 })
+        if (!matched.ok) { missing.push(item.name + '（' + matched.reason + '）'); continue }
+        var choice
+        if (cacheReady) {
+          try {
+            var found = await call('search', { text: item.name, kind: 'image', model: model.value, feature: featureOf(picture.canvas), aspect: picture.gray.width / picture.gray.height, offset: 0 })
+            if (found.auto && found.candidates.length) { choice = found.candidates[0].entry; bound += 1 }
+          } catch {}
+        }
+        var taken = 0
+        for (var hit = 0; hit < matched.hits.length; hit += 1) {
+          var box = [matched.hits[hit].x / effect.gray.width, matched.hits[hit].y / effect.gray.height, 0, 0]
+          box[2] = Math.min(1 - box[0], matched.hits[hit].width / effect.gray.width)
+          box[3] = Math.min(1 - box[1], matched.hits[hit].height / effect.gray.height)
+          if (box[2] <= 0.004 || box[3] <= 0.004) continue
+          var need = matchedNeed(effect, picture, item, matched, hit, box, choice)
+          if (!need) continue
+          needs.push(need); taken += 1
+          allHits.push(matched.hits[hit])
+        }
+        if (!taken) missing.push(item.name + '（位置都对不上，可能没用在效果图里）')
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      if (stopped) return
+      var gaps = uncoveredBoxes(effect.gray.width, effect.gray.height, allHits, 3)
+      for (var gap = 0; gap < gaps.length; gap += 1) {
+        if (stopped) return
+        var box = gaps[gap]
+        var need = { id: 'n-' + crypto.randomUUID(), label: '待确认区域 ' + (gap + 1), kind: 'image', required: false, box: box, basis: '没有任何素材图覆盖这里，可能是文字、背景或还没提供的图片；确认确实需要图片时勾选“必要”。' }
+        if (cacheReady) {
+          tell('查找待确认区域 ' + (gap + 1) + ' 是否已有项目素材…')
+          try {
+            var crop = cropCanvas(effect.canvas, [box[0] * effect.canvas.width, box[1] * effect.canvas.height, box[2] * effect.canvas.width, box[3] * effect.canvas.height], 512)
+            var near = await call('search', { text: '', kind: 'image', model: model.value, feature: featureOf(crop), aspect: crop.width / crop.height, offset: 0 })
+            if (near.auto && near.candidates.length) {
+              need.choice = near.candidates[0].entry; need.confirmed = false; need.required = true; bound += 1
+              need.label = near.candidates[0].entry.spriteName || need.label
+              need.basis = '这个区域和项目里已有的 ' + near.candidates[0].entry.path + ' 很接近，已自动绑定；如需换图可点“搜索候选”。'
+            } else if (near.candidates.length) {
+              need.candidates = near.candidates; need.total = near.total; need.offset = 0
+              need.basis = '这里没有素材图覆盖；下面是项目里最接近的候选，确认后即可使用。'
+            }
+          } catch {}
+        }
+        needs.push(need)
+      }
+      needs.sort(function (a, b) { return a.box[1] - b.box[1] || a.box[0] - b.box[0] })
+      if (needs.length > 100) { needs = needs.slice(0, 100) }
+      renumberGaps(needs)
+      draft = { version: 1, mockHash: draft.mockHash, model: draft.model, needs: needs }
+      revision = ticket
+      changed()
+      var certain = needs.filter(function (item) { return item.required }).length
+      var extra = missing.length ? '；未匹配 ' + missing.length + ' 张：' + missing.slice(0, 3).join('、') : ''
+      tell('匹配完成：' + needs.length + ' 项需求，其中 ' + certain + ' 项已确定、' + (needs.length - certain) + ' 项待你确认，' + bound + ' 项已自动绑定项目素材' + (gaps.length ? '，' + gaps.length + ' 处空白区域' : '') + extra)
+    } finally {
+      busy = false
+      for (var control of panel.querySelectorAll('[data-op]')) control.disabled = false
+    }
+  }
+
+  /** @private @author ddj 2026年11月27号 @returns {object|undefined} 可提交快照；候选缩略图不写入清单。 */
+  function snapshot() {
+    if (!draft.needs.length) return undefined
+    return { version: 1, mockHash: draft.mockHash, model: draft.model, needs: draft.needs.map(({ id,label,kind,required,box,choice,manual }) => ({ id,label,kind,required,box,choice,manual })) }
+  }
+  window.uiAssetCollection = snapshot
+  /** @private @author ddj 2026年11月27号 @param {Event} event 提交前列出缺失必要素材。 */
+  function guardSubmit(event) {
+    const missing = draft.needs.filter((need) => need.required && ['image','compound'].includes(need.kind) && !need.choice && !need.manual)
+    if (!missing.length) return
+    event.preventDefault(); event.stopImmediatePropagation(); tell('请补齐或取消必要：' + missing.map((need) => need.label).join('、'))
+    activatePane('paneCollect')
+  }
+  document.addEventListener('submit', guardSubmit, true)
+  document.getElementById('submit').addEventListener('click', guardSubmit, true)
+  let dragStart
+  cropView.onpointerdown = (event) => { const rect = cropView.getBoundingClientRect(); dragStart = [(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height]; cropView.setPointerCapture(event.pointerId) }
+  cropView.onpointerup = (event) => {
+    if (!dragStart) return
+    const rect = cropView.getBoundingClientRect(); const end = [Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))]
+    const box = [Math.min(dragStart[0],end[0]),Math.min(dragStart[1],end[1]),Math.abs(end[0]-dragStart[0]),Math.abs(end[1]-dragStart[1])]; dragStart = null
+    if (box[2] < .01 || box[3] < .01) return
+    draft.needs.push({ id:'n-'+crypto.randomUUID(),label:'框选素材',kind:'image',required:true,box }); changed()
+  }
+  /** @private @author ddj 2026年11月27号 @param {Event} event 工具条按钮。 */
+  async function operate(event) {
+    const target = event.target.closest('[data-op]'); if (!target) return
+    const op = target.dataset.op; const task = ['scan','match'].includes(op)
+    if (busy) return
+    if (task) { busy = true; for (const control of panel.querySelectorAll('[data-op]:not([data-op=cancel])')) control.disabled = true }
+    try {
+      if (op === 'scan') await scan()
+      else if (op === 'config') await openVision()
+      else if (op === 'models') await loadModels()
+      else if (op === 'match') await autoMatch()
+      else if (op === 'add') { mockImage(); draft.needs.push({ id:'n-'+crypto.randomUUID(),label:'新素材',kind:'image',required:true,box:[0,0,1,1] }); changed() }
+      else if (op === 'cancel') {
+        stopped = true; revision += 1
+        const requests = [call('cancel')]
+        await Promise.all(requests); tell('已取消，已确认和手动修改仍保留')
+      }
+    } catch (error) { tell(error.message) }
+    finally { if (task) { busy = false; for (const control of panel.querySelectorAll('[data-op]')) control.disabled = false } }
+  }
+  panel.querySelector('.collector-tools').addEventListener('click', operate)
+  model.onchange = () => { draft.model = model.value; changed() }
+  /** @private @author ddj 2026年11月27号 换效果图后清除旧匹配，保留用户的必要性设置。 */
+  function mockChanged() {
+    const image = document.getElementById('mockPreview')
+    if (mockSource && image.src !== mockSource && draft.needs.length) {
+      for (const need of draft.needs) { delete need.choice; delete need.manual; need.candidates = [] }
+      draft.mockHash = ''; changed(); tell('效果图已更换，请重新执行自动匹配')
+    }
+    mockSource = image.src; render()
+  }
+  document.getElementById('mockPreview').addEventListener('load', mockChanged)
+  new MutationObserver(() => render()).observe(document.getElementById('mockPreview'), { attributes:true,attributeFilter:['src','hidden'] })
+  new MutationObserver(() => { if (!busy) render() }).observe(document.getElementById('files'), { childList: true })
+  call('draft').then((result) => { if (result?.needs && revision === 0) { draft = result; render() } }).catch(() => {})
+  render()
 })()
 </script>
 </body>

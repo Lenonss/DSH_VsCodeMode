@@ -34,11 +34,20 @@ function fakeFace(snapshot: unknown) {
 function fakeCtx(overrides: Record<string, unknown> = {}) {
   const plan = fakeFace(overrides.plan ?? { active: true, pending: false })
   const questions = fakeFace(overrides.questions ?? [])
+  const htmlPlan = fakeFace(overrides.htmlPlan ?? { active: false })
   const calls: { answer: unknown[][]; execute: unknown[][]; reveal: unknown[][] } = { answer: [], execute: [], reveal: [] }
   const ctx = {
     get: (name: string) => {
       if (name === 'sessions') {
-        return { binding: () => ({ session: { projections: { faceOf: (key: string) => (key === 'plan' ? plan : key === 'userQuestions' ? questions : undefined) } } }) }
+        return {
+          binding: () => ({
+            session: {
+              projections: {
+                faceOf: (key: string) => (key === 'plan' ? plan : key === 'userQuestions' ? questions : key === 'html-plan' ? htmlPlan : undefined),
+              },
+            },
+          }),
+        }
       }
       if (name === 'remote.userQuestions' && overrides.questionsService !== null) {
         return { answer: async (...args: unknown[]) => { calls.answer.push(args); return overrides.answerResult ?? { ok: true, value: true } } }
@@ -136,6 +145,35 @@ describe('answerPlanReview', () => {
     expect(rejectedResult).toEqual({ ok: false, error: 'gone' })
     d3()
   })
+
+  it('没有待审批卡片时，批准即退出仍开着的 HTML 计划模式', async () => {
+    const { ctx, calls } = fakeCtx({ questions: [], htmlPlan: { active: true } })
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    const result = await answerPlanReview('s1', true)
+    expect(result.ok).toBe(true)
+    expect(String(result.notice)).toContain('HTML 计划模式已关闭')
+    expect(calls.execute).toEqual([['s1', '/html-plan off', []]])
+    dispose()
+  })
+
+  it('没有待审批卡片时，HTML 计划模式不活跃就照旧报错', async () => {
+    const { ctx, calls } = fakeCtx({ questions: [], htmlPlan: { active: false } })
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    const result = await answerPlanReview('s1', true)
+    expect(result.ok).toBe(false)
+    expect(String(result.error)).toContain('没有待审批的计划')
+    expect(calls.execute).toEqual([])
+    dispose()
+  })
+
+  it('没有待审批卡片时，退出失败给出可读原因', async () => {
+    const { ctx } = fakeCtx({ questions: [], htmlPlan: { active: true }, execResult: { ok: false, error: { message: '命令服务不可用' } } })
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    const result = await answerPlanReview('s1', true)
+    expect(result.ok).toBe(false)
+    expect(String(result.error)).toContain('命令服务不可用')
+    dispose()
+  })
 })
 
 describe('exitPlanMode / reveal / fillComposer', () => {
@@ -187,6 +225,19 @@ describe('submitPlanResponse（一键回复）', () => {
     })
     expect(await submitPlanResponse('s1', '  答复正文  ')).toEqual({ ok: true })
     expect(sent).toEqual([['s1', '答复正文']])
+    dispose()
+  })
+
+  it('没有待审批卡片但模式还开着：发送后顺手退出 HTML 计划模式', async () => {
+    const { ctx, calls } = fakeCtx({ questions: [], htmlPlan: { active: true } })
+    const dispose = installHtmlPlanActions(ctx, {
+      appendText: async () => 'ok',
+      sendTask: async () => ({ status: 'accepted' }),
+    })
+    const result = await submitPlanResponse('s1', '按计划执行')
+    expect(result.ok).toBe(true)
+    expect(String(result.notice)).toContain('HTML 计划模式已关闭')
+    expect(calls.execute).toEqual([['s1', '/html-plan off', []]])
     dispose()
   })
 

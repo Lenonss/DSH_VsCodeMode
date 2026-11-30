@@ -142,6 +142,7 @@ export function buildPageConfig(options) {
     ...(options.transport ? { transport: options.transport } : {}),
     ...(options.endpoint ? { endpoint: options.endpoint } : {}),
     ...(options.taskId ? { taskId: options.taskId } : {}),
+    ...(options.waitSubmit ? { waitSubmit: true } : {}),
   }
 }
 
@@ -329,9 +330,7 @@ async function serve(args) {
   if (existsSync(planAbs) && !existing) {
     throw new Error('该 slug 已有正式设计稿 ' + planAbs.replace(/\\/g, '/') + '；请换 slug，材料页不会覆盖设计稿。')
   }
-  if (existing && args.resume && existing.transport !== 'local') {
-    throw new Error('现有材料页不是本机服务模式，无法恢复；换 slug 或显式 --overwrite。')
-  }
+  // --resume 将旧预览页迁移为技能本地服务；保留令牌、草稿及不可变提交。
   if (existing && args.overwrite) {
     // 只覆盖材料页；正式设计稿与已提交材料另由路径检查保护。
   }
@@ -343,6 +342,7 @@ async function serve(args) {
   const state = readServiceState(facts.root, slug, facts.defaults.pagesDir)
   if (args.overwrite && state && state.status === 'running') await stopIntakeService(facts.root, slug, facts.defaults.pagesDir)
   if (state?.status === 'running' && existing && args.resume) {
+    if (args.waitSubmit) throw new Error('服务已由另一任务运行；请先用 --stop 结束后再启动等待提交任务。')
     console.log('UI_INTAKE_URL=' + state.url)
     console.log('UI_INTAKE_PAGE=' + pageAbs.replace(/\\/g, '/'))
     console.log('UI_INTAKE_TASK=' + state.taskId)
@@ -394,6 +394,7 @@ async function serve(args) {
     ui: facts.defaults.ui,
     assets: facts.defaults.assets,
     previous: existing,
+    waitSubmit: args.waitSubmit,
   })
   const statePath = join(facts.root, ...(facts.defaults.pagesDir + '/' + slug + '/intake/service.json').split('/'))
   console.log('UI_INTAKE_URL=' + run.url)
@@ -406,12 +407,20 @@ async function serve(args) {
   const stop = () => run.server.close()
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
+  if (args.waitSubmit) {
+    const result = await Promise.race([run.submitted, run.closed.then(() => null)])
+    if (!result) throw new Error('材料服务在提交前关闭，未收到新清单')
+    console.log('UI_INTAKE_REQUEST=' + result.requestPath)
+    console.log('UI_INTAKE_SUBMISSION=' + result.submissionId)
+    console.log('/ui-builder 继续设计 ' + result.requestPath)
+    stop()
+  }
   await run.closed
 }
 
 /** CLI 参数解析。 */
 function parseArgs(argv) {
-  const out = { slug: '', title: '', prefab: '', project: '', port: 0, width: 0, height: 0, overwrite: false, resume: false, serve: false, stop: false, status: false, selftest: false, selftestHttp: false }
+  const out = { slug: '', title: '', prefab: '', project: '', port: 0, width: 0, height: 0, overwrite: false, resume: false, serve: false, waitSubmit: false, stop: false, status: false, selftest: false, selftestHttp: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--slug') out.slug = argv[++index] || ''
@@ -424,6 +433,7 @@ function parseArgs(argv) {
     else if (arg === '--overwrite') out.overwrite = true
     else if (arg === '--resume') out.resume = true
     else if (arg === '--serve') out.serve = true
+    else if (arg === '--wait-submit') { out.waitSubmit = true; out.serve = true }
     else if (arg === '--stop') out.stop = true
     else if (arg === '--status') out.status = true
     else if (arg === '--selftest') out.selftest = true

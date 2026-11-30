@@ -22,6 +22,7 @@ import {
   readPageConfig,
   renderIntakePage,
 } from '../intake.mjs'
+import { assetAction, needsOf, validateNeeds } from './asset-api.mjs'
 import { buildMessage, draftFieldsOf, formOf, imageInfoOf, normalizeMediaType, savedNameOf, sha256Of, SUBMISSION_RE } from './shared.mjs'
 
 export const MAX_BODY = 32 * 1024 * 1024
@@ -237,6 +238,7 @@ function manifestOf({ projectRoot, pagesDir, slug, pagePath, token, submissionId
     mockPath: form.mockPath,
     assetPaths: form.assetPaths,
     sprites: form.sprites,
+    ...(form.collection ? { collection: form.collection } : {}),
     project: {
       uiSystem: form.uiSystem,
       bindStyle: form.bindStyle,
@@ -261,6 +263,7 @@ export function submitDraftRecord(paths, projectRoot, slug, pagePath, token, inp
   const formCheck = formOf(draft.fields)
   if (!formCheck.ok) return { ok: false, status: 400, error: formCheck.error }
   const form = formCheck.form
+  if (input.collection) form.collection = { ...input.collection, needs: needsOf(input.collection, true).needs.map((need, index) => ({ ...need, ...(input.collection.needs[index].choice ? { choice: input.collection.needs[index].choice } : {}) })) }
   const submissionId = String(input.submissionId ?? '')
   if (!SUBMISSION_RE.test(submissionId)) return { ok: false, status: 400, error: '提交编号无效' }
 
@@ -393,7 +396,9 @@ async function readMultipart(req) {
   const uploads = []
   for (const [name, value] of form.entries()) {
     if (typeof value === 'string') {
-      if (value.length > MAX_FIELD) throw Object.assign(new Error('填写内容过长，请缩短后提交。'), { status: 400 })
+      // 素材清单包含多项区域和固定引用，单独放宽；普通文字字段仍保持原限制。
+      const fieldLimit = name === 'collection' ? 256 * 1024 : MAX_FIELD
+      if (value.length > fieldLimit) throw Object.assign(new Error('填写内容过长，请缩短后提交。'), { status: 400 })
       fields[name] = value
     } else {
       if (!['mock', 'materials'].includes(name)) throw Object.assign(new Error('附件字段无效。'), { status: 400 })
@@ -439,6 +444,8 @@ export async function startIntakeServer(options) {
   const taskId = options.taskId || newTaskId()
   const port = Number.isInteger(Number(options.port)) ? Number(options.port) : 0
   const limits = limitsOf()
+  let resolveSubmit
+  const submitted = new Promise((resolve) => { resolveSubmit = resolve })
   let lock = Promise.resolve()
   const serial = (fn) => {
     const run = lock.then(fn, fn)
@@ -492,6 +499,19 @@ export async function startIntakeServer(options) {
         res.end(body)
         return
       }
+      if (req.method === 'POST' && rest === '/assets') {
+        const chunks = []
+        let bytes = 0
+        for await (const chunk of req) {
+          bytes += chunk.length
+          if (bytes > MAX_BODY) throw new Error('素材请求超过限制')
+          chunks.push(chunk)
+        }
+        const request = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const result = await assetAction(projectRoot, (options.pagePath || paths.page) + ':' + token, request)
+        sendJson(res, 200, { ok: true, result })
+        return
+      }
       if (req.method === 'POST' && rest === '/draft') {
         const { fields, uploads } = await readMultipart(req)
         const result = await serial(() => saveDraftRecord(paths, projectRoot, slug, options.pagePath || paths.page, {
@@ -506,17 +526,22 @@ export async function startIntakeServer(options) {
       }
       if (req.method === 'POST' && rest === '/submit') {
         const { fields } = await readMultipart(req)
-        const result = await serial(() => submitDraftRecord(paths, projectRoot, slug, options.pagePath || paths.page, token, {
+        const result = await serial(async () => {
+          const collection = await validateNeeds(projectRoot, fields.collection ? JSON.parse(fields.collection) : undefined, readDraft(paths, projectRoot, slug, options.pagePath || paths.page).assets)
+          return submitDraftRecord(paths, projectRoot, slug, options.pagePath || paths.page, token, {
+          collection,
           textRevision: fields.textRevision,
           assetRevision: fields.assetRevision,
           submissionId: fields.submissionId,
           ui: options.ui,
           assets: options.assets,
-        }, limits))
+        }, limits)
+        })
         if (!result.ok) {
           sendJson(res, result.status || 400, { ok: false, message: result.error, ...(result.stale ? { stale: true, draft: result.draft } : {}) })
           return
         }
+        res.once('finish', () => resolveSubmit(result))
         sendJson(res, 200, result)
         return
       }
@@ -565,7 +590,7 @@ export async function startIntakeServer(options) {
   let resolveClosed
   const closed = new Promise((resolvePromise) => { resolveClosed = resolvePromise })
   server.on('close', () => { close(); resolveClosed() })
-  return { server, port: actualPort, token, url, paths, taskId, limits, close, closed }
+  return { server, port: actualPort, token, url, paths, taskId, limits, close, closed, submitted }
 }
 
 /** 停止同一材料页的服务；只认 service.json 里的端口与令牌。 */
@@ -585,7 +610,7 @@ export async function stopIntakeService(projectRoot, slug, pagesDir) {
 }
 
 /** 生成/更新材料页；不写 plan.html。 */
-export function writeServicePage({ projectRoot, slug, pagesDir, token, endpoint, pagePath, taskId, title, targetPrefab, screen, ui, assets, previous }) {
+export function writeServicePage({ projectRoot, slug, pagesDir, token, endpoint, pagePath, taskId, title, targetPrefab, screen, ui, assets, previous, waitSubmit }) {
   const template = readFileSync(TEMPLATE, 'utf8')
   const absolute = join(projectRoot, ...String(pagePath).split('/'))
   const config = buildPageConfig({
@@ -604,6 +629,7 @@ export function writeServicePage({ projectRoot, slug, pagesDir, token, endpoint,
     transport: 'local',
     endpoint,
     taskId,
+    waitSubmit,
   })
   writeAtomic(absolute, renderIntakePage(template, config))
   return config

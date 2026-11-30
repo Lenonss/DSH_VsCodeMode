@@ -64,10 +64,16 @@ export async function runHttpSelftest() {
 
     const valid = await post(base, '/draft', { ...fields, title: '检查弹窗', notes: '新文字', textRevision: 4, assetRevision: 2, replaceAssets: 0 })
     check(valid.status === 200, '正式提交前文字草稿失败')
-    const submitted = await post(base, '/submit', { textRevision: 4, assetRevision: 2, submissionId: 'check-submit-001' })
+    const missing = { version: 1, mockHash: '', model: '', needs: [{ id: 'missing', label: '按钮', kind: 'image', required: true, box: [0, 0, 1, 1] }] }
+    const blocked = await post(base, '/submit', { textRevision: 4, assetRevision: 2, submissionId: 'check-submit-001', collection: JSON.stringify(missing) })
+    check(blocked.status === 400 && blocked.json.message.includes('缺少必要素材'), 'HTTP 必要素材校验未生效')
+    const optional = { ...missing, needs: Array.from({ length: 100 }, (_, index) => ({ ...missing.needs[0], id: 'optional-' + index, label: '区域'.repeat(60), required: false })) }
+    check(JSON.stringify(optional).length > 16384, '清单长度夹具不足')
+    const submitted = await post(base, '/submit', { textRevision: 4, assetRevision: 2, submissionId: 'check-submit-001', collection: JSON.stringify(optional) })
     check(submitted.status === 200 && submitted.json.ok && submitted.json.text.includes('/ui-builder 继续设计'), '正式提交失败')
     const manifest = JSON.parse(readFileSync(submitted.json.requestPath, 'utf8'))
     check(manifest.assets.length === 1 && manifest.assets[0].originalName === '素材.png', '清单未保留原始文件名')
+    check(manifest.collection.needs.length === 100 && manifest.collection.needs.every((need) => !need.required), '大清单或非必要项未保留')
     const saved = readFileSync(manifest.assets[0].absolutePath)
     check(Buffer.compare(saved, Buffer.from(PNG)) === 0, '清单图片不是原始字节')
     const again = await post(base, '/submit', { textRevision: 4, assetRevision: 2, submissionId: 'check-submit-001' })

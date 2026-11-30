@@ -19,6 +19,8 @@ export interface PlanActionCtx {
 export interface PlanActionResult {
   ok: boolean
   error?: string
+  /** 成功时的补充说明（页面用它替换默认提示）。 */
+  notice?: string
 }
 
 /** 已安装的动作宿主（index.ts 装配一次；未安装时所有动作返回未就绪）。 */
@@ -106,11 +108,27 @@ export function readPlanProjection(sessionId: string): unknown {
   return probe(() => faceSnapshot(faceOf(ctx, sessionId, 'plan')))
 }
 
-/** 读 HTML 计划模式投影快照（{ active } 或 undefined）。 */
+/**
+ * 读 HTML 计划模式投影快照（{ active } 或 undefined）。
+ * @author ddj 2026年11月25号
+ * @param sessionId 会话 id
+ * @returns 投影快照；取不到时 undefined
+ */
 export function readHtmlPlanMode(sessionId: string): unknown {
   if (!host) return undefined
   const ctx = host.ctx
   return probe(() => faceSnapshot(faceOf(ctx, sessionId, HTML_PLAN_MODE_KEY)))
+}
+
+/**
+ * HTML 计划模式当前是否活跃（投影缺失按不活跃处理）。
+ * @author ddj 2026年11月27号
+ * @param sessionId 会话 id
+ * @returns 是否活跃
+ */
+function htmlPlanActive(sessionId: string): boolean {
+  const mode = readHtmlPlanMode(sessionId) as { active?: unknown } | undefined
+  return mode?.active === true
 }
 
 /** 在线待审批的会话卡片（PendingQuestion 实例：带 answer 与 intent）。 */
@@ -329,8 +347,31 @@ async function steerIntoRun(sessionId: string, callId: string, body: string): Pr
 }
 
 /**
+ * 没有待审批卡片时的「批准」：计划早就交付过，退掉还开着的 HTML 计划模式。
+ *
+ * 审批被取消（用户直接打字接管）之后，计划页上的「同意执行」仍可点，但官方已经
+ * 没有可作答的卡片；旧实现直接报「没有待审批的计划」，模式就一直开着，
+ * 用户看到的正是「批准了却还挂着标识」。这里把批准的效果补齐：关掉模式。
+ * @author ddj 2026年11月27号
+ * @param sessionId 会话 id
+ * @param approve 是否批准
+ * @returns 动作结果（退出成功时带说明）
+ */
+async function approveNoReview(sessionId: string, approve: boolean): Promise<PlanActionResult> {
+  const noReview = '没有待审批的计划（可能已在别处审批）'
+  if (!approve || !htmlPlanActive(sessionId)) return fail(noReview)
+  const exited = await exitHtmlPlanMode(sessionId)
+  if (!exited.ok) return fail('没有待审批卡片，退出 HTML 计划模式也失败：' + String(exited.error ?? '未知原因'))
+  return { ok: true, notice: '计划已批准：HTML 计划模式已关闭（审批卡片已不在，这里直接退出了模式）' }
+}
+
+/**
  * 回答官方 plan-review：批准 = 选批准标签；不批准 = 选继续规划标签（若官方提供）。
+ *
+ * 没有待审批卡片时：批准分支退掉仍开着的 HTML 计划模式（见 {@link approveNoReview}），
+ * 其余情况保持原行为（报「没有待审批的计划」）。
  * @author ddj 2026年11月21号
+ * @author ddj 2026年11月27号（无卡片时批准自动退出 HTML 计划模式）
  * @param sessionId 会话 id
  * @param approve 是否批准
  * @returns 动作结果
@@ -351,7 +392,7 @@ export async function answerPlanReview(sessionId: string, approve: boolean): Pro
     }
   }
   const review = readPendingReview(sessionId)
-  if (!review) return fail('没有待审批的计划（可能已在别处审批）')
+  if (!review) return await approveNoReview(sessionId, approve)
   const answer = reviewAnswerOf(review, approve)
   if (!answer) return fail(approve ? '该审批没有可用的批准选项' : '官方审批没有「继续规划」选项，请在对话中要求修改')
   const questions = serviceOf(host.ctx, 'remote.userQuestions') as { answer?: (id: string, callId: string, value: unknown) => Promise<unknown> } | undefined
@@ -430,11 +471,18 @@ export async function submitPlanResponse(sessionId: string, text: string, approv
   if (!body) return fail(approve ? '答复为空：先在页面里作答再点「回复」' : '指令为空')
   const review = readPendingReview(sessionId)
   if (!review) {
+    let sent: PlanActionResult
     try {
-      return await host.sendTask(sessionId, body)
+      sent = await host.sendTask(sessionId, body)
     } catch (error) {
       return fail('发送失败：' + messageOf(error))
     }
+    if (!sent.ok || !approve || !htmlPlanActive(sessionId)) return sent
+    // 审批卡片已不在但模式还开着：这条「回复并执行」等价于批准，顺手退出模式。
+    const exited = await exitHtmlPlanMode(sessionId)
+    return exited.ok
+      ? { ok: true, notice: '答复已发送；HTML 计划模式已关闭，agent 可以开始执行' }
+      : { ok: true, notice: '答复已发送；退出 HTML 计划模式失败：' + String(exited.error ?? '未知原因') }
   }
   const bodyLabel = approve ? '答复' : '指令'
   const steered = await steerIntoRun(sessionId, review.callId, body)

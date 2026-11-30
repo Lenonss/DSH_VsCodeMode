@@ -48,7 +48,7 @@ describe('弱模型正文 → 标准计划页', () => {
   it('带编号标题、句号、4 空格列表、混排代码也能排出主张树', async () => {
     const assets = await planRuntimeAssets()
     const html = renderAutoPlanPage(GPT_PLAN, assets)
-    expect(html).toContain('<doc-plan>')
+    expect(html).toContain('<doc-plan open="1">')
     expect(html).toContain('<h1>给导出加进度条</h1>')
     expect(html).toContain('<p>导出时显示进度条。</p>')
     expect(html).toContain('<p>进度条可以取消。</p>')
