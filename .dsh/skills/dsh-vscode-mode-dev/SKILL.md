@@ -6,6 +6,22 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-11-30 实录（v0.47.0→v0.50.0：DSH 0.2.3-alpha.3 适配 + 硬门槛 + 两轮删代码）。
+  **事实（框架级版本限制不用写代码）**：`engines.dsh` 一处声明即生效——启动由 `dsh-app-boot` 的
+  `plugin-compatibility.ts` 判定（有它就忽略 peer，不满足直接跳过），管理器版本页读同一份
+  `requirements` 显示「新版本需要更新 DSH」并挡安装。写窄了会**阻断安装**，只放宽不收窄。
+  **代价（抬门槛=单向门）**：下限抬到 `0.2.3-alpha.3` 后旧宿主装不上，插件的"按版本分支/兼容报告/
+  技能代际"全部变死代码，本轮一并删除（`compat.ts` 报告、`familyLabel`、旧 MCP 栈 7 个模块 + 13 条
+  `mcp.*` RPC、tsdown 旧宿主样式自注入 + 审计断言），产物 host −111 KB / client −269 KB。
+  **坑（删完要按"是否仍被调用"核）**：`@ts-nocheck` 文件（`McpSettings.ts`、`SvnPanel.ts`）里的死引用
+  tsc 不报，只能靠 build + 真机加载发现；本轮脚本删块时还漏了孤立 `}`，靠 vitest 转译报错才暴露。
+  **坑（用管道截断 pnpm 输出会杀掉 prepare）**：`pnpm typecheck` 会先跑 `prepare`（prebuild 删 `lib/` 再
+  build），`| Select-Object -First N` 提前关管道会**中断构建**，`lib/` 只剩两个 chunk → 插件下次重启直接缺产物。
+  改 package.json 后只用 `npx tsc`/`npx vitest`，或让 build 跑完整条管道（`Select-Object -Last`）。
+  **事实（无 UI 核对会话内容）**：`~/.dsh/sessions/<ws>/session-*/session.v4.jsonl.zstd` 是**多帧 zstd**，
+  Node 的 `zstdDecompressSync` 只解第一帧（251 字节）；按 magic `28 B5 2F FD` 切帧逐段解，能拿到
+  系统指令段列表与工具描述，足以验证 Claude 预设（`tool:read` 等影子段消失、`tool:pwsh` 仍在、
+  工具描述是 Claude 版）。
 - 2026-11-30 实录（v0.46.0：设置页六页签重构 + 新对话默认模式 + 内置 Claude Code 预设；v0.46.1 补发第三方许可声明。
   基线 v0.45.0 @ `7c9c65e`，发布提交 `d3e6d3f`（0.46.0，21 文件）/ `f0e441c`（0.46.1，2 文件）。
   三门：typecheck 0 / vitest **378 文件（376 通过 + 2 跳过）、4647 通过 / 22 跳过、51.5s** / `node --test` 9/9 /

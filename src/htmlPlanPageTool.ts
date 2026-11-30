@@ -5,7 +5,8 @@
  * 工具只读技能目录里的模板、只写工作区 `plans/<slug>/plan.html`，不碰别的文件。
  * @author ddj 2026年11月27号
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { loadHostModule } from './hostImport.js'
 import { log } from './log.js'

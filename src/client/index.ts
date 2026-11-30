@@ -21,12 +21,13 @@ import { DiffBadge } from './ui/DiffBadge.js'
 import { PerfSizeBadge } from './ui/PerfSizeBadge.js'
 import { ConversationDiffDock } from './ui/ConversationDiffDock.js'
 import { McpSettings } from './ui/McpSettings.js'
-import { mcpSessionState } from './mcpSessionState.js'
+import { loadOfficialMcp, officialMcpView, subscribeOfficialMcp } from './officialMcpState.js'
+import { officialMcpState, type OfficialMcpState } from './officialMcpStatus.js'
 import { forgeBridge } from './forgeBridge.js'
 import { lazyMenus } from './contextMenusOfficial.js'
 import { IconCodeOutline16 } from './ui/icons.js'
-import { McpSessionIcon, McpSessionDetail, type McpRowProps } from './ui/McpSessionStatus.js'
-import { PluginDetailSection } from './ui/PluginDetailSection.js'
+import { OfficialMcpIcon, OfficialMcpDetail } from './ui/OfficialMcpStatus.js'
+
 import { rpc } from './rpc.js'
 import { loadMonaco } from './monaco/loader.js'
 import { observeScheme, schemeOfSnapshot } from './monaco/theme.js'
@@ -40,7 +41,7 @@ import { openEditorView } from './events.js'
 import { setupExtOpen } from './externalOpen.js'
 import { SettingsContext } from './settingsContext.js'
 import { SIDEBAR_PLUGIN, registerSlotSafely, settingsBridge } from './compat.js'
-import { clientSummary } from './compatSummary.js'
+
 import { detectSidebarService, hasSideRoute, installSideEditor, routeSideEditor, setEnsureSideEditor, SIDEBAR_INSTALL_CMD } from './sidebarBridge.js'
 import { detectOfficial, installOfficial, registerOfficialFileClaim, OFFICIAL_TAB_KIND, OFFICIAL_TAB_TITLE, isEditorTabActive, markEditorActive, restoreEditorTab, buildFileAddress, readSavedTab, setEditorTabScope } from './officialSidebar.js'
 import { setNativeCsv, setNativeOpenHandler, resetNativeOpen } from './nativeOpenStore.js'
@@ -94,7 +95,7 @@ import { installUpdateNotice } from './updateNotice.js'
 import { flushPageState, flushUiState, hydrateUiState, installUiStatePersist, onUiStateReady, reportUiStateEvent, uiStateSettled } from './state/uiStatePersist.js'
 import { workspaceScopeOf } from './state/scopeStore.js'
 import { dapStore } from './dap/store.js'
-import type { CompatAdapter } from '../shared/compat.js'
+
 import { setPanelImport } from './lazyPanel.js'
 import { dbg } from './rpc.js'
 import { BP_MODE, MODES, fieldOfMode } from './dap/BpWidget.js'
@@ -498,25 +499,6 @@ export async function apply(ctx: any): Promise<void> {
     })
   }
 
-  /**
-   * Build applicable client diagnostics from live installation state.
-   * @private @author ddj 2026年10月13号
-   * @param version Running DSH version supplied by the compat RPC.
-   * @returns Applicable adapters; routing behavior is unchanged.
-   */
-  const compatSummary = (version = ''): CompatAdapter[] => clientSummary({
-    settingsService: bridge.service(), settingsReady: bridge.scope() !== undefined,
-    openPathReady: Boolean(workspaces?.openPath), remoteReady: remoteOpenInstalled,
-    sidebarOpener: registry.get(SIDEBAR_PLUGIN) !== undefined,
-    legacySidebar: sideService !== undefined, officialSidebar: officialService !== undefined,
-    fileClaim: claimDisposer !== null, claimWanted: shouldClaimFiles(selected), selected,
-    officialMenus: Boolean(ctx.get('contextMenus')), forge: forge.available(),
-    // 交互特性探针：模板语言注册、composer 座位、搜索替换（v0.30.0）
-    templateLanguages: templatesReady(),
-    composerSeat: typeof document !== 'undefined' && document.querySelector('[data-composer-seat]') !== null,
-    searchReplace: true,
-  }, version)
-
   ctx.provide('fileOpeners', registry)
   ctx.effect(() => registry.register(vscodeOpener()), 'vscode-mode: file opener')
 
@@ -874,17 +856,14 @@ export async function apply(ctx: any): Promise<void> {
   }
   retrySideService()
 
-  // Root row slots receive only sessionId: no sessions.scope()/activation for historical rows.
-  ctx.effect(() => {
-    const store = mcpSessionState()
-    /** @author ddj 2026年10月20号 @param props Official root row identity. @returns Leading marker with shared polling. */
-    const renderIcon = (props: unknown) => React.createElement(McpSessionIcon, { ...(props as McpRowProps), store })
-    /** @author ddj 2026年10月20号 @param props Official hover identity. @returns Project-only initialization details. */
-    const renderDetail = (props: unknown) => React.createElement(McpSessionDetail, { ...(props as McpRowProps), store })
-    const leading = registerSlotSafely(ctx, { name: 'sidebar.session.row.leading', id: 'edrv-mcp-status', order: 20 }, renderIcon)
-    const hover = registerSlotSafely(ctx, { name: 'sidebar.session.row.hover', id: 'edrv-mcp-detail', order: 20 }, renderDetail)
-    return () => { leading?.(); hover?.(); store.dispose() }
-  }, 'vscode-mode: session MCP status')
+  // 官方 MCP（DSH >= 0.2.3-alpha.3）：一份共享状态轮询器同时喂设置页与会话行；
+  // 闸门探测先起步，晚到的结论经 subscribeOfficialMcp 通知已经挂上的界面。
+  const officialStore = officialMcpState()
+  ctx.effect(() => () => officialStore.dispose(), 'vscode-mode: official mcp status')
+  void loadOfficialMcp()
+
+  // 会话行 MCP 标记与悬浮详情：官方接管读官方台账，否则读插件自管的项目 MCP。
+  ctx.effect(() => mountSessionMcp(ctx, officialStore), 'vscode-mode: session MCP status')
 
   // 对话输入框上方差异 dock：普通对话显示单文案按钮，文件编辑页由 EditorView 隐藏
   registerSlotSafely(ctx, {
@@ -903,19 +882,25 @@ export async function apply(ctx: any): Promise<void> {
   registerSlotSafely(ctx, { name: 'conversation.session.header.utilities', id: 'edrv-perf-size', order: 89, label: () => t('slot.sessionSize') },
     (props: unknown) => React.createElement(PerfSizeBadge, Object.assign({}, props, { sessions })))
 
-  // 设置页中的 VSCodeMode 专属页签，MCP 管理作为该页签的内部子 Tab。
+  // 设置页中的 VSCodeMode 专属页签，MCP 管理作为该页签的内部子 Tab；
+  // 官方接管后同一个页签渲染映射面板（官方连接器入口 + 只读状态）。
   registerSlotSafely(ctx, {
     name: 'settings.section',
     id: 'vscode-mode',
     order: 30,
     label: () => t('slot.settings'),
-  }, () => React.createElement(SettingsContext.Provider, { value: bridge.scope() }, React.createElement(McpSettings, {
+  }, (ownerProps: unknown) => React.createElement(SettingsContext.Provider, { value: bridge.scope() }, React.createElement(McpSettings, {
     openerRegistry: registry,
     getMcpSession: () => readSessionScope(ctx).sessionId,
-    compatSummary,
     // 快捷键统一走 DSH 官方配置：通用页只提供「打开官方快捷键配置」入口。
     // 服务运行时探测（自愈）：旧版 DSH 无该服务时按钮给出手动打开方式。
     getShortcuts: () => detectShortcuts(ctx),
+    // 设置面板自己给的离开动作：跳官方连接器前先关掉设置，避免两层面板叠着。
+    close: (ownerProps as { close?: () => void } | undefined)?.close,
+    getOfficial: officialMcpView,
+    onOfficialChange: subscribeOfficialMcp,
+    officialStore,
+    openConnectors: () => openConnectors(ctx),
   })))
 
   registerSlotSafely(ctx, { name: 'settings.section.icon', id: 'vscode-mode', order: 30 },
@@ -925,14 +910,6 @@ export async function apply(ctx: any): Promise<void> {
         size: props.size ?? 16, className: props.active ? 'edrv-settings-active' : undefined,
       })
     })
-
-  // 官方插件管理器详情页的只读状态段（DSH 0.2.1 新增扩展位）：非本插件页返回 null。
-  // 该 slot 在旧版 DSH 不存在，slots.inject 会一直等待（不报错），故无需版本判断。
-  registerSlotSafely(ctx, {
-    name: 'plugins.detail.section',
-    id: 'edrv-plugin-status',
-    order: 40,
-  }, (props: unknown) => React.createElement(PluginDetailSection, Object.assign({}, props)))
 
   // 快捷菜单悬浮按钮：挂在 shell.overlay（全框浮层，层本身 click-through，条目自己接管指针）。
   // 旧版 DSH 没有该槽时 slots.inject 会一直等待而不报错——按钮自然不出现即为「不支持」，
@@ -983,4 +960,39 @@ export async function apply(ctx: any): Promise<void> {
     ])
   } catch (error) { /* 水合失败已在镜像内降级 */ }
   reportUiStateEvent('客户端装配完成：水合' + (uiStateSettled() ? '已结束' : '仍在进行（界面稍后重跑恢复）'))
+}
+
+/**
+ * 装配会话行的 MCP 标记与悬浮详情：官方接管读官方台账，否则读插件自管的项目 MCP。
+ * 官方结论是异步的（启动期 RPC），所以两套槽在结论到达后才注册；卸载时取消并释放。
+ * @author ddj 2026年11月30号
+ * @param ctx 客户端上下文
+ * @param officialStore 官方 MCP 状态轮询器
+ * @returns 释放函数
+ */
+function mountSessionMcp(ctx: any, officialStore: OfficialMcpState): () => void {
+  // 0.2.3-alpha.3 起 MCP 一律由官方管理：会话行只显示官方台账的健康摘要。
+  void loadOfficialMcp()
+  const icon = registerSlotSafely(ctx, { name: 'sidebar.session.row.leading', id: 'edrv-mcp-status', order: 20 },
+    () => React.createElement(OfficialMcpIcon, { store: officialStore }))
+  const hover = registerSlotSafely(ctx, { name: 'sidebar.session.row.hover', id: 'edrv-mcp-detail', order: 20 },
+    () => React.createElement(OfficialMcpDetail, { store: officialStore }))
+  return () => { icon?.(); hover?.() }
+}
+
+/**
+ * 打开插件页主列表（官方连接器的入口页）；宿主没有该导航服务时返回 false，由界面给手动路径。
+ * @author ddj 2026年11月30号
+ * @param ctx 客户端上下文
+ * @returns 是否真的发起了跳转
+ */
+function openConnectors(ctx: any): boolean {
+  const navigation = ctx.get('pluginNavigation') as { openList?: () => void } | undefined
+  if (typeof navigation?.openList !== 'function') return false
+  try {
+    navigation.openList()
+    return true
+  } catch {
+    return false
+  }
 }

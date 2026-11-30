@@ -363,6 +363,16 @@ export async function listSkills(dir: string): Promise<SkillCandidate[]> {
 }
 
 /**
+ * @param name 技能名
+ * @param generation 当前代际
+ * @returns 可见为 true；未声明代际的技能恒可见
+ */
+
+/**
+ * @returns 当前技能代际
+ */
+
+/**
  * 解析候选的落盘路径（locator 优先，回退 candidate.path）。
  * @author ddj 2026年09月11号
  * @param candidate registry 候选

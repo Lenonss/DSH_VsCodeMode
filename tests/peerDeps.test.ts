@@ -85,11 +85,20 @@ describe('peerDependencies', () => {
     }
   })
 
-  it('非 DSH 依赖约束保持不变', () => {
+  it('React 与 Cordis 约束按版本隔离放宽，但不缩小下限', () => {
     expect(peers.cordis).toBe('>=4.0.0-rc <5')
-    expect(peers.react).toBe('^18.2.0')
-    expect(peers['react-dom']).toBe('^18.2.0')
+    // 客户端 React 由宿主模块表提供：0.2.3-alpha.3 起宿主是 19，旧宿主是 18，
+    // 所以声明必须同时接受两条线，换成单边 ^19 会拦住旧宿主安装。
+    expect(peers.react).toBe('^18.2.0 || ^19.0.0')
+    expect(peers['react-dom']).toBe('^18.2.0 || ^19.0.0')
     expect(peers.schemastery).toBe('^3.18.0')
+  })
+
+  it('React peer 区间同时放行 18.3 与 19.3（两端真实宿主版本）', () => {
+    for (const range of [peers.react, peers['react-dom']]) {
+      expect(satisfies('18.3.1', range as string), 'React 18 宿主').toBe(true)
+      expect(satisfies('19.3.1', range as string), 'React 19 宿主').toBe(true)
+    }
   })
 
   it('peer 区间不出现空串或占位值', () => {
@@ -104,20 +113,21 @@ describe('peerDependencies', () => {
 /**
  * engines.dsh 显式声明：DSH 的兼容闸门用 includePrerelease=true 求值，
  * 且一旦声明 engines.dsh，peerDependencies 就不参与判定（dsh-app-boot unmetRequirements）。
- * 因此该区间必须同时覆盖全部已适配版本线，又拦住未适配的 0.3+。
- * @author ddj 2026年10月19号
+ * 0.48.0 起把下限定在 0.2.3-alpha.3：低于它的宿主由框架直接判 incompatible 并跳过，
+ * 插件管理器的版本页会显示「新版本需要更新 DSH」，插件自身不再保留旧宿主分支。
+ * @author ddj 2026年10月19号 / 2026年11月30号
  */
 describe('engines.dsh', () => {
   const range = pkg.engines?.dsh
 
-  /** 已适配且必须放行的版本（含预发布与正式版）。 */
-  const ACCEPTED = [
-    '0.1.0-rc.1', '0.1.5-rc.3', '0.1.6-alpha.2', '0.1.7-alpha.2', '0.1.7-rc.2', '0.1.7',
-    '0.2.0-rc.1', '0.2.0-rc.2', '0.2.0-rc.3', '0.2.0', '0.2.1-rc.2', '0.2.1',
-  ]
+  /** 下限及以上、上限以内的版本必须放行。 */
+  const ACCEPTED = ['0.2.3-alpha.3', '0.2.3-alpha.10', '0.2.3-rc.1', '0.2.3', '0.2.4-alpha.1']
 
-  /** 低于适配下限或超出适配上限，必须拦住。 */
-  const REJECTED = ['0.0.1', '0.0.1-rc.1', '0.3.0-alpha.1', '0.3.0', '1.0.0-rc.1', '9.0.0-alpha.1']
+  /** 低于下限或超出上界，必须拦住（管理器据此显示"需要更新 DSH"）。 */
+  const REJECTED = [
+    '0.0.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.1', '0.2.2', '0.2.2-rc.5', '0.2.3-alpha.2',
+    '0.3.0-alpha.1', '0.3.0', '1.0.0-rc.1', '9.0.0-alpha.1',
+  ]
 
   it('声明为字符串区间，不是空串或通配', () => {
     expect(typeof range).toBe('string')

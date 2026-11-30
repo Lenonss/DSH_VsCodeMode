@@ -11,7 +11,8 @@
  * 作者 ddj 2026年09月10号
  */
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { Buffer } from 'node:buffer'
 import { join } from 'node:path'
 import { dshHome } from './paths.js'

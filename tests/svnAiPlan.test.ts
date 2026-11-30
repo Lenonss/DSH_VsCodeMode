@@ -311,6 +311,95 @@ describe('newDraftSession', () => {
     vi.unstubAllGlobals()
   })
 
+  it('cwd 命中已注册工作区时改传 workspaceId（否则会话不进工作区，侧栏落「未分组」）', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = {
+      create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-ws' },
+      open: (_id: string) => {},
+    }
+    const workspaces = {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { workspaceId: 'ws-other', path: 'D:\\Work\\Other' },
+            { workspaceId: 'ws-pop', path: 'D:\\Work\\PopIsland\\IslandSplash_ZDev2' },
+          ],
+        }),
+      },
+    }
+    const res = await newDraftSession(
+      ctxOf({ sessions, workspaces }),
+      'd:/work/popisland/islandsplash_zdev2/',
+    )
+    expect(res).toEqual({ ok: true, id: 's-ws' })
+    // 工作区与 cwd 互斥：命中工作区时不得再带 cwd
+    expect(calls).toEqual([{ workspaceId: 'ws-pop' }])
+    vi.unstubAllGlobals()
+  })
+
+  it('调用方已知 workspaceId 时优先用它，不再按 cwd 反查', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = {
+      create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-known' },
+    }
+    const workspaces = {
+      list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-lookup', path: 'D:/wc' }] }) },
+    }
+    const res = await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/wc', 'ws-known')
+    expect(res).toEqual({ ok: true, id: 's-known' })
+    expect(calls).toEqual([{ workspaceId: 'ws-known' }])
+    vi.unstubAllGlobals()
+  })
+
+  it('wire 直调同样带 workspaceId（命中工作区时）', async () => {
+    const calls: Array<{ url: string; body: { payload?: Record<string, unknown> } }> = []
+    vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+      calls.push({ url, body: JSON.parse(init.body) })
+      return wireBody('s-wire-ws')
+    })
+    const workspaces = {
+      list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-pop', path: 'D:/wc' }] }) },
+    }
+    expect(await newDraftSession(ctxOf({ workspaces }), 'D:/wc')).toEqual({ ok: true, id: 's-wire-ws' })
+    expect(calls[0].body.payload).toEqual({ workspaceId: 'ws-pop' })
+    vi.unstubAllGlobals()
+  })
+
+  it('cwd 只是工作区子目录时不硬挂（避免把会话工作目录抬到工作区根）', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = {
+      create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-sub' },
+    }
+    const workspaces = {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { workspaceId: 'ws-root', path: 'D:\\Work\\PopIsland' },
+            { workspaceId: 'ws-dev2', path: 'D:\\Work\\PopIsland\\IslandSplash_ZDev2' },
+          ],
+        }),
+      },
+    }
+    const res = await newDraftSession(ctxOf({ sessions, workspaces }), 'D:\\Work\\PopIsland\\IslandSplash_ZDev2\\Assets')
+    expect(res).toEqual({ ok: true, id: 's-sub' })
+    // 子目录保留原 cwd：改成 workspaceId 会把会话 cwd 换成工作区根，属意外副作用
+    expect(calls).toEqual([{ cwd: 'D:\\Work\\PopIsland\\IslandSplash_ZDev2\\Assets' }])
+    vi.unstubAllGlobals()
+  })
+
+  it('cwd 与任何工作区都无关时仍只传 cwd（不编造工作区）', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = {
+      create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-plain' },
+    }
+    const workspaces = {
+      list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-pop', path: 'D:/Work/PopIsland' }] }) },
+    }
+    expect(await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/Temp/Scratch')).toEqual({ ok: true, id: 's-plain' })
+    expect(calls).toEqual([{ cwd: 'D:/Temp/Scratch' }])
+    vi.unstubAllGlobals()
+  })
+
   it('store 面缺失/失败回落 wire 直调（POST /api/session/create，解析 result.value.sessionId）', async () => {
     const calls: Array<{ url: string; body: unknown }> = []
     vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {

@@ -9,7 +9,8 @@
  * @author ddj 2026年11月25号
  */
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join } from 'node:path'
 import { cwdOfSession, type Ctx } from './store.js'
 import { ensureSheet } from './testCheckStore.js'

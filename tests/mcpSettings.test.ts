@@ -54,9 +54,18 @@ vi.mock('react', async (original) => {
     if (!old || !deps.every((value, i) => value === old.deps[i])) values[index] = { deps, callback }
     return values[index].callback
   }
+  /**
+   * 官方 MCP 面板用 useSyncExternalStore 订阅共享轮询器；没有真实渲染器时直接读一次快照。
+   * @author ddj 2026年11月30号
+   * @param subscribe 订阅函数
+   * @param getSnapshot 快照读取
+   * @returns 当前快照
+   */
+  React.useSyncExternalStore = (subscribe: any, getSnapshot: any) => { subscribe(() => {}); return getSnapshot() }
   return { ...real, default: React }
 })
 import { McpSettings } from '../src/client/ui/McpSettings.js'
+import { OfficialMcpPanel } from '../src/client/ui/OfficialMcpPanel.js'
 
 /** @author ddj 2026年10月08号 @param component Hook component. @param props Props. @returns Element tree with effects flushed. */
 function render(component: any, props: any = {}) {
@@ -87,35 +96,25 @@ function tabButton(tree: any, label: string): any {
   return find(tree, (node) => node.type === 'button'
     && [node.props?.children].flat(Infinity).some((child: any) => child?.props?.children === label))
 }
-/** @author ddj 2026年10月08号 @returns MCP panel element after choosing the tab. */
-function panel(props = {}) {
-  const tree = render(McpSettings, props)
-  tabButton(tree, 'MCP').props.onClick()
-  return find(render(McpSettings, props), (node) => node.type?.name === 'McpManagePanel')
-}
 /** @author ddj 2026年10月08号 @returns Settled immediate promise reactions. */
 async function settle() { await vi.advanceTimersByTimeAsync(0) }
 
-const server = { id: 'global', serverName: 'agent', enabled: true, status: 'configured', toolCount: 0, tools: [], transport: 'stdio' }
-const project = { workspacePath: 'D:/Workspace', title: 'Workspace', servers: [] }
-
-describe('MCP settings integration', () => {
-  beforeEach(async () => {
+describe('设置页骨架', () => {
+  beforeEach(() => {
     vi.useFakeTimers()
     harness.states.clear(); harness.effects.clear(); harness.pending.length = 0
-    harness.request.mockReset().mockImplementation(async (method) => method === 'mcp.list' ? { ok: true, servers: [server] } : method === 'mcp.projects' ? { ok: true, projects: [project] } : { ok: true, servers: [server], projects: [project] })
+    harness.request.mockReset().mockResolvedValue({ ok: true })
     const document = new EventTarget()
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     vi.stubGlobal('document', document)
     vi.stubGlobal('window', { confirm: vi.fn(() => true) })
-    render(McpSettings)
-    await settle()
   })
   afterEach(() => {
     for (const effects of harness.effects.values()) for (const effect of effects) effect?.cleanup?.()
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
+
   it('keeps all six categories reachable and exposes the current category', () => {
     for (const label of ['通用', '编辑器', '集成', 'MCP', '语言与 AI', '诊断']) {
       const tree = render(McpSettings)
@@ -125,170 +124,88 @@ describe('MCP settings integration', () => {
       expect(find(selected, (node) => node.props?.id === 'vsm-settings-content')).toBeTruthy()
     }
   })
-  it('does not let pending MCP reads hide general settings', () => {
-    harness.states.clear(); harness.effects.clear()
-    harness.request.mockImplementation(() => new Promise(() => {}))
-    const tree = render(McpSettings)
-    expect(find(tree, (node) => node.type?.name === 'GeneralSettings')).toBeTruthy()
-    expect(find(tree, (node) => node.props?.children === '正在读取 MCP 服务…')).toBeUndefined()
-  })
-  it('keeps MCP failures scoped to MCP and other categories usable', async () => {
-    harness.states.clear(); harness.effects.clear()
-    harness.request.mockResolvedValue({ ok: false, error: 'MCP probe failed' })
-    render(McpSettings)
-    await settle()
-    let tree = render(McpSettings)
-    expect(find(tree, (node) => node.type?.name === 'GeneralSettings')).toBeTruthy()
-    expect(find(tree, (node) => node.type?.name === 'SettingNotice')).toBeUndefined()
-    tabButton(tree, 'MCP').props.onClick()
-    tree = render(McpSettings)
-    expect(find(tree, (node) => node.type?.name === 'SettingNotice').props.error).toBe(true)
-  })
-  it('does not poll on general tab, polls snapshot on MCP, and unsubscribes on unmount', async () => {
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(harness.request).toHaveBeenCalledTimes(2)
-    panel()
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(harness.request.mock.calls.some((call) => call[0] === 'mcp.snapshot')).toBe(true)
-    for (const effects of harness.effects.values()) for (const effect of effects) effect?.cleanup?.()
-    const count = harness.request.mock.calls.length
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(harness.request).toHaveBeenCalledTimes(count)
-  })
-  it('stops polling on hidden document and non-MCP tab', async () => {
-    panel()
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    const count = harness.request.mock.calls.length
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(harness.request).toHaveBeenCalledTimes(count)
+})
+
+describe('MCP 页签交给官方连接器', () => {
+  /** 官方状态轮询器桩：只提供面板需要的 get/subscribe。 */
+  function officialStore(snapshot: any) {
+    return { get: () => snapshot, subscribe: () => () => {} } as any
+  }
+  const officialView = { official: true, version: '0.2.3-alpha.3', pending: false }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    harness.states.clear(); harness.effects.clear(); harness.pending.length = 0
+    harness.request.mockReset().mockImplementation(async (method) => (method === 'mcp.manager.views'
+      ? { ok: true, available: true, views: [{ name: 'docs', state: 'connected' }] }
+      : { ok: true }))
+    const document = new EventTarget()
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    const tree = render(McpSettings)
-    tabButton(tree, '通用').props.onClick()
-    render(McpSettings)
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(harness.request).toHaveBeenCalledTimes(count)
+    vi.stubGlobal('document', document)
+    vi.stubGlobal('window', { confirm: vi.fn(() => true) })
   })
-  it('removes global by id and locks another mutation before React rerender', async () => {
-    const manage = panel()
-    let finish!: (result: any) => void
-    harness.request.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-    const first = manage.props.removeGlobal('global')
-    await manage.props.refreshGlobal('global')
-    expect(harness.request.mock.calls.at(-1)?.slice(0, 2)).toEqual(['mcp.remove', { id: 'global' }])
-    finish({ ok: true })
-    await first
-    expect(panel().props.servers).toEqual([])
-  })
-  it('catches synchronous bad config and keeps the form and draft open', async () => {
-    let manage = panel()
-    let tree = render(manage.type, manage.props)
-    find(tree, (node) => node.type === 'button' && node.props.children === '+ 添加全局 MCP').props.onClick()
-    manage.props.edit('args', '[1]')
-    manage = panel()
-    tree = render(manage.type, manage.props)
-    const form = find(tree, (node) => node.type?.name === 'McpForm')
-    await form.props.save()
-    manage = panel()
-    tree = render(manage.type, manage.props)
-    expect(find(tree, (node) => node.type?.name === 'McpForm')).toBeTruthy()
-    expect(manage.props.draft.args).toBe('[1]')
-    expect(manage.props.busy).toBe('')
-    expect(harness.request.mock.calls.some((call) => call[0] === 'mcp.save')).toBe(false)
-    expect(find(render(McpSettings), (node) => node.type?.name === 'SettingNotice' && node.props.error && node.props.message)).toBeTruthy()
-  })
-  it('preserves failed save form and closes only after success', async () => {
-    let manage = panel()
-    const opened = render(manage.type, manage.props)
-    find(opened, (node) => node.type === 'button' && node.props.children === '+ 添加全局 MCP').props.onClick()
-    manage.props.edit('serverName', 'new')
-    manage = panel()
-    let form = find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')
-    harness.request.mockResolvedValueOnce({ ok: false, error: 'disk denied' })
-    await form.props.save()
-    manage = panel()
-    form = find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')
-    expect(form).toBeTruthy()
-    expect(manage.props.draft.serverName).toBe('new')
-    harness.request.mockResolvedValueOnce({ ok: true, server: { ...server, id: 'new' } })
-    await form.props.save()
-    manage = panel()
-    expect(find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')).toBeUndefined()
-    expect(manage.props.draft.serverName).toBe('')
-    expect(manage.props.servers).toHaveLength(2)
-  })
-  it('keeps project form open on synchronous malformed headers, then saves losslessly', async () => {
-    let manage = panel()
-    const tree = render(manage.type, manage.props)
-    find(tree, (node) => node.type === 'button' && node.props.children === '项目 MCP').props.onClick()
-    const projectTree = render(manage.type, manage.props)
-    const group = find(projectTree, (node) => node.type?.name === 'ProjectGroup')
-    group.props.onAdd(project)
-    manage.props.edit('serverName', 'http')
-    manage.props.edit('transport', 'streamable-http')
-    manage.props.edit('url', ' https://example.test/mcp ')
-    manage.props.edit('headers', 'broken')
-    manage = panel()
-    let form = find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')
-    await form.props.save()
-    manage = panel()
-    form = find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')
-    expect(form).toBeTruthy()
-    expect(manage.props.draft.headers).toBe('broken')
-    expect(manage.props.busy).toBe('')
-    expect(harness.request.mock.calls.some((call) => call[0] === 'mcp.projectSave')).toBe(false)
-    manage.props.edit('headers', 'Token=a=b')
-    manage = panel()
-    form = find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')
-    harness.request.mockResolvedValueOnce({ ok: true, project: { ...project, servers: [{ ...server, id: 'http' }] } })
-    await form.props.save()
-    expect(harness.request.mock.calls.at(-1)?.slice(0, 2)).toEqual(['mcp.projectSave', {
-      policy: { startup: 'on-demand', sharing: 'agent', startupTimeoutMs: 60000 },
-      workspacePath: project.workspacePath, serverName: 'http', config: { serverName: 'http', transport: 'streamable-http', url: 'https://example.test/mcp', headers: { Token: 'a=b' } },
-    }])
-    manage = panel()
-    expect(manage.props.projects[0].servers).toHaveLength(1)
-    expect(find(render(manage.type, manage.props), (node) => node.type?.name === 'McpForm')).toBeUndefined()
-  })
-  it('connects only the current active session and preserves explicit project policy separately from config', async () => {
-    let manage = panel({ getMcpSession: () => 'active-session' })
-    harness.request.mockResolvedValueOnce({ ok: true, project })
-    await manage.props.connectProject(project, server)
-    expect(harness.request.mock.calls.at(-1)?.slice(0, 2)).toEqual(['mcp.projectConnect', {
-      workspacePath: project.workspacePath, serverName: server.serverName, sessionId: 'active-session',
-    }])
-    manage = panel()
-    harness.request.mockResolvedValueOnce({ ok: true, project })
-    const policy = { startup: 'background', sharing: 'workspace', startupTimeoutMs: 60000 }
-    await manage.props.policyProject(project, { ...server, config: { command: 'ok' } }, policy)
-    expect(harness.request.mock.calls.at(-1)?.slice(0, 2)).toEqual(['mcp.projectSave', {
-      workspacePath: project.workspacePath, serverName: server.serverName, config: { command: 'ok' }, policy,
-    }])
+  afterEach(() => {
+    for (const effects of harness.effects.values()) for (const effect of effects) effect?.cleanup?.()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
-  it('serializes project refresh/toggle/remove with global operations', async () => {
-    const manage = panel()
-    let finish!: (result: any) => void
-    harness.request.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-    const first = manage.props.toggleProject(project, server)
-    expect(await manage.props.refreshGlobal(server.id)).toBe(false)
-    expect(await manage.props.refreshProject(project, server)).toBe(false)
-    expect(manage.props.removeProject(project, server)).toBe(false)
-    expect(harness.request.mock.calls.at(-1)?.slice(0, 2)).toEqual(['mcp.projectToggle', { workspacePath: project.workspacePath, serverName: server.serverName, enabled: false }])
-    finish({ ok: true, project: { ...project, servers: [{ ...server, enabled: false }] } })
-    await first
-    expect(panel().props.projects[0].servers[0].enabled).toBe(false)
+  /** @author ddj 2026年11月30号 @param props 设置页入参 @returns MCP 页签内容元素树 */
+  async function officialTab(props: any) {
+    render(McpSettings, props)
+    await settle()
+    const tree = render(McpSettings, props)
+    tabButton(tree, 'MCP').props.onClick()
+    return render(McpSettings, props)
+  }
+
+  it('MCP 页签渲染官方映射面板，不出现插件自己的管理子页签', async () => {
+    const tree = await officialTab({ getOfficial: () => officialView, officialStore: officialStore({ rows: [], available: true, stale: false }) })
+    expect(find(tree, (node) => node.type?.name === 'OfficialMcpPanel')).toBeTruthy()
+    for (const label of ['我的 MCP', '项目 MCP', 'MCP 市场']) {
+      expect(find(tree, (node) => node.props?.children === label)).toBeUndefined()
+    }
   })
-  it('labels enabled as configuration and disables every action while busy', () => {
-    const manage = panel()
-    const tree = render(manage.type, { ...manage.props, busy: 'save' })
-    const card = find(tree, (node) => node.type?.name === 'ServerCard')
-    const cardTree = render(card.type, card.props)
-    const toggle = find(cardTree, (node) => node.props.className?.startsWith('vsm-switch'))
-    expect(toggle.props['aria-label']).toBe('禁用配置（不代表在线）')
-    expect(toggle.props.disabled).toBe(true)
-    const remove = find(cardTree, (node) => node.props.title === '删除 MCP')
-    expect(remove.props.disabled).toBe(true)
+
+  it('不再轮询插件自己的 MCP 台账', async () => {
+    await officialTab({ getOfficial: () => officialView, officialStore: officialStore({ rows: [], available: true, stale: false }) })
+    await vi.advanceTimersByTimeAsync(3000)
+    const methods = harness.request.mock.calls.map((call: any[]) => call[0])
+    expect(methods).not.toContain('mcp.snapshot')
+    expect(methods).not.toContain('mcp.list')
+    expect(methods).not.toContain('mcp.sessionSnapshot')
+  })
+
+  it('面板给出版本、官方状态摘要与失败说明', () => {
+    const store = officialStore({
+      rows: [
+        { name: 'docs', state: 'connected', label: '已连接', tone: 'ok' },
+        { name: 'remote', state: 'failed', label: '失败', tone: 'bad', error: '连接被拒绝' },
+      ],
+      available: true, stale: false,
+    })
+    const tree = render(OfficialMcpPanel, { version: '0.2.3-alpha.3', store, openConnectors: () => true })
+    const dump = JSON.stringify(tree)
+    expect(dump).toContain('0.2.3-alpha.3')
+    expect(dump).toContain('共 2 台 · 已连接 1 · 连接中 0 · 失败 1 · 已关闭 0')
+    expect(dump).toContain('连接被拒绝')
+    expect(dump).toContain('项目根目录的 .mcp.json 不再被本插件读取')
+  })
+
+  it('跳转按钮先关设置页再打开插件页', () => {
+    const closeSettings = vi.fn()
+    const openConnectors = vi.fn(() => true)
+    const store = officialStore({ rows: [], available: true, stale: false })
+    const tree = render(OfficialMcpPanel, { version: '', store, openConnectors, closeSettings })
+    find(tree, (node) => node.type === 'button' && node.props.children === '打开插件页的「连接器」').props.onClick()
+    expect(closeSettings).toHaveBeenCalledTimes(1)
+    expect(openConnectors).toHaveBeenCalledTimes(1)
+  })
+
+  it('缺少官方状态通道时退回手动路径说明，不留白屏', async () => {
+    const tree = await officialTab({ getOfficial: () => officialView })
+    const dump = JSON.stringify(tree)
+    expect(dump).toContain('MCP 已由官方连接器接管')
+    expect(dump).toContain('连接器')
   })
 })

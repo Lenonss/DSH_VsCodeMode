@@ -5,7 +5,8 @@
  * 作者 ddj 2026年09月29号 / 2026年09月21号
  */
 import { join } from 'node:path'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
+import { writeFile } from '../hostWrite.js'
 import type { Ctx } from '../store.js'
 import type { RpcHandlerMap } from '../shared/rpc.js'
 import { DAP_ACTIONS, DAP_LAUNCH_REL, DAP_LEGACY_LAUNCH_REL, requestOfConfig, type DapAction, type DapDebugConfig } from '../shared/dap.js'

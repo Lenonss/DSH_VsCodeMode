@@ -149,6 +149,7 @@ describe('hasGroupPrefix', () => {
     expect(hasGroupPrefix('modsearch')).toBe(false)
     expect(hasGroupPrefix('')).toBe(false)
   })
+
 })
 // --endregion
 
@@ -170,10 +171,10 @@ describe('skillsDirOf', () => {
     expect(SKILL_PROVIDER_NAME).not.toBe('runtime')
     expect(SKILL_DIR_CAP).toBeGreaterThan(0)
   })
-})
 // --endregion
 
 // --region 目录扫描与加载（tmpdir）
+})
 describe('listSkills / provider', () => {
   const noopControl = { signal: new AbortController().signal, invalidate: () => {} }
 
@@ -263,19 +264,25 @@ describe('随包技能组', () => {
     }
   })
 
-  it('dsh-vscodemode-mcp 存在且正文非空、覆盖 MCP 关键面', async () => {
+
+
+  it('技能目录只剩官方连接器版 MCP 技能', async () => {
+    const dir = skillsDirOf(import.meta.url)
+    const names = (await listSkills(dir)).map((item) => item.name)
+    expect(names).toContain('dsh-vscodemode-mcp-connectors')
+    expect(names).not.toContain('dsh-vscodemode-mcp')
+  })
+
+  it('官方连接器技能写清入口、配置写法与排错面', async () => {
     const dir = skillsDirOf(import.meta.url)
     const found = await listSkills(dir)
-    const mcp = found.find((item) => item.name === 'dsh-vscodemode-mcp')
-    expect(mcp, '缺少 skills/dsh-vscodemode-mcp/SKILL.md（或 package.json files 漏发 skills/）').toBeDefined()
-    if (!mcp) return
+    const official = found.find((item) => item.name === 'dsh-vscodemode-mcp-connectors')
+    expect(official, '缺少 skills/dsh-vscodemode-mcp-connectors/SKILL.md').toBeDefined()
+    if (!official) return
     const control = { signal: new AbortController().signal, invalidate: () => {} }
-    const definition = await newSkillProvider(dir, control).get(mcp)
-    const content = definition?.content ?? ''
-    expect(content.length).toBeGreaterThan(500)
-    // 关键事实必须写在技能里（源码变更时这些断言先失败，提醒同步技能）
-    for (const needle of ['mcp.list', 'mcp.projectSave', '.mcp.json', 'mcp__', 'streamable-http', 'serverName']) {
-      expect(content, '技能正文缺少关键面：' + needle).toContain(needle)
+    const content = (await newSkillProvider(dir, control).get(official))?.content ?? ''
+    for (const needle of ['连接器', '@deepseek-ai/dsh-mcp-manager/server', 'mcp__', 'streamable-http', 'serverName', '.mcp.json', 'load_tools', 'projectPath', 'cwd']) {
+      expect(content, '官方技能正文缺少关键面：' + needle).toContain(needle)
     }
   })
 })

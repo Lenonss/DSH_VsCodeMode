@@ -7,7 +7,8 @@
  * 解析失败时把原文件另存 .bad-<ts>.json 再回落默认文档，绝不让坏文件阻塞功能。
  * 作者 ddj 2026年10月30号
  */
-import { copyFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname } from 'node:path'
 import {
   defaultDoc,

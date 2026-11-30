@@ -7,7 +7,8 @@
  *       isDebugLogName 白名单（纯文件名、无路径分隔），杜绝穿越出日志根。
  * 作者 ddj 2026-09-08 / 2026-09-17
  */
-import { mkdir, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, truncate } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { join } from 'node:path'
 import { DEBUG_LOG, dshHome, debugLogFile, pluginLogRoot } from './paths.js'
 import { log } from './log.js'

@@ -17,8 +17,7 @@ import { startLoopWatchdog } from './slowLog.js'
 import { handleRpc, integrationBaseUrlOf } from './rpc.js'
 import { newSearcher } from './search/orchestrator.js'
 import { newContentSearcher } from './search/content.js'
-import { installIsolation } from './mcpIsolation.js'
-import { installMcpRuntime } from './mcpRuntime.js'
+
 import { cwdOf } from './registry.js'
 import { setupOpenSettings, buildSettingsSchema } from './fileOpenSettings.js'
 import type { SettingsDeps } from './fileOpenSettings.js'
@@ -33,8 +32,8 @@ import { installPlanPageTool } from './htmlPlanPageTool.js'
 import { clearNotes } from './pending/notes.js'
 import { disposeIndex } from './treeIndex.js'
 import { sweepTreeCache } from './paths.js'
-import { buildReport } from './compat.js'
 import { bindHostLog, log } from './log.js'
+import { bindHostFs } from './hostWrite.js'
 import { createLspManager } from './lsp/manager.js'
 import { createLspRpc } from './lsp/rpc.js'
 import { disposeAllServers, hookExitReclaim } from './lsp/transport.js'
@@ -186,6 +185,8 @@ function installContent(ctx: Ctx): void {
  */
 export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   bindHostLog(ctx)
+  // 写盘统一入口：宿主有 ctx.fs.writeBytes（0.2.3-alpha.3+）就走沙箱/SSH 通道，否则回落 node:fs。
+  bindHostFs(ctx.fs)
   const runtime = createRuntime(ctx, config)
   const warnings: string[] = []
   attachRuntime(ctx, runtime)
@@ -208,8 +209,9 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
     }
   }
   registerRoutes(ctx, config, dispatch, noteWarning)
-  installIsolation(ctx)
-  await installMcpRuntime(ctx)
+  // MCP 一律由官方 mcpManager 管理（engines.dsh >= 0.2.3-alpha.3）：插件不再装配自己的 MCP
+  // 运行时、隔离层与发现工具，项目级 .mcp.json 也不再读取。
+  log.info('MCP 由官方连接器管理：插件不装配 MCP 运行时与隔离层')
   /** @author ddj 2026年09月28号 @param args Session-bound plan. @returns Validated inbox result. */
   function submitPlan(args: RpcRequestMap['svn.aiPlanSubmit']) { return dispatch('svn.aiPlanSubmit', args) }
   await installPlanTool(ctx, submitPlan)
@@ -230,25 +232,21 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   }
   ctx.effect(provisionBridge, 'vscode-mode:bridge')
   void sweepTreeCache()
-  await logCompatSummary(ctx, warnings)
-  log.info('编辑差异审查已装配（认证路由、项目 MCP 作用域、SVN 方案工具与外部打开通道）')
+  logStartupWarnings(warnings)
+  log.info('编辑差异审查已装配（认证路由、SVN 方案工具与外部打开通道）')
 }
 
+
 /**
- * Log the actual compatibility report without turning a reporting failure into boot failure.
- * @author ddj 2026年09月28号
- * @param ctx Host context.
+ * Log activation diagnostics without turning reporting into a boot failure.
+ * @author ddj 2026年09月28号 / 2026年11月30号
  * @param warnings Activation diagnostics.
+ * @returns 无
  */
-async function logCompatSummary(ctx: Ctx, warnings: string[]): Promise<void> {
-  try {
-    const report = await buildReport(ctx)
-    report.warnings.push(...warnings)
-    const dsh = report.dshVersion ? 'DSH ' + report.dshVersion : 'DSH 未探测'
-    const head = '兼容性：' + dsh + ' · ' + report.external.length + ' 项外部适配 / ' + report.guards.length + ' 项护栏 / ' + (report.adapters?.length ?? 0) + ' 项版本适配'
-    if (report.warnings.length) log.warn(head + '，警告 ' + report.warnings.length + ' 条：' + report.warnings.join('；'))
-    else log.info(head + '，无警告')
-  } catch (error) {
-    log.warn('兼容性报告生成失败：' + String(error))
+function logStartupWarnings(warnings: string[]): void {
+  if (warnings.length === 0) {
+    log.info('启动完成，无警告')
+    return
   }
+  log.warn('启动完成，警告 ' + warnings.length + ' 条：' + warnings.join('；'))
 }

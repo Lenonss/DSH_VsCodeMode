@@ -76,14 +76,18 @@ interface Element {
   props: { children?: unknown; onClick?: () => void; type?: string; className?: string }
 }
 
+/** React 19 的元素标记换成了 transitional，18 与 19 两个标记都要认。 */
+const ELEMENT_TAGS: symbol[] = [Symbol.for('react.element'), Symbol.for('react.transitional.element')]
+
 /**
  * 把渲染结果当 React 元素断言；不是元素就失败。
- * @author ddj 2026年11月23号
+ * @author ddj 2026年11月23号 / 2026年11月30号
  * @param value 渲染返回值
  * @returns 元素
  */
 function elementOf(value: unknown): Element {
-  expect(value).toMatchObject({ $$typeof: Symbol.for('react.element') })
+  const tag = (value as { $$typeof?: unknown } | null | undefined)?.$$typeof
+  expect(typeof tag === 'symbol' && ELEMENT_TAGS.includes(tag), '渲染结果应是 React 元素').toBe(true)
   return value as Element
 }
 

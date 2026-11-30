@@ -356,11 +356,17 @@ cmaps 支持中文渲染）；工具条进入注释编辑：✎ 文本框 / 🖌
   全局注入，项目规则按会话工作区注入（单条 16KB / 单域 64KB 截断预算；旧版
   DSH 无该服务时自动降级为纯管理 UI）。RPC：`rules.list/read/save/remove/toggle`。
 
-### 11. MCP 可视化管理（设置 → VSCodeMode）
+### 11. MCP 管理（按 DSH 版本分线）
 
-子 Tab「我的 MCP」（profile 全局）+「项目 MCP」（各项目根 `.mcp.json`，
-对齐 Claude Code / Cursor，随仓库共享）：支持 stdio / streamable-http 的新增、
-刷新、启停、删除和运行状态查看。
+**DSH `>= 0.2.3-alpha.3`：官方接管。** 设置 → VSCodeMode →「MCP」只剩映射页：一句现状说明、
+「打开插件页的「连接器」」按钮，以及官方 `mcpManager` 的服务器状态只读列表，不再有新增、编辑、
+启停、删除。会话行的标记与悬浮详情也换成官方台账的全局健康摘要（有失败或连接中才出现标记）。
+这条线上插件不再读项目根目录的 `.mcp.json`，也不再注册 `discover_project_mcp`：
+要保留的服务器改到「插件 → 连接器 → 自定义 MCP 服务器」里配，凭据重新填（官方存自己的凭据库）。
+判定只看版本，探测不到版本时按旧版处理；官方连接器的界面、表单与授权都由 DSH 自己提供，本插件不复制。
+
+**低于 `0.2.3-alpha.3`：插件自管。** 子 Tab「我的 MCP」（profile 全局）+「项目 MCP」（各项目根 `.mcp.json`，
+对齐 Claude Code / Cursor，随仓库共享）：支持 stdio / streamable-http 的新增、刷新、启停、删除和运行状态查看。
 
 - **项目作用域**（v0.13.0）：工具、资源与服务器指令均按 agent 所属工作区隔离；
   跨工作区子会话不会因继承父 scope 而获得外项目 MCP。全局 MCP 保持全局可用。
@@ -371,20 +377,28 @@ cmaps 支持中文渲染）；工具条进入注释编辑：✎ 文本框 / 🖌
 - **配置保护**：reconcile 尊重 `disabled`；读取/解析错误保留最后有效连接，
   不把不可读文件当成空配置。保存保留未知字段和未改动的脱敏凭据。
 
-完整配置、迁移与排错见随包 [MCP 技能](skills/dsh-vscodemode-mcp/SKILL.md)。
+完整配置、迁移与排错见随包 [官方连接器 MCP 技能](skills/dsh-vscodemode-mcp-connectors/SKILL.md)
+（`>= 0.2.3-alpha.3`）与 [插件自管 MCP 技能](skills/dsh-vscodemode-mcp/SKILL.md)（旧版）。
 
 ### 12. 插件自带技能组（v0.3.3）
 
 一组 `SKILL.md` 随包分发并注册进 DSH 技能系统（自定义 skill provider，
 `ctx.skills.registerProvider`）——**装了本插件即可用**，无需手工放到
-`~/.dsh/skills`。当前收录四个技能：**`dsh-vscodemode-mcp`**（MCP 配置与使用指南：
-两种作用域 / `.mcp.json` 写法 / `mcp.*` RPC / 命名与冲突 / 工作区隔离 / 故障排查表）、
+`~/.dsh/skills`。当前收录五个技能：**`dsh-vscodemode-mcp-connectors`**
+（官方 MCP：连接器安装与账号授权 / 自定义服务器字段 / `@deepseek-ai/dsh-mcp-manager/server` 行
+写法 / 一个服务器顶多个仓库（`projectPath`）/ 工具名与按需加载 / 状态与排错 / `.mcp.json` 迁移，仅 `>= 0.2.3-alpha.3` 可见）、
+**`dsh-vscodemode-mcp`**（插件自管 MCP：两种作用域 / `.mcp.json` 写法 / `mcp.*` RPC /
+命名与冲突 / 工作区隔离 / 故障排查表，仅旧版可见）、
 **`dsh-vscodemode-html-plan`**（HTML 计划页：主张树 + 图示 + 决策，运行时按上游
 html-plan 的 MIT 许可随包）、**`dsh-vscodemode-test-check`**（`/test-check` 测试验收模式：
 验收单 → 带证据的逐条结果 → 可交付快照）与 **`dsh-vscodemode-ui-kit`**
 （UI 预制体搭建母版：按项目探测生成项目侧技能与结构库，并把一屏设计渲染成
 可拖、可改文字、能回传 patch 的单文件 HTML 设计页）。装载状态见 设置 → VSCodeMode →
 「兼容性」→「插件技能组」；编辑 SKILL.md 即时生效（fs.watch → invalidate）。
+
+- **两代 MCP 技能互斥**：`src/skills.ts` 的 `SKILL_GENERATIONS` 表声明每个技能属于哪一代，
+  provider 按宿主版本只放其中一套；闸门解析完成后调一次 `control.invalidate()`，
+  当前会话的技能目录立即刷新，不用重开会话。
 
 - **命名硬约束**：技能名必须 kebab-case（`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`），
   下划线非法（`@deepseek-ai/dsh-skill` 直接拒绝）；本插件另加前缀白名单
@@ -1087,6 +1101,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.47.0 | 官方 MCP 接入与按版本分线：DSH `>= 0.2.3-alpha.3` 起不再装配项目 MCP 运行时、隔离层与 `discover_project_mcp`（`src/officialMcp.ts` 单一闸门，客户端经 `mcp.official` 读同一结论，探测不到版本按旧版走）；设置「MCP」页签换成官方连接器映射（打开插件页按钮 + `mcpManager` 只读状态）；会话行标记与悬浮详情改读官方台账（全局健康摘要，只有失败或连接中才出现）；技能按版本二选一（新增 `dsh-vscodemode-mcp-connectors`，旧的只在旧版可见，闸门落定后 `control.invalidate()`）。代价：这条线上不再读项目 `.mcp.json`，要保留的服务器改到连接器里配 |
 | v0.39.0 | 差异检测改为「AI 追踪窗口」：只有 `edit` / `write` / `apply_patch` / `str_replace_editor` / `ops_*` 写工具确认改动的文件才开窗，基线取写前磁盘内容；窗口内 Unity、脚本、编辑器保存的改动全部并进同一条差异；Keep / Undo 处理完或内容回到基线即关窗，之后的改动不再生成记录。外部跟随器不再为任何新路径建档（Unity 重写 `index.json`、生成 `.meta` 不再变成待审）；官方 `workspaceChanges` 快照按追踪集合过滤，未开窗文件不落库；关窗路径的覆盖集压住官方旧行与旧工具记录。迁移 v7 一次性清空旧待审、官方快照与旧工具活跃行（不做同步备份），归档批次保留；设置页「实时跟随 / 定期校准」，审查面板按钮改为「校准一次」。取舍：bash / 代码生成器 / MCP 直接写盘不追踪 |
 | v0.37.0 | 计划页「回复并执行」改为先把答复 steer 进 agent 当前回合、再结算审批，批准与答复落在同一次模型请求里（不再出现「agent 先跑、答复下一回合才到」）；steer 失败不结算审批、批准失败重试不重复发答复。幽灵待审记录治理：`edrv.pending.purge` 按通道 + 基线可信度 + 时间窗清理（已判定过的条目一律保留，dryRun 只报数，删后按需 VACUUM）；采集侧拿不到版本库状态时，首次见到的路径必须有「确实刚被写过」的 mtime 证据才建档，读文件不再被误认成改文件，版本库状态不可用的原因按工作区节流写进缺口。归档库每日清理：启动时按保留期 30 天 + 每文件 20 批 + 撤销栈 10 步回收（未判完的整批跳过，真删前留一份 `.before-purge.bak`），另有 `edrv.archive.purge` 手动 dryRun/真删入口 |
 | v0.36.0 | 审查捕获补上「非工具写盘」：`fs.watch` 实时采集 + 版本库补扫（启动 / 版本库写命令后 / 手动按钮 / 每 10 分钟）把 bash 里的 `node -e`、prettier、生成器等写盘也记进待审面板；记录新增来源字段（`edit`/`write`/`remote_ssh_write`/`watch`/`scan`/`vcs`）与归属（`agent`/`editor`/`vcs`/`external`），修改前内容按「已知→不存在→版本库基线→未知」降级、拿不到就禁撤销；按「路径 + 内容哈希」去重，撤销只对 agent 来源直接可用（其余需确认）；设置页可关。MCP 托管后端会话卡片补真实计时（挂载时刻 + 官方 `connectedAt`），`reconnecting`/`waiting-credentials`/`waiting-authorization` 不再显示成 idle |

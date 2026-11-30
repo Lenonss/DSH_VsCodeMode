@@ -13,8 +13,7 @@ import type {
   RecordView,
   StaleHunk,
 } from './types.js'
-import type { McpSessionStatus, MpcConfig, MpcProject, MpcProjectSaveInput, MpcServer } from './mcp.js'
-import type { CompatReport, DevFormInfo } from './compat.js'
+import type { DevFormInfo } from './compat.js'
 import type { ShellIntegrationStatus, UnityListPayload, UnityProjectEntry } from './integration.js'
 import type { RuleInfo, RuleProject, RuleRefInput, RuleSaveInput } from './rules.js'
 import type { SkillCatalog } from './skillCatalog.js'
@@ -443,25 +442,13 @@ export interface RpcRequestMap {
   'edrv.fsDelete': { sessionId?: string; path: string }
   'edrv.fsCopy': { sessionId?: string; from: string; toDir: string }
   'edrv.fsMove': { sessionId?: string; from: string; toDir: string }
-  'mcp.list': {}
-  'mcp.snapshot': {}
-  'mcp.sessionSnapshot': {}
-  'mcp.save': { config: MpcConfig }
-  'mcp.remove': { id: string }
-  'mcp.toggle': { id: string; enabled: boolean }
-  'mcp.refresh': { id: string }
-  'mcp.projects': {}
-  'mcp.projectConnect': { sessionId: string; serverName: string; workspacePath: string }
-  'mcp.projectSave': MpcProjectSaveInput
-  'mcp.projectRemove': { workspacePath: string; serverName: string }
-  'mcp.projectToggle': { workspacePath: string; serverName: string; enabled: boolean }
-  'mcp.projectRefresh': { workspacePath: string; serverName: string }
   'mcp.manager.views': {}
   'mcp.manager.restart': { name: string }
   'mcp.manager.probe': { name: string }
   'mcp.manager.authorize': { name: string }
   'mcp.manager.cancel': { name: string; id: string }
   'mcp.manager.signout': { name: string }
+  'mcp.official': {}
   'vscode.fileOpenSettingsGet': {}
   'vscode.settingsDocumentPath': {}
   'vscode.fileOpenSettingsUpdate': { fileOpenTool: string; integrationBaseUrl?: string; expectedRevision?: number }
@@ -483,7 +470,6 @@ export interface RpcRequestMap {
   'vscode.updateSelf': {}
   'vscode.presetDefaultGet': {}
   'vscode.presetDefaultSet': { id: string; expectedRevision?: number }
-  'compat': {}
   'edrv.lsp.status': { sessionId?: string }
   'edrv.lsp.detect': {}
   'edrv.lsp.sync': { sessionId?: string; path: string; text: string; version: number }
@@ -714,25 +700,13 @@ export interface RpcOkMap {
   'edrv.fsDelete': { path: string }
   'edrv.fsCopy': { from: string; to: string }
   'edrv.fsMove': { from: string; to: string }
-  'mcp.list': { servers: MpcServer[] }
-  'mcp.snapshot': { servers: MpcServer[]; projects: MpcProject[] }
-  'mcp.sessionSnapshot': { sessions: McpSessionStatus[]; sampledAt: number }
-  'mcp.save': { server: MpcServer }
-  'mcp.remove': object
-  'mcp.toggle': { server: MpcServer }
-  'mcp.refresh': { server: MpcServer }
-  'mcp.projects': { projects: MpcProject[] }
-  'mcp.projectConnect': { project: MpcProject }
-  'mcp.projectSave': { project: MpcProject }
-  'mcp.projectRemove': { project: MpcProject }
-  'mcp.projectToggle': { project: MpcProject }
-  'mcp.projectRefresh': { project: MpcProject }
-  'mcp.manager.views': object
+  'mcp.manager.views': { available: boolean; views: unknown[] }
   'mcp.manager.restart': object
   'mcp.manager.probe': object
   'mcp.manager.authorize': object
   'mcp.manager.cancel': object
   'mcp.manager.signout': object
+  'mcp.official': { version: string; official: boolean }
   'vscode.fileOpenSettingsGet': { fileOpenTool: string; integrationBaseUrl: string; revision?: number }
   'vscode.settingsDocumentPath': { path: string }
   'vscode.fileOpenSettingsUpdate': { fileOpenTool: string; integrationBaseUrl: string; revision?: number }
@@ -754,7 +728,6 @@ export interface RpcOkMap {
   'vscode.updateSelf': { ok: boolean; started?: boolean; error?: string }
   'vscode.presetDefaultGet': { presets: PresetOption[]; defaultId: string; revision?: number; writable: boolean }
   'vscode.presetDefaultSet': { defaultId: string }
-  'compat': { report: CompatReport }
   'edrv.lsp.status': { servers: LspServerStatus[] }
   'edrv.lsp.detect': { servers: LspServerStatus[] }
   'edrv.lsp.sync': object

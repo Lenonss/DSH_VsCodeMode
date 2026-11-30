@@ -3,12 +3,13 @@
  * 差异落成审查记录。
  * 迁移自原 src/index.ts 的 tools/result 处理；2026-09-23（issue #7）增补
  * remote_ssh_write：远端工作区会话里 agent 直写远端的全量覆写——before 取本地
- * 镜像快照、after 取参数 content，捕获后把同一内容**写穿**回镜像（node:fs 直写，
- * 刻意不走 ctx.fs，避开 dsh-remote-ssh 写桥的重复推送与补丁次序问题），使镜像 =
- * 远端最新内容，读/stale/决策口径与远端一致。
+ * 镜像快照、after 取参数 content，捕获后把同一内容**写穿**回镜像（统一写盘入口：
+ * 新版宿主走 ctx.fs.writeBytes，旧宿主回落 node:fs），使镜像 = 远端最新内容，
+ * 读/stale/决策口径与远端一致。
  * 作者 ddj 2026-08-20（2026-09-23 扩展 remote_ssh_write 捕获）
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname } from 'node:path'
 import type { DiffRecord, Hunk } from './shared/types.js'
 import { annotateHunks, fingerprint } from './shared/diff.js'
@@ -144,8 +145,8 @@ async function readMirrorState(absPath: string): Promise<MirrorState> {
 }
 
 /**
- * 把远端写入内容写穿回本地镜像（node:fs 直写 + mkdir -p 父目录）。
- * 刻意不用 ctx.fs：避免触发 dsh-remote-ssh 写桥把相同内容再推回远端。
+ * 把远端写入内容写穿回本地镜像（统一写盘入口 + mkdir -p 父目录）。
+ * 宿主有 ctx.fs.writeBytes（0.2.3-alpha.3+）时走沙箱/SSH 通道一次落盘，旧宿主回落 node:fs。
  * @author ddj 2026年09月23号
  * @param absPath 镜像内绝对路径
  * @param content 远端写入后的完整内容

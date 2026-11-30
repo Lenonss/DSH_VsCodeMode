@@ -11,7 +11,8 @@
  * 作者 ddj 2026-09-07
  */
 import { childEnv } from './childEnv.js'
-import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { assetsDirOf, dshHome, PLUGIN_ID } from './paths.js'

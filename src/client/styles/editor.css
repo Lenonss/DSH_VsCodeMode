@@ -215,6 +215,19 @@
   [data-edrv-view] .edrv-progress-value { transition: none; }
 }
 
+/* 面板/弹窗里的同一套进度条：不依赖编辑器根节点，支持"算不出百分比"的不确定态。 */
+.edrv-progress { width: min(360px, 72%); height: 6px; overflow: hidden; border-radius: 999px; background: var(--dsw-alias-border-l1, #e0e6e8); }
+.edrv-progress-value { height: 100%; border-radius: inherit; background: var(--dsw-alias-brand-primary, #0f9d58); transition: width .24s ease; }
+.edrv-progress--indeterminate .edrv-progress-value { width: 40% !important; animation: edrv-progress-slide 1.1s ease-in-out infinite; }
+@keyframes edrv-progress-slide {
+  from { transform: translateX(-105%); }
+  to { transform: translateX(260%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edrv-progress-value { transition: none; }
+  .edrv-progress--indeterminate .edrv-progress-value { animation: none; width: 100% !important; opacity: .45; }
+}
+
 /* ===== 唯一会话级差异 dock（遵循 DSH todo/queue 原生布局） ===== */
 [data-edrv-diff-dock-shell] {
   box-sizing: border-box;

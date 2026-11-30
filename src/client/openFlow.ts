@@ -321,7 +321,8 @@ function realDeps(ctx: unknown, overrides: Partial<OpenDeps> = {}): OpenDeps {
           if (id) return id
         } catch { /* 回落下一通道 */ }
       }
-      const draft = await newDraftSession(ctx as CtxLike, opts.cwd)
+      // 回落时保留 workspaceId：只传 cwd 建出的会话不会进工作区，侧栏会落「未分组」。
+      const draft = await newDraftSession(ctx as CtxLike, opts.cwd, opts.workspaceId)
       if (draft.ok && draft.id) return draft.id
       throw new Error('新建会话失败')
     },

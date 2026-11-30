@@ -12,7 +12,8 @@
  * 作者 ddj 2026-09-28
  */
 import { Buffer } from 'node:buffer'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname } from 'node:path'
 
 // --region 常量与类型

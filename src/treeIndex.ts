@@ -12,7 +12,8 @@
  * 纯函数部分导出可单测。
  * 作者 ddj 2026-08-31 / 2026-09-01
  */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join } from 'node:path'
 import type { TreeEntry } from './shared/rpc.js'
 import type { Ctx } from './store.js'

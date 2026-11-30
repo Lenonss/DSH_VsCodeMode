@@ -7,7 +7,8 @@
  * 所以按会话 id 自己记一份；投影仍保留，只负责客户端 chip 的显示。
  * @author ddj 2026年11月27号
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname } from 'node:path'
 import { htmlPlanModeFile } from './paths.js'
 import { log } from './log.js'

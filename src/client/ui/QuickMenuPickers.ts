@@ -54,8 +54,8 @@ interface PanelPos {
 interface Anchored {
   open: boolean
   style: React.CSSProperties
-  triggerRef: React.RefObject<HTMLButtonElement>
-  panelRef: React.RefObject<HTMLDivElement>
+  triggerRef: React.RefObject<HTMLButtonElement | null>
+  panelRef: React.RefObject<HTMLDivElement | null>
   toggle(): void
   close(): void
 }
@@ -215,7 +215,7 @@ function issueCount(groups: PickGroup[], selected: string[]): number {
 
 /** 触发器按钮的属性。 */
 interface TriggerProps {
-  triggerRef: React.RefObject<HTMLButtonElement>
+  triggerRef: React.RefObject<HTMLButtonElement | null>
   buttonId?: string
   summary: string
   open: boolean
@@ -255,7 +255,7 @@ function PickTrigger(props: TriggerProps) {
 
 /** 弹层属性。 */
 interface PanelProps {
-  panelRef: React.RefObject<HTMLDivElement>
+  panelRef: React.RefObject<HTMLDivElement | null>
   style: React.CSSProperties
   labelledBy?: string
   children?: React.ReactNode

@@ -9,7 +9,8 @@
  * @author ddj 2026年11月26号
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join, resolve } from 'node:path'
 import { loadUiIntakeLimits } from './uiIntakePage.js'
 import {

@@ -7,7 +7,8 @@
  * package.json name 不是本包 → 拒绝覆盖。纯路径构造与项目特征判定可单测。
  * 作者 ddj 2026-09-07
  */
-import { cp, mkdir, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rm, rename } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { basename, dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dshHome, PLUGIN_ID } from './paths.js'

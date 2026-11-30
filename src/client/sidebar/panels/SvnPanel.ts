@@ -14,6 +14,7 @@
  */
 import React from 'react'
 import { IconRefreshOutline16, entryIconEl } from '../../ui/icons.js'
+import { progressBar } from '../../ui/progressBar.js'
 import { isDirOf } from '../../ui/svnIcons.js'
 import { useSvnEntryKinds } from '../../ui/useSvnEntryKinds.js'
 import {
@@ -327,7 +328,12 @@ const SvnRow = React.memo(function SvnRow(props) {
  */
 function svnListBody(state, handlers) {
   if (!state.managed) return React.createElement('div', { className: 'edrv-tree-loading' }, '当前工作区不受 SVN 管理')
-  if (state.entries === null) return React.createElement('div', { className: 'edrv-tree-loading' }, '读取变更中…')
+  if (state.entries === null) {
+    // 整棵工作副本状态扫描是面板里最久的一次等待：算不出百分比，给不确定态进度条。
+    return React.createElement('div', { className: 'edrv-svn-waiting' },
+      React.createElement('div', { className: 'edrv-tree-loading' }, '读取变更中…'),
+      progressBar(undefined, 'SVN 变更读取进度'))
+  }
   if (!state.visible.length) {
     // W1-2：名称过滤生效时区分「无匹配」与「无变更」，提示清空过滤框
     return React.createElement('div', { className: 'edrv-tree-loading' },

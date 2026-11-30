@@ -1,20 +1,14 @@
 // @ts-nocheck
 /**
- * dsh-vscode-mode client — VSCodeMode 设置区：通用 / MCP 管理 / 语言服务器 / 性能优化 / 兼容性。
- * （快捷键统一由 DSH 官方快捷键机制管理：通用页只提供「打开官方快捷键配置」跳转入口，
- *   插件不再自建录键编辑器，也不再注册独立「快捷键」设置区。）
- * MCP 管理 Tab 下含三个子页签：我的 MCP（profile 全局）/ 项目 MCP（各项目 .mcp.json）/ MCP 市场（占位）。
- * 作者 ddj 2026年08月22号 / 2026年08月26号 / 2026年08月27号 / 2026年10月
+ * dsh-vscode-mode client — VSCodeMode 设置区：通用 / 编辑器 / 集成 / MCP / 语言与 AI / 诊断。
+ * （快捷键统一由 DSH 官方快捷键机制管理：通用页只提供「打开官方快捷键配置」跳转入口。）
+ * MCP 页签自 0.2.3-alpha.3 起只渲染官方连接器映射：插件不再自建 MCP 配置界面。
+ * 作者 ddj 2026年08月22号 / 2026年08月26号 / 2026年08月27号 / 2026年11月30号
  */
 import React from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { SettingRow, SettingGroup, SettingNotice } from './SettingsUi.js'
 import { rpc } from '../rpc.js'
-import type { MpcProject, MpcServer } from '../../shared/mcp.js'
-import { configOf } from '../mcpForm.js'
-import { parseMcpPolicy } from '../../shared/mcp.js'
-import { McpState } from '../mcpState.js'
-import { statusOf, statusTone } from '../../shared/mcpStatus.js'
 import '../styles/mcp.css'
 import { availableOpeners, AUTO_OPEN_TOOL } from '../fileOpeners.js'
 import { SettingsContext } from '../settingsContext.js'
@@ -30,109 +24,8 @@ import { AiSettings } from './AiSettings.js'
 import { ModeSettings } from './ModeSettings.js'
 import { IconTabGeneral, IconTabEditor, IconTabIntegration, IconTabMcp, IconTabLanguage, IconTabDiag } from './icons.js'
 import { UniverCacheSettings } from '../univer/UniverCacheSettings.js'
+import { OfficialMcpPanel } from './OfficialMcpPanel.js'
 
-const EMPTY = { serverName: '', transport: 'stdio', command: '', args: '', cwd: '', url: '', headers: '', startup: 'on-demand', sharing: 'agent', startupTimeoutMs: 60000 }
-
-/** @private @author ddj 2026年10月08号 @param props Server snapshot, page-wide busy state and actions. @returns Lifecycle-evidence card; enabled does not imply online. */
-function ServerCard({ server, busy, onRefresh, onToggle, onRemove, onConnect, onPolicy }) {
-  return React.createElement('article', { className: 'vsm-mcp-card' },
-    React.createElement('div', { className: 'vsm-mcp-card-head' },
-      React.createElement('div', { className: 'vsm-mcp-title' }, React.createElement('span', { className: 'vsm-mcp-dot ' + statusTone(server) }), server.serverName),
-      React.createElement('div', { className: 'vsm-mcp-actions' },
-        React.createElement('button', { disabled: !!busy, onClick: () => onRefresh(server.id), title: '重新装配会话实例' }, '↻'),
-        React.createElement('button', { disabled: !!busy, className: 'vsm-danger', onClick: () => onRemove(server.id), title: '删除 MCP' }, '⌫'),
-        React.createElement('button', { disabled: !!busy, className: 'vsm-switch ' + (server.enabled ? 'on' : ''), onClick: () => onToggle(server), title: '配置启用不代表连接在线', 'aria-label': server.enabled ? '禁用配置（不代表在线）' : '启用配置（不代表在线）', 'aria-pressed': !!server.enabled }, server.enabled ? '●' : '○'),
-      ),
-    ),
-    React.createElement('div', { className: 'vsm-mcp-meta' }, statusOf(server), ' · ', server.toolCount, ' 个工具 · ', server.transport,
-      server.instanceCount !== undefined ? ' · ' + server.instanceCount + ' 个连接实例' : '',
-      server.sessionCount !== undefined ? ' · ' + server.sessionCount + ' 个会话使用' : ''),
-    server.policy && React.createElement(ProjectPolicy, { server, busy, onConnect, onPolicy }),
-    server.error && React.createElement('div', { className: 'vsm-mcp-error' }, server.error),
-    React.createElement('div', { className: 'vsm-mcp-tools' }, server.tools.map((tool) => React.createElement('span', { key: tool.name, className: 'vsm-mcp-chip', title: tool.description || tool.name }, tool.name))),
-  )
-}
-
-/** @private @author ddj 2026年10月20号 @param props Project policy and locked actions. @returns Explicit strategy controls and sharing risk notice. */
-function ProjectPolicy({ server, busy, onConnect, onPolicy }) {
-  /** @author ddj 2026年10月20号 @param event Strategy selection. Saves only an explicit user change. */
-  const startup = (event) => onPolicy?.(server, { ...server.policy, startup: event.target.value })
-  /** @author ddj 2026年10月20号 @param event Sharing selection. Requires acknowledgement before state sharing. */
-  const sharing = (event) => {
-    const mode = event.target.value
-    if (mode === 'workspace' && !window.confirm('同一工作区的会话将共享此 MCP 的连接和内部状态；工具串行不等于业务状态隔离。确认服务适合共享？')) return
-    onPolicy?.(server, { ...server.policy, sharing: mode })
-  }
-  return React.createElement('div', { className: 'vsm-mcp-meta' },
-    React.createElement('label', null, '启动 ', React.createElement('select', { disabled: !!busy, value: server.policy.startup, onChange: startup },
-      React.createElement('option', { value: 'on-demand' }, '按需启动'), React.createElement('option', { value: 'background' }, '后台预热'))),
-    React.createElement('label', null, ' 连接 ', React.createElement('select', { disabled: !!busy, value: server.policy.sharing, onChange: sharing },
-      React.createElement('option', { value: 'agent' }, '逐会话隔离'), React.createElement('option', { value: 'workspace' }, '工作区共享（共享状态）'))),
-    React.createElement('button', { disabled: !!busy || !server.enabled, onClick: onConnect }, '连接当前活跃会话'),
-    React.createElement('small', null, '默认按需启动，不阻塞新对话；首次使用仍需等待。共享仅显式启用。'))
-}
-
-/** 按项目标题或路径过滤，大小写不敏感。 */
-export function filterProjects(projects, query) {
-  const needle = String(query ?? '').trim().toLowerCase()
-  if (!needle) return projects
-  return projects.filter((project) => `${project.title} ${project.workspacePath}`.toLowerCase().includes(needle))
-}
-
-/** 带搜索的项目组合框。 */
-function ProjectPicker({ projects, value, onChange }) {
-  const [open, setOpen] = React.useState(false)
-  const [query, setQuery] = React.useState('')
-  const [highlight, setHighlight] = React.useState(0)
-  const rootRef = React.useRef(null)
-  const selected = projects.find((project) => project.workspacePath === value)
-  const filtered = React.useMemo(() => filterProjects(projects, query), [projects, query])
-
-  React.useEffect(() => {
-    const close = (event) => {
-      if (!rootRef.current?.contains(event.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [])
-
-  const choose = (project) => {
-    onChange(project.workspacePath)
-    setQuery('')
-    setOpen(false)
-  }
-  const move = (delta) => setHighlight((old) => Math.max(0, Math.min(Math.max(0, filtered.length - 1), old + delta)))
-  const keyDown = (event) => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1) }
-    else if (event.key === 'Enter' && filtered[highlight]) { event.preventDefault(); choose(filtered[highlight]) }
-    else if (event.key === 'Escape') { event.preventDefault(); setOpen(false) }
-  }
-  return React.createElement('div', { className: 'vsm-project-picker', ref: rootRef },
-    React.createElement('button', { className: 'vsm-project-picker-trigger', role: 'combobox', 'aria-expanded': open, onClick: () => setOpen((old) => !old) },
-      React.createElement('span', { className: 'vsm-project-picker-label' }, selected?.title || '选择项目', selected && React.createElement('small', null, selected.workspacePath)),
-      React.createElement('span', { className: 'vsm-project-picker-arrow' }, open ? '⌃' : '⌄'),
-    ),
-    open && React.createElement('div', { className: 'vsm-project-picker-menu' },
-      React.createElement('input', { autoFocus: true, className: 'vsm-project-picker-search', value: query, placeholder: '搜索项目名称或路径…', onChange: (event) => { setQuery(event.target.value); setHighlight(0) }, onKeyDown: keyDown }),
-      React.createElement('div', { className: 'vsm-project-picker-options', role: 'listbox' }, filtered.length ? filtered.map((project, index) => React.createElement('button', { key: project.workspacePath, role: 'option', 'aria-selected': project.workspacePath === value, className: 'vsm-project-option ' + (index === highlight ? 'highlight' : '') + (project.workspacePath === value ? ' selected' : ''), onMouseEnter: () => setHighlight(index), onClick: () => choose(project) }, React.createElement('span', null, project.title), React.createElement('small', null, project.workspacePath, ' · ', project.servers.length, ' 个 MCP'))) : React.createElement('div', { className: 'vsm-project-picker-empty' }, '没有匹配的项目')),
-    ),
-  )
-}
-
-/** @private @author ddj 2026年10月08号 @param props Project view, shared busy lock and actions. @returns Project cards with actions disabled for any active mutation. */
-function ProjectGroup({ project, busy, onAdd, onRefresh, onToggle, onRemove, onConnect, onPolicy }) {
-  const head = React.createElement('div', { className: 'vsm-project-head' },
-    React.createElement('div', { className: 'vsm-project-title' }, React.createElement('span', { className: 'vsm-project-icon' }, '▣'), React.createElement('div', null, React.createElement('span', { className: 'vsm-project-name' }, project.title), React.createElement('span', { className: 'vsm-project-path' }, project.workspacePath))),
-    React.createElement('button', { className: 'vsm-primary vsm-small', disabled: !!busy, onClick: () => onAdd(project) }, '+ 添加 MCP'),
-  )
-  let body
-  if (project.missingDir) body = React.createElement('div', { className: 'vsm-project-empty' }, '项目目录已不存在，无法管理 MCP')
-  else if (project.fileError) body = React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, project.fileError)
-  else if (!project.servers.length) body = React.createElement('div', { className: 'vsm-project-empty' }, '此项目未配置 MCP')
-  else body = project.servers.map((server) => React.createElement(ServerCard, { key: server.serverName, server, busy, onConnect: () => onConnect(project, server), onPolicy: (server, policy) => onPolicy(project, server, policy), onRefresh: (id) => onRefresh(project, server, id), onToggle: () => onToggle(project, server), onRemove: (id) => onRemove(project, server, id) }))
-  return React.createElement('section', { className: 'vsm-project' }, head, body)
-}
 
 /** 通用设置的分组 id（页面按页签只渲染自己那几组）。 */
 const GENERAL_GROUPS = ['fileopen', 'editor', 'native', 'interaction', 'capture', 'shortcuts', 'install', 'svn', 'integration']
@@ -582,273 +475,31 @@ function SvnSettingsSection() {
   )
 }
 
-/** 兼容性小节：host 报告（RPC compat）+ 客户端本地适配项。 */
-function CompatSection({ getSummary }) {
-  const [report, setReport] = React.useState(null)
-  const [error, setError] = React.useState('')
-  React.useEffect(() => {
-    let alive = true
-    rpc('compat', {}).then((result) => {
-      if (!alive) return
-      if (!result.ok) setError(String(result.error))
-      else setReport(result.report)
-    }).catch((e) => { if (alive) setError(String(e)) })
-    return () => { alive = false }
-  }, [])
-  const renderItems = (list) => (list ?? []).map((item) => React.createElement('div', { key: item.name, className: 'vsm-compat-item ' + (item.active ? 'ok' : 'warn') },
-    React.createElement('span', { className: 'vsm-compat-name' }, item.name),
-    React.createElement('span', { className: 'vsm-compat-note' }, item.note ?? (item.active ? '正常' : '未生效')),
-  ))
-  /** 兼容性分组面板：标题 + 线框内容区。 */
-  const group = (title, children) => React.createElement('section', { className: 'vsm-panel' },
-    React.createElement('h3', { className: 'vsm-panel-title' }, title),
-    React.createElement('div', { className: 'vsm-panel-body' }, children),
-  )
-  const warnings = report?.warnings ?? []
-  const devForm = report?.devForm
-  const versionText = report?.dshVersion
-    ? '（DSH ' + report.dshVersion + ' · 插件 ' + (report?.pluginVersion ?? '') + '）'
-    : report?.pluginVersion ? '（插件版本 ' + report.pluginVersion + '）' : ''
-  return React.createElement('section', { className: 'vsm-general-page' },
-    React.createElement('h2', null, '兼容性'),
-    React.createElement('p', null, '检测与其他插件 / DSH 版本的适配状态与已知问题。' + versionText),
-    error && React.createElement('div', { className: 'vsm-mcp-error vsm-mcp-banner' }, error),
-    devForm?.enabled && group('开发形态', React.createElement('div', { className: 'vsm-compat-item ok' }, React.createElement('span', { className: 'vsm-compat-name' }, '开发形态开启（工作区链接安装）'), React.createElement('span', { className: 'vsm-compat-note' }, devForm.path))),
-    group('版本适配', renderItems(report?.adapters)),
-    group('外部插件与服务', renderItems(report?.external)),
-    group('客户端适配', renderItems(getSummary?.(report?.dshVersion ?? '') ?? [])),
-    group('护栏', renderItems(report?.guards)),
-    group('警告', warnings.length ? warnings.map((w, index) => React.createElement('div', { key: index, className: 'vsm-mcp-error vsm-mcp-banner' }, w)) : React.createElement('div', { className: 'vsm-compat-item ok' }, React.createElement('span', { className: 'vsm-compat-name' }, '未检测到兼容性问题'), React.createElement('span', { className: 'vsm-compat-note' }, ''))),
-  )
-}
-
-/** MCP 管理子页签定义（我的 / 项目 / 市场）。 */
-const MCP_TABS = [
-  { id: 'mine', label: '我的 MCP' },
-  { id: 'projects', label: '项目 MCP' },
-  { id: 'market', label: 'MCP 市场' },
-]
-
-/**
- * MCP 管理面板：顶层「MCP 管理」Tab 下的三个子页签容器。
- * 作者 ddj 2026年08月27号
- * @param {object[]} servers 全局 MCP 服务列表
- * @param {object[]} projects 项目及其项目级 MCP 列表
- * @param {string} busy 正在执行的操作标识
- * @param {object} draft 新增表单草稿
- * @param {Function} edit 草稿字段变更回调
- * @param {Function} resetDraft 清空草稿回调
- * @author ddj 2026年10月08号
- */
-function McpManagePanel(props) {
-  const { projects, busy, draft, edit, resetDraft, saveGlobal, saveProject } = props
-  const [mcpTab, setMcpTab] = React.useState('mine')
-  const [showForm, setShowForm] = React.useState(false)
-  const [projectForm, setProjectForm] = React.useState(null)
-  const [selectedPath, setSelectedPath] = React.useState('')
-
-  React.useEffect(() => {
-    if (!projects.length) {
-      setSelectedPath('')
-      return
-    }
-    if (!projects.some((project) => project.workspacePath === selectedPath)) setSelectedPath(projects[0].workspacePath)
-  }, [projects, selectedPath])
-
-  /** @author ddj 2026年10月08号 @description Close the successful global form. */
-  const closeGlobalForm = () => setShowForm(false)
-  /** @author ddj 2026年10月08号 @description Close the successful project form. */
-  const closeProjectForm = () => setProjectForm(null)
-  /** @author ddj 2026年10月08号 @param project Target project. @description Open a project draft only when idle. */
-  const addProject = (project) => {
-    if (busy) return
-    resetDraft?.()
-    setShowForm(false)
-    setProjectForm({ workspacePath: project.workspacePath, title: project.title })
-  }
-  /** @author ddj 2026年10月08号 @description Open a global draft only when idle. */
-  const addGlobal = () => {
-    if (busy) return
-    resetDraft?.()
-    setProjectForm(null)
-    setShowForm(true)
-  }
-
-  const body = manageBody(props, mcpTab, selectedPath, setSelectedPath, addProject)
-
-  const form = showForm
-    ? React.createElement(McpForm, { title: '添加全局 MCP', draft, busy, edit, save: () => saveGlobal(closeGlobalForm), close: closeGlobalForm })
-    : projectForm
-      ? React.createElement(McpForm, { project: true, title: '添加项目 MCP · ' + projectForm.title, draft, busy, edit, save: () => saveProject(projectForm.workspacePath, closeProjectForm), close: closeProjectForm })
-      : null
-  return React.createElement(React.Fragment, null,
-    React.createElement('div', { className: 'vsm-mcp-subhead' },
-      React.createElement('nav', { className: 'vsm-mcp-subtabs' }, MCP_TABS.map((item) => React.createElement('button', { key: item.id, className: mcpTab === item.id ? 'active' : '', onClick: () => setMcpTab(item.id) }, item.label))),
-      React.createElement('button', { className: 'vsm-primary vsm-small', disabled: !!busy, onClick: addGlobal }, '+ 添加全局 MCP'),
-    ),
-    body,
-    form,
-  )
-}
-
-/** @private @author ddj 2026年10月08号 @param props Current view and actions. @param tab Selected MCP subtab. @param path Selected project. @param select Project setter. @param add Project form opener. @returns Selected global/project/market content. */
-function manageBody(props, tab, path, select, add) {
-  const { servers, projects, busy, refreshGlobal, toggleGlobal, removeGlobal, refreshProject, toggleProject, removeProject } = props
-  if (tab === 'market') return React.createElement('div', { className: 'vsm-mcp-empty' }, 'MCP 市场暂未接入')
-  if (tab !== 'projects') {
-    return servers.length
-      ? servers.map((server) => React.createElement(ServerCard, { key: server.id, server, busy, onRefresh: refreshGlobal, onToggle: toggleGlobal, onRemove: removeGlobal }))
-      : React.createElement('div', { className: 'vsm-mcp-empty' }, '还没有配置全局 MCP')
-  }
-  if (!projects.length) return React.createElement('div', { className: 'vsm-mcp-empty' }, '还没有项目')
-  const project = projects.find((item) => item.workspacePath === path)
-  return React.createElement(React.Fragment, null,
-    React.createElement(ProjectPicker, { projects, value: path, onChange: select }),
-    project ? React.createElement(ProjectGroup, { project, busy, onAdd: add, onRefresh: refreshProject, onToggle: toggleProject, onRemove: removeProject, onConnect: props.connectProject, onPolicy: props.policyProject }) : React.createElement('div', { className: 'vsm-mcp-empty' }, '请选择项目'),
-  )
-}
-
-//region MCP page state and locked actions
-/** @private @author ddj 2026年10月08号 @returns Mounted controller reference and its published view. */
-function useMcpState() {
-  const ref = React.useRef(null)
-  const [view, setView] = React.useState({ servers: [], projects: [], loading: true, busy: '', error: '' })
-  /** @author ddj 2026年10月08号 @description Subscribe to document visibility and initialize MCP data. @returns Unmount cleanup. */
-  const mount = () => {
-    const state = new McpState(rpc, setView)
-    ref.current = state
-    /** @author ddj 2026年10月08号 @description Gate snapshots on actual document visibility. */
-    const visibility = () => state.setVisible(document.visibilityState === 'visible')
-    /** @author ddj 2026年10月08号 @description Stop controller and remove page listener. */
-    const cleanup = () => {
-      document.removeEventListener('visibilitychange', visibility)
-      state.dispose()
-      if (ref.current === state) ref.current = null
-    }
-    visibility()
-    document.addEventListener('visibilitychange', visibility)
-    void state.load()
-    return cleanup
-  }
-  React.useEffect(mount, [])
-  return { ref, view }
-}
-
-/** @private @author ddj 2026年10月08号 @param state Mounted controller. @param id Server identity. @param method Mutation RPC. @param args Request fields. @returns Locked completion. */
-function globalAction(state, id, method, args) {
-  /** @author ddj 2026年10月08号 @returns Global mutation result. */
-  const request = () => rpc(method, args)
-  /** @author ddj 2026年10月08号 @param result Global mutation result. @description Apply only successful mutation to the latest controller view. */
-  const commit = (result) => {
-    state.view.servers = method === 'mcp.remove'
-      ? state.view.servers.filter((server) => server.id !== id)
-      : state.view.servers.map((server) => server.id === id ? result.server : server)
-  }
-  return state?.mutate(id, request, commit)
-}
-
-/** @private @author ddj 2026年10月08号 @param state Mounted controller. @param path Project path. @param name Server identity. @param method Mutation RPC. @param extra Optional request fields. @returns Locked completion. */
-function projectAction(state, path, name, method, extra = {}) {
-  /** @author ddj 2026年10月08号 @returns Project mutation result. */
-  const request = () => rpc(method, { workspacePath: path, serverName: name, ...extra })
-  /** @author ddj 2026年10月08号 @param result Project mutation result. @description Replace project in the current view. */
-  const commit = (result) => {
-    state.view.projects = state.view.projects.map((project) => project.workspacePath === path ? result.project : project)
-  }
-  return state?.mutate(path + ':' + name, request, commit)
-}
-
-/** @private @author ddj 2026年10月08号 @param ref Mounted controller reference. @returns Global/project card actions sharing a synchronous lock. */
-function cardActions(ref, getSession) {
-  /** @author ddj 2026年10月08号 @param id Global identity. @returns Locked refresh. */
-  const refreshGlobal = (id) => globalAction(ref.current, id, 'mcp.refresh', { id })
-  /** @author ddj 2026年10月08号 @param server Current configuration. @returns Locked enable change. */
-  const toggleGlobal = (server) => globalAction(ref.current, server.id, 'mcp.toggle', { id: server.id, enabled: !server.enabled })
-  /** @author ddj 2026年10月08号 @param id Global identity from ServerCard. @returns Confirmed locked deletion. */
-  const removeGlobal = (id) => !ref.current?.view.busy && window.confirm('确认删除此 MCP 服务？') && globalAction(ref.current, id, 'mcp.remove', { id })
-  /** @author ddj 2026年10月08号 @param project Project. @param server Configuration. @returns Locked refresh. */
-  const refreshProject = (project, server) => projectAction(ref.current, project.workspacePath, server.serverName, 'mcp.projectRefresh')
-  /** @author ddj 2026年10月08号 @param project Project. @param server Configuration. @returns Locked enable change. */
-  const toggleProject = (project, server) => projectAction(ref.current, project.workspacePath, server.serverName, 'mcp.projectToggle', { enabled: !server.enabled })
-  /** @author ddj 2026年10月08号 @param project Project. @param server Configuration. @returns Confirmed locked deletion. */
-  const removeProject = (project, server) => !ref.current?.view.busy && window.confirm('确认删除此项目的 MCP「' + server.serverName + '」？') && projectAction(ref.current, project.workspacePath, server.serverName, 'mcp.projectRemove')
-  /** @author ddj 2026年10月20号 @param project Owner workspace. @param server Enabled service. @returns Explicit connection for an already-active current session. */
-  const connectProject = (project, server) => {
-    const sessionId = getSession?.()
-    if (!sessionId) return ref.current?.mutate('connect', async () => ({ ok: false, error: '请先打开此项目的活跃会话' }), () => undefined)
-    return projectAction(ref.current, project.workspacePath, server.serverName, 'mcp.projectConnect', { sessionId })
-  }
-  /** @author ddj 2026年10月20号 @param project Owner. @param server Masked editable config. @param policy Explicit user strategy. @returns Serialized strategy persistence. */
-  const policyProject = (project, server, policy) => projectAction(ref.current, project.workspacePath, server.serverName, 'mcp.projectSave', { config: server.config, policy })
-  return { refreshGlobal, toggleGlobal, removeGlobal, refreshProject, toggleProject, removeProject, connectProject, policyProject }
-}
-
-/** @private @author ddj 2026年10月08号 @param state Controller. @param draft Editable fields. @param setDraft Draft setter. @param path Optional project target. @param close Success-only close callback. @returns Locked save, validation included. */
-function saveDraft(state, draft, setDraft, path, close) {
-  /** @author ddj 2026年10月08号 @returns Validated save result. @throws Malformed arguments/headers. */
-  const request = () => {
-    const config = configOf(draft)
-    return path === null ? rpc('mcp.save', { config }) : rpc('mcp.projectSave', { workspacePath: path, serverName: config.serverName, config, policy: parseMcpPolicy({ startup: draft.startup, sharing: draft.sharing, startupTimeoutMs: Number(draft.startupTimeoutMs) }) })
-  }
-  /** @author ddj 2026年10月08号 @param result Save result. @description Update current view and only then reset/close the form. */
-  const commit = (result) => {
-    if (path !== null) state.view.projects = state.view.projects.map((project) => project.workspacePath === path ? result.project : project)
-    else {
-      const servers = state.view.servers
-      state.view.servers = servers.some((server) => server.id === result.server.id)
-        ? servers.map((server) => server.id === result.server.id ? result.server : server) : servers.concat(result.server)
-    }
-    setDraft(EMPTY)
-    close()
-  }
-  return state?.mutate(path === null ? 'save' : 'project-save', request, commit)
-}
-//endregion
-
-/** @public @author ddj 2026年10月08号 @param props Settings integrations. @returns MCP management page with visible-tab-only snapshot polling. */
+/** @public @author ddj 2026年10月08号 / 2026年11月30号 @param props Settings integrations. @returns 设置页六个页签；MCP 页签渲染官方连接器映射。 */
 export function McpSettings(props) {
   const openerRegistry = props?.openerRegistry ?? { list: () => [] }
-  const compatSummary = props?.compatSummary ?? (() => [])
   const getShortcuts = props?.getShortcuts ?? (() => null)
-  const { ref, view } = useMcpState()
-  const { servers, projects, loading, busy, error } = view
+  // 接管结论由 host 的 mcp.official 给：先按缓存值渲染，闸门解析完再刷新一次。
+  const readOfficial = () => props?.getOfficial?.() ?? { official: true, version: '', pending: false }
+  const [official, setOfficial] = React.useState(readOfficial)
+  React.useEffect(() => {
+    setOfficial(readOfficial())
+    return props?.onOfficialChange?.(() => setOfficial(readOfficial()))
+  }, [])
   const [tab, setTab] = React.useState('general')
-  const [draft, setDraft] = React.useState(EMPTY)
-  /** @author ddj 2026年10月08号 @description Select polling scope and invalidate late responses on tab leave. @returns Tab cleanup. */
-  const selectTab = () => {
-    const state = ref.current
-    state?.setActive(tab === 'mcp')
-    /** @author ddj 2026年10月08号 @description Cancel reads on tab switch. */
-    const cleanup = () => state?.setActive(false)
-    return cleanup
-  }
-  React.useEffect(selectTab, [tab])
-  const { refreshGlobal, toggleGlobal, removeGlobal, refreshProject, toggleProject, removeProject, connectProject, policyProject } = cardActions(ref, props?.getMcpSession)
-  /** @author ddj 2026年10月08号 @param close Success-only close callback. @returns Global save completion. */
-  const saveGlobal = (close) => saveDraft(ref.current, draft, setDraft, null, close)
-  /** @author ddj 2026年10月08号 @param path Target project. @param close Success-only close callback. @returns Project save completion. */
-  const saveProject = (path, close) => saveDraft(ref.current, draft, setDraft, path, close)
-  /** @author ddj 2026年10月08号 @param key Draft field. @param value User input. @description Keep draft edits unavailable during a save. */
-  const edit = (key, value) => { if (!ref.current?.view.busy) setDraft((old) => ({ ...old, [key]: value })) }
-  /** @author ddj 2026年10月08号 @description Reset the draft when no mutation is pending. */
-  const resetDraft = () => { if (!ref.current?.view.busy) setDraft(EMPTY) }
   let body
-  if (tab === 'mcp' && loading) body = React.createElement('div', { className: 'vsm-mcp-empty' }, '正在读取 MCP 服务…')
-  else if (tab === 'general') body = React.createElement(React.Fragment, null,
+  if (tab === 'general') body = React.createElement(React.Fragment, null,
     React.createElement(SettingGroup, { title: '新对话', description: '新开的对话默认用哪种模式。' },
       React.createElement(ModeSettings, null)),
     React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['fileopen', 'shortcuts'] }))
   else if (tab === 'editor') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['editor', 'native', 'interaction', 'capture'] })
   else if (tab === 'integrations') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install', 'svn', 'integration'] })
-  else if (tab === 'mcp') body = React.createElement(McpManagePanel, { servers, projects, busy, draft, edit, resetDraft,
-    saveGlobal, saveProject, connectProject, policyProject,
-    refreshGlobal, toggleGlobal, removeGlobal, refreshProject, toggleProject, removeProject })
+  else if (tab === 'mcp') body = officialBody(props, official)
   else if (tab === 'language') body = React.createElement(React.Fragment, null,
     React.createElement(LspSettings, null),
     React.createElement(AiSettings, null))
   else body = React.createElement(React.Fragment, null,
     React.createElement(PerfSettings, null),
-    React.createElement(CompatSection, { getSummary: compatSummary }),
     React.createElement(UniverCacheSettings, { getSession: props?.getMcpSession ?? (() => undefined) }))
   return React.createElement('section', { className: 'vsm-mcp-page' },
     React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、新对话模式与系统集成。'))),
@@ -861,37 +512,27 @@ export function McpSettings(props) {
         'aria-controls': 'vsm-settings-content',
         onClick: () => setTab(item.id),
       }, React.createElement(item.icon, { size: 13 }), React.createElement('span', null, item.label)))),
-    tab === 'mcp' && React.createElement(SettingNotice, { message: error, error: true }),
     React.createElement('div', { className: 'vsm-settings-content', id: 'vsm-settings-content' }, body),
   )
 }
 
-/** @private @author ddj 2026年10月08号 @param props Draft, shared busy lock, edit/save/close callbacks. @returns Lossless argument/header form; failed save stays open. */
-function McpForm({ title, draft, busy, edit, save, close, project }) {
-  /** @author ddj 2026年10月08号 @param key Draft field. @returns Short input change callback. */
-  const change = (key) => (event) => edit(key, event.target.value)
-  /** @author ddj 2026年10月08号 @param key Draft field. @param placeholder Input hint. @returns Disabled-while-busy input. */
-  const input = (key, placeholder) => React.createElement('input', { disabled: !!busy, value: draft[key], onChange: change(key), placeholder })
-  /** @author ddj 2026年10月08号 @param key Draft field. @returns Disabled-while-busy text area. */
-  const textarea = (key) => React.createElement('textarea', { disabled: !!busy, value: draft[key], onChange: change(key) })
-  const fields = draft.transport === 'stdio' ? React.createElement(React.Fragment, null,
-    React.createElement('label', null, '命令', input('command', 'npx')),
-    React.createElement('label', null, '参数（JSON string[] 或每行一个；保留空格，空参数用 JSON）', textarea('args')),
-    React.createElement('label', null, '工作目录（可选）', input('cwd', '')),
-  ) : React.createElement(React.Fragment, null,
-    React.createElement('label', null, 'URL', input('url', 'http://localhost:3000/mcp')),
-    React.createElement('label', null, '请求头（每行 key=value，键不可重复）', textarea('headers')),
-  )
-  return React.createElement('div', { className: 'vsm-mcp-modal' }, React.createElement('div', { className: 'vsm-mcp-dialog' },
-    React.createElement('h3', null, title),
-    React.createElement('label', null, '名称', input('serverName', '例如 codegraph')),
-    React.createElement('label', null, '传输方式', React.createElement('select', { disabled: !!busy, value: draft.transport, onChange: change('transport') }, React.createElement('option', { value: 'stdio' }, 'stdio'), React.createElement('option', { value: 'streamable-http' }, 'streamable-http'))),
-    fields,
-    project && React.createElement('label', null, '启动策略', React.createElement('select', { disabled: !!busy, value: draft.startup, onChange: change('startup') }, React.createElement('option', { value: 'on-demand' }, '按需启动（默认）'), React.createElement('option', { value: 'background' }, '后台预热'))),
-    project && React.createElement('label', null, '连接模式', React.createElement('select', { disabled: !!busy, value: draft.sharing, onChange: change('sharing') }, React.createElement('option', { value: 'agent' }, '逐会话隔离（默认）'), React.createElement('option', { value: 'workspace' }, '工作区共享（共享服务内部状态）'))),
-    project && React.createElement('label', null, '初始化预算（毫秒，1000–300000）', input('startupTimeoutMs', '60000')),
-    React.createElement('label', null, '工具加载（DSH 0.2.3+）', React.createElement('select', { disabled: !!busy, value: draft.toolLoading ?? 'eager', onChange: change('toolLoading') }, React.createElement('option', { value: 'eager' }, '随连接加载（默认）'), React.createElement('option', { value: 'on-demand' }, '按需加载（省上下文）'))),
-    project && React.createElement('small', null, '新对话不等待连接。共享必须确认服务适合共享状态；不为 CodeGraph 自动启用。'),
-    React.createElement('div', { className: 'vsm-mcp-dialog-actions' }, React.createElement('button', { disabled: !!busy, onClick: close }, '取消'), React.createElement('button', { className: 'vsm-primary', disabled: !!busy, onClick: save }, '保存配置')),
-  ))
+/**
+ * MCP 页签内容：官方连接器映射面板；缺状态通道时退回手动路径说明，不留白屏。
+ * @private @author ddj 2026年11月30号
+ * @param props 设置页入参（含 openConnectors / officialStore / close）
+ * @param official 接管视图
+ * @returns 映射面板或降级说明
+ */
+function officialBody(props, official) {
+  if (!props?.officialStore) {
+    return React.createElement(SettingNotice, {
+      message: 'MCP 已由官方连接器接管：请在左侧栏「插件」→「连接器」中配置（本页状态通道不可用）。',
+    })
+  }
+  return React.createElement(OfficialMcpPanel, {
+    version: official.version,
+    store: props.officialStore,
+    openConnectors: props.openConnectors ?? (() => false),
+    closeSettings: props.close,
+  })
 }

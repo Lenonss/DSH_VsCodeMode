@@ -9,7 +9,8 @@
  * 处理器把字节复制到 `plans/<slug>/assets/`（作者页可引用），并把路径写进送给模型的任务消息。
  * @author ddj 2026年11月25号
  */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join } from 'node:path'
 import { cwdOfSession, type Ctx } from './store.js'
 import { attachmentLines, slugFromTask, stageAttachments } from './htmlPlanAttachments.js'

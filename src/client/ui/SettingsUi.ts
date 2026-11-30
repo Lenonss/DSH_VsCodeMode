@@ -8,7 +8,9 @@ interface SettingRowProps {
   label: string
   description?: string
   kind?: SettingRowKind
-  children: ReactElement<{ id?: string; 'aria-describedby'?: string }>
+  // React 19 把 ReactElement 的默认 props 由 any 收紧为 unknown：这里按"任意可加
+  // id / aria-describedby 的控件"接收，避免每个调用方的返回注解都得对齐同一份形状。
+  children: ReactElement<Record<string, unknown>>
 }
 
 interface SettingGroupProps {

@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
+import { mkdir, readFile, rename, unlink } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { assetsDirOf, PLUGIN_ID } from './paths.js'

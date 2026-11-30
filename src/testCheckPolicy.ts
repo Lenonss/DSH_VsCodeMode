@@ -9,7 +9,8 @@
  * @author ddj 2026年11月25号
  */
 import { readFileSync, statSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join } from 'node:path'
 import { DEFAULT_TEST_POLICY, POLICY_MAX_BYTES } from './shared/testCheckPolicyDefault.js'
 import { TEST_CHECK_BASE_DIR } from './shared/testCheck.js'

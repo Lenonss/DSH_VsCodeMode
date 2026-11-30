@@ -100,7 +100,7 @@ describe('plugin HTTP admission', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
-  it('dispatches the existing single-segment compat method', async () => {
+  it('forwards a single-segment method name unchanged', async () => {
     const { routes, dispatch } = setup()
     const { res, output } = response()
     await routes.get('/edrv/rpc')!.handler(request('{"method":"compat","args":{}}'), res)

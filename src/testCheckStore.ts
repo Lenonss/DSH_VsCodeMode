@@ -10,7 +10,8 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, statSync, watch, type Dirent, type FSWatcher } from 'node:fs'
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join, resolve } from 'node:path'
 import { log } from './log.js'
 import {

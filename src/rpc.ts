@@ -22,7 +22,8 @@ import {
   resolveTargetIn,
   saveBucket,
 } from './store.js'
-import { cp, mkdir, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
+import { cp, mkdir, readFile, rename, rm, stat, readdir } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { basename, dirname, join } from 'node:path'
 import { archiveEntryFor, markDecision, recordResolved, reconstructOriginal } from './model.js'
 import { clearRevertState, listArchives, pageArchives, readArchives, revertState, setRevertState, startReverts } from './archiveDb.js'
@@ -44,16 +45,13 @@ import { rulesList, rulesRead, rulesRemove, rulesSave, rulesToggle } from './rul
 import { listSkillCatalog } from './skillCatalog.js'
 import { isSnippetFilePath, snippetsEntries, snippetsList, snippetsRead, snippetsRemove, snippetsSave } from './snippets.js'
 import { patchLauncher, readQuickMenu, saveQuickMenu } from './quickMenu.js'
-import { runtimeOf } from './mcpRuntime.js'
-import { listMcp, refreshMcp, removeMcp, saveMcp, toggleMcp } from './mcp.js'
 import { managerPort } from './mcpManagerBridge.js'
-import { listProjects, projectRefresh, projectRemove, projectSave, projectToggle, mcpSnapshot } from './mcpProject.js'
+import { officialMcpInfo } from './officialMcp.js'
 import { normalizeFileOpenTool, FILE_OPEN_DEFAULT, FILE_OPEN_SETTINGS_NS, sectionOf, updateSection } from './fileOpenSettings.js'
 import { INTEGRATION_BASE_DEFAULT } from './shared/integration.js'
 import { shellMenuRegister, shellMenuRemove, shellMenuStatus } from './integrate.js'
 import { unityAdd, unityInstall, unityList, unityRemove } from './unityBridge.js'
 import { ackPending, handoffOpen, pendingState, pollPending } from './externalHandoff.js'
-import { buildReport } from './compat.js'
 import { findProfileDir, readDevForm, setDevForm } from './devForm.js'
 import { checkUpdate, startSelfUpdate } from './selfUpdate.js'
 import { readPresetDefault, setPresetDefault } from './presetDefault.js'
@@ -1575,55 +1573,6 @@ export function buildHandlers(
       if ('err' in r) return { ok: false, error: r.err }
       return { ok: true, from: r.from, to: r.to }
     },
-    'mcp.list': async () => ({ ok: true, ...listMcp(ctx) }),
-    'mcp.snapshot': async () => ({ ok: true, ...mcpSnapshot(ctx) }),
-    'mcp.sessionSnapshot': async () => ({ ok: true, ...runtimeOf(ctx).sessionSnapshot() }),
-    'mcp.save': async (args) => {
-      try { return { ok: true, server: await saveMcp(ctx, args.config) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.remove': async (args) => {
-      try { await removeMcp(ctx, args.id); return { ok: true } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.toggle': async (args) => {
-      try { return { ok: true, server: await toggleMcp(ctx, args.id, args.enabled) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.refresh': async (args) => {
-      try { return { ok: true, server: await refreshMcp(ctx, args.id) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.projects': async () => {
-      try { return { ok: true, ...await listProjects(ctx) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.projectConnect': async (args) => {
-      const runtime = runtimeOf(ctx)
-      const agent = [...runtime.agents.keys()].find((owner) => owner.session?.id === args.sessionId)
-      if (!agent || runtime.workspace(agent) !== args.workspacePath) return { ok: false, error: '请先打开此项目的活跃会话；不会激活历史会话' }
-      try {
-        await runtime.connect(agent, args.serverName)
-        const project = mcpSnapshot(ctx).projects.find((item) => item.workspacePath === args.workspacePath)!
-        return { ok: true, project }
-      } catch { return { ok: false, error: '项目 MCP 连接失败，请查看会话状态和 Host 日志' } }
-    },
-    'mcp.projectSave': async (args) => {
-      try { return { ok: true, project: await projectSave(ctx, args.workspacePath, args.serverName, args.config, args.policy) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.projectRemove': async (args) => {
-      try { return { ok: true, project: await projectRemove(ctx, args.workspacePath, args.serverName) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.projectToggle': async (args) => {
-      try { return { ok: true, project: await projectToggle(ctx, args.workspacePath, args.serverName, args.enabled) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
-    'mcp.projectRefresh': async (args) => {
-      try { return { ok: true, project: await projectRefresh(ctx, args.workspacePath, args.serverName) } }
-      catch (error) { return { ok: false, error: String(error) } }
-    },
     // 官方 mcpManager 控制面（0.2.3+）：只读状态 + 委派授权/重启/探测，凭据不进插件
     'mcp.manager.views': async () => {
       const port = managerPort(ctx as never)
@@ -1648,6 +1597,11 @@ export function buildHandlers(
     'mcp.manager.signout': async (args) => {
       try { await managerPort(ctx as never).signOut(args.name); return { ok: true } }
       catch (error) { return { ok: false, error: String(error) } }
+    },
+    // 官方 MCP 接管信息：客户端据此显示官方连接器映射（版本仅用于展示）
+    'mcp.official': async () => {
+      const info = await officialMcpInfo()
+      return { ok: true, version: info.version, official: info.official }
     },
     'vscode.fileOpenSettingsGet': async () => {
       const settings = ctx.get('settings')
@@ -1677,7 +1631,6 @@ export function buildHandlers(
       const value = section?.value as { fileOpenTool?: unknown } | undefined
       return { ok: true, fileOpenTool: normalizeFileOpenTool(value?.fileOpenTool), integrationBaseUrl: await integrationBaseUrlOf(ctx), revision: section?.revision }
     },
-    'compat': async () => ({ ok: true, report: await buildReport(ctx) }),
     'vscode.devFormGet': async () => ({ ok: true, devForm: readDevForm(ctx) }),
     'vscode.devFormSet': async (args) => {
       try {

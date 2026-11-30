@@ -7,6 +7,7 @@
  */
 
 import { appUrl } from '../shared/appUrl.js'
+import { normalizeWsPath } from './state/scopeStore.js'
 
 /** 文件引用可选的行区间（选中内容用）。 */
 export interface RefRange {
@@ -438,15 +439,60 @@ function rpcOk(res: unknown): { ok: boolean; value?: unknown } {
 }
 
 /**
+ * 按已注册工作区反查工作区 id（路径口径与编辑区作用域键一致：`normalizeWsPath`）。
+ *
+ * 只给 `cwd` 建会话时网关不会挂载工作区（`session/create` 的 workspaceId 与 cwd 互斥，
+ * 传哪个走哪条），会话因此不进任何工作区的 sessionIds，侧栏只能落到「未分组」。
+ * 这里先按路径命中已有工作区，命中就改传 workspaceId。
+ *
+ * 只认路径完全相同：Host 侧 `attachSession` 要求会话 header.cwd 等于工作区路径，
+ * 传 workspaceId 会让网关把会话 cwd 取成工作区路径；若 `cwd` 只是工作区的子目录，
+ * 硬挂会把工作目录抬到工作区根，副作用大于收益，故不匹配、继续只传 cwd。
+ * @author ddj 2026年11月30号
+ * @param ctx 客户端服务上下文
+ * @param cwd 目标工作区目录
+ * @returns 命中的工作区 id；未注册/不可用返回 undefined
+ */
+export function workspaceIdOf(ctx: CtxLike, cwd: string | undefined): string | undefined {
+  const key = normalizeWsPath(cwd)
+  if (!key) return undefined
+  try {
+    const workspaces = ctx.get('workspaces') as
+      | { list?: { getSnapshot?: () => { items?: Array<{ workspaceId?: unknown; path?: unknown }> } } }
+      | undefined
+    const items = workspaces?.list?.getSnapshot?.()?.items ?? []
+    for (const item of items) {
+      const id = item?.workspaceId
+      if (typeof id !== 'string' || !id) continue
+      if (normalizeWsPath(typeof item?.path === 'string' ? item.path : undefined) === key) return id
+    }
+  } catch { /* 服务面缺失：调用方回退 cwd */ }
+  return undefined
+}
+
+/**
+ * 组装 session/create 载荷：工作区与 cwd 互斥（同传会被网关拒绝）。
+ * @author ddj 2026年11月30号
+ * @param workspaceId 已命中的工作区 id
+ * @param cwd 工作区目录（无工作区时使用）
+ * @returns 载荷；两者都缺时为空对象
+ */
+function createPayloadOf(workspaceId: string | undefined, cwd: string | undefined): { workspaceId?: string; cwd?: string } {
+  if (workspaceId) return { workspaceId }
+  return cwd ? { cwd } : {}
+}
+
+/**
  * wire 直调 session/create（主路径）：ClientRequest 信封 → ServerResponse.result（RpcResult 形态）。
  * 契约以当前安装版 dsh-host-apiproxy 为准（api/sessions.d.ts「Method signatures are the
- * source of truth」）：`create({cwd}) → {sessionId}`；信封 = `{type:'client-request', rpcId,
+ * source of truth」）：`create({workspaceId}|{cwd}) → {sessionId}`；信封 = `{type:'client-request', rpcId,
  * method, payload}` → `{result: {ok:true, value:{sessionId}} | {ok:false, error}}`。
  * @author ddj 2026年09月23号
- * @param cwd 新会话工作区目录
+ * @author ddj 2026年11月30号（优先带 workspaceId，避免建出未分组会话）
+ * @param payload 建会话载荷（workspaceId 或 cwd，互斥）
  * @returns 新会话 id（失败空串）
  */
-async function apiSessionCreate(cwd: string | undefined): Promise<string> {
+async function apiSessionCreate(payload: { workspaceId?: string; cwd?: string }): Promise<string> {
   const res = await fetch(appUrl(SESSION_CREATE_PATH), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -454,7 +500,7 @@ async function apiSessionCreate(cwd: string | undefined): Promise<string> {
       type: 'client-request',
       rpcId: mintRpcId(),
       method: 'session/create',
-      payload: cwd ? { cwd } : {},
+      payload,
     }),
   })
   const json = await res.json().catch(() => null) as { result?: { ok?: boolean; value?: { sessionId?: unknown } } } | null
@@ -508,20 +554,31 @@ async function httpTaskResult(sessionId: string, text: string, mode: TaskSendMod
  * 新建独立会话承载旁路任务（02-deep-session-prompt：深度分析不污染当前对话）。
  * 优先公开 sessions.create；旧 Host 按能力选择 remote 或 wire，调用后不换通道重试。
  * 受理状态不明时返回 ok:false，不重复创建会话。
+ *
+ * 载荷一律先按 cwd 反查已注册工作区，命中就传 `workspaceId`：只传 `cwd` 的会话不会进
+ * 任何工作区的 sessionIds，侧栏只能显示在「未分组」里（且重启也不会自愈）。
  * @author ddj 2026年10月28号
  * @author ddj 2026年09月23号
+ * @author ddj 2026年11月30号（改传 workspaceId，修未分组）
  * @param ctx 客户端服务上下文（remote.session + sessions，仅回落用）
  * @param cwd 新会话工作区目录（与当前会话同工作区）
+ * @param knownWorkspaceId 调用方已知的工作区 id（优先于按 cwd 反查）
  * @returns 新会话结果（含 id）
  */
-export async function newDraftSession(ctx: CtxLike, cwd: string | undefined): Promise<DraftSessionResult> {
+export async function newDraftSession(
+  ctx: CtxLike,
+  cwd: string | undefined,
+  knownWorkspaceId?: string,
+): Promise<DraftSessionResult> {
+  const workspaceId = knownWorkspaceId || workspaceIdOf(ctx, cwd)
+  const payload = createPayloadOf(workspaceId, cwd)
   // 主路径：client store manager 面（官方 connectWorkspace 同链路）——create 自带 store upsert，
   // 「on resolution the child is in the list store and open() can target it」；
   // wire 直调虽能建会话但 store 无感，故只作最后兜底。
   try {
-    const sessions = ctx.get('sessions') as { create?: (opts?: { cwd?: string }) => unknown } | undefined
+    const sessions = ctx.get('sessions') as { create?: (opts?: { workspaceId?: string; cwd?: string }) => unknown } | undefined
     if (typeof sessions?.create === 'function') {
-      const created = await sessions.create(cwd ? { cwd } : undefined)
+      const created = await sessions.create(Object.keys(payload).length ? payload : undefined)
       const id = typeof created === 'string' && created ? created
         : typeof (created as { id?: unknown } | null)?.id === 'string' ? (created as { id: string }).id
         : typeof (created as { sessionId?: unknown } | null)?.sessionId === 'string' ? (created as { sessionId: string }).sessionId
@@ -537,7 +594,6 @@ export async function newDraftSession(ctx: CtxLike, cwd: string | undefined): Pr
     // Legacy Hosts select one known transport; never retry a non-idempotent create.
     const remote = ctx.get('remote.session') as { create?: (req: unknown) => Promise<unknown> } | undefined
     if (typeof remote?.create === 'function') {
-      const payload = cwd ? { cwd } : {}
       const receipt = rpcOk(await remote.create(slotArg(payload)))
       const created = receipt.value as { sessionId?: unknown } | undefined
       if (receipt.ok && typeof created?.sessionId === 'string') return { ok: true, id: created.sessionId }
@@ -546,7 +602,7 @@ export async function newDraftSession(ctx: CtxLike, cwd: string | undefined): Pr
   } catch { return { ok: false } }
   // 回落 2：wire 直调（创建成功但 store 无感，open 切换不保证；任务发送仍可用）
   try {
-    const id = await apiSessionCreate(cwd)
+    const id = await apiSessionCreate(payload)
     if (id) return { ok: true, id }
   } catch { /* 全部失败：调用方降级 */ }
   return { ok: false }
@@ -564,7 +620,7 @@ export interface AddToConversation {
   /** 追加纯文本（AI 深度分析任务等长文本注入；插到当前光标，失败不整篇重建）。 */
   appendText(sessionId: string | undefined, text: string): Promise<AddOutcome>
   /** 新建独立会话并切换（旁路任务隔离；失败 ok:false 供降级回当前对话）。 */
-  startDraftSession(cwd?: string): Promise<DraftSessionResult>
+  startDraftSession(cwd?: string, workspaceId?: string): Promise<DraftSessionResult>
   /** Historical compatibility result, not proof that a task was accepted. */
   sendTask(sessionId: string | undefined, text: string): Promise<boolean>
   /**
@@ -721,10 +777,11 @@ export function createAddToConversation(ctx: CtxLike): AddToConversation {
    * @author ddj 2026年10月28号
    * @author ddj 2026年09月23号
    * @param cwd 新会话工作区目录（与当前会话同工作区）
+   * @param workspaceId 调用方已知的工作区 id（缺省按 cwd 反查）
    * @returns 新会话结果（失败供降级）
    */
-  const startDraftSession: AddToConversation['startDraftSession'] = async (cwd) => {
-    const result = await newDraftSession(ctx, cwd)
+  const startDraftSession: AddToConversation['startDraftSession'] = async (cwd, workspaceId) => {
+    const result = await newDraftSession(ctx, cwd, workspaceId)
     if (typeof (ctx.get('sessions') as SessionBridge | undefined)?.retain === 'function') return result
     if (result.ok && result.id) {
       try {

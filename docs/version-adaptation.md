@@ -304,3 +304,143 @@
 **本批验证**：`pnpm typecheck` 0 error；目标 15 个测试文件 228 passed / 9 skipped；
 `pnpm build` 产出 host + 5 个 chunk，`check-client-artifacts` 通过。现场验收需重启 DSH，
 见 `docs/release-0.33.0.md`。
+
+## 14. 0.48.0 对 DSH 0.2.3-alpha.3 的吸纳（第三批，2026-11-30）
+
+基线：本机运行 `@deepseek-ai/dsh@0.2.3-alpha.3`。证据取自安装树
+`D:\Application\Tools\DeepSeekHarness\node_modules\@deepseek-ai\*` 的类型声明与官方
+`docs/upgrade-guide/v0.2.3-alpha.2/*`，不是只读 release notes。
+
+**贯穿原则：版本隔离。** 新增能力一律走 `src/hostCapabilities.ts` 探测，探测不到或版本串
+不可解析时按旧能力运行；`peerDependencies` 与 `engines` 只放宽、不缩小。
+
+| 吸纳项 | 官方变更（证据） | 本插件落点 | 旧宿主行为 |
+| --- | --- | --- | --- |
+| 工具注册表换代 | `ToolsService.register(tool)` 只剩一个参数（`dsh-tools/lib/types/index.d.ts:75`）；`when`、`resolve()`、`ToolExecutor` 一并移除（`v0.2.3-alpha.2/tool-registry-roots`） | `src/claudePreset.ts`：新宿主只传定义，web 工具改由 `webRouteReady()` 按 `agent.model.current().provider` 自行判定并撤销影子 | 仍传 `{ when }`，原样 |
+| 工具提示词段并入 `ToolDefinition.guidance` | 段随注册生效，"最近作用域的决定"（`contracts.d.ts:24-49`、`index.d.ts:63-84`） | 影子定义 `guidance.text = ''`（`shadowDefOf`），并跳过旧的"注册空段"写法（`applySections(agent, entry, modern)` 早退） | 仍注册空 `tool:*` 段 |
+| React 19 客户端运行时 | 宿主提供 React 19.3，插件按 `@types/react` 19.3 编译（`v0.2.3-alpha.2/react-19-client-runtime`） | devDeps 升 `react/react-dom 19.3.1`、`@types/react(-dom) ~19.3`；修 3 处类型（`QuickMenuPickers` ref 可空、`SettingsUi` children 宽松、`ModeSettings` 返回注解）；测试认两种元素标记 | 运行时 React 由宿主模块表提供，编译期类型升级不影响旧宿主 |
+| `ctx.fs` 新增 `writeBytes` | `writeBytes(target, data, expected?, signal?, sandboxPolicy?)`（`dsh-fs/lib/types/index.d.ts:255`），本地/沙箱/SSH 原样写字节 | 新增 `src/hostWrite.ts` 门面，22 个 host 模块的 `writeFile` 改从它导入；`apply()` 里 `bindHostFs(ctx.fs)` | 无 `writeBytes` → 直接走 node:fs |
+| 长任务进度条 | 插件开发指引新增"用户等待的耗时操作要显示进度条" | 新增 `src/client/ui/progressBar.ts`（确定态 + 不确定态，带 role/aria），SVN 变更全量扫描改用不确定态 | 纯 UI，无版本依赖 |
+
+**writeBytes 的两条硬约束**（不是随手替换）：
+
+1. `flag` / `mode` 语义在文件系统服务里没有等价物，带这两项的调用**不进** `ctx.fs`
+   （`canUseHost()` 判定），仍由 node:fs 保证 `wx` 与权限位。
+2. `ctx.fs` 拒绝（工作区外、沙箱边界）时回落 node:fs 并只提示一次，写入不丢。
+
+连带取消了 `src/capture.ts` 里"刻意不走 ctx.fs"的旁路：0.2.3-alpha.3 起写穿镜像走
+`writeBytes`，远端会话里由文件系统服务负责一次推送。
+
+**已核对不适用（不改代码）**：
+
+- `forgePanel.diffBases` / `localCommits` 新增 head 参数、`reviewLists` 要带 host、
+  `ChangeRequestSummary` 去掉 closingIssues：本插件不消费 forgePanel，`src/client/officialReview.ts`
+  只碰 `ctx.forgeChanges` 与四个 slot，安装树里四个 slot 名与 `registerAnnotations` 均仍在。
+- `session-panel-indicators` / `general-settings-group-slots` / `slot-class-name-props`：
+  本插件没有注册 `conversation.session.panel.indicator`、`settings.general.item`、`contextMenu.button`、
+  `conversation.hero.brand.mark`（grep 0 命中）。
+
+**未吸纳并记录理由**：
+
+- 客户端包 import 改 `<包名>/client`：新宿主两种写法等价（官方兼容承诺），但旧宿主模块表只登记
+  包根名，换写法会让旧版客户端 require 不到。维持包根，理由写在 `tsdown.config.ts` 的 externals 注释里。
+- `forge.change-request.card.actions`（alpha.3 新增）：卡片只有 url/ref/state/headSha，本插件现有能力
+  （按路径打开、加待审）在这里没有可落地的动作，不为了占位而注册。
+- 执行环境 local/SSH 逐次选择、SQLite 会话存储、CUA、语音、侧栏对话：与编辑器语义不重叠或改动面过大。
+
+**验证范围**：`pnpm typecheck` 0 error；定向 7 个测试文件 183 passed（新增
+`hostCapabilities`、`hostWrite`，改 `peerDeps`、`officialReview`）；`pnpm build` 通过
+（host + 5 个 chunk，`check-client-artifacts` 通过）。现场验收需重启 DSH，见
+`docs/release-0.48.0.md`。
+
+## 15. 0.49.0 硬门槛与清理（2026-11-30）
+
+第 14 节的做法是"新能力 + 旧宿主原样"，代价是每个能力都要留一条旧分支。本节改成官方推荐的做法：
+声明最低 DSH 版本，让框架挡住旧宿主，然后删掉分支与报告。
+
+### 15.1 机制：`engines.dsh` 由官方两侧消费
+
+| 消费方 | 位置 | 行为 |
+| --- | --- | --- |
+| 启动闸门 | `@deepseek-ai/dsh-app-boot/src/plugin-compatibility.ts:55-94` | 有 `engines.dsh` 就只按它判（peer 不参与），不满足判 incompatible，启动时跳过并记原因 |
+| 插件管理器版本页 | `@deepseek-ai/dsh-client-ui-plugin-manager/src/client/versions.tsx:103-109` | 读同一份 `requirements`，显示 `versionsBlocked` / `versionsBlockedDetail`（「新版本需要更新 DSH · {version} 需要 {peers}，当前 DSH 为 {runtime}」）并挡住更新 |
+
+本仓库取值：`>=0.2.3-alpha.3 <0.3.0-0`。`tests/peerDeps.test.ts` 用官方口径
+（`includePrerelease: true`）断言 0.2.3-alpha.2 及以下被拦、0.2.3-alpha.3 及以上放行、0.3 起被拦。
+
+### 15.2 随门槛下线的代码
+
+| 下线项 | 落点 |
+| --- | --- |
+| 兼容性报告 | `src/compat.ts` 的 `buildReport` / `detectExternal` / `detectGuards` / `versionAdapters` / `duplicateEntries`；RPC `compat`；`src/client/compatSummary.ts`；`src/client/ui/PluginDetailSection.ts` 与其 slot 注册；设置页「兼容性」整节 |
+| 版本线对照表 | `src/dshVersion.ts` 的 `familyLabel`（14 条版本线） |
+| 预设双路径 | `src/claudePreset.ts`：只留 `register(def)` + `webRouteReady()` + `guidance.text=''`，删 `when` 与空段注册 |
+| 能力探测 | `src/hostCapabilities.ts` 只剩 `hasWriteBytes`（注册表换代探测随双路径删除） |
+
+保留：`routeConflict`（装配期路由前缀护栏）、身份常量、项目 MCP 条目 id 解析、devForm 读写、
+`hostWrite` 的 node:fs 回落（工作区外写入仍需要它）。
+
+### 15.3 本批未做（下一批，需实例验证）
+
+- **旧 MCP 栈**：`mcpRuntime`(599) / `mcpPool`(264) / `mcpBridge` / `mcpDiscover` / `mcpIsolation` /
+  `mcpProject` + 客户端 `mcpState` / `mcpSessionState` / `McpSettings` 的管理面板 + 12 个 `mcp.*`
+  RPC 与 `shared/rpc` 类型条目。门槛生效后不可达，但与设置页页签与 RPC 契约同批改动，风险高。
+- **tsdown 旧宿主样式自注入**：`styleFallbackOf` 与 `scripts/check-client-artifacts.mjs` 的
+  `FALLBACK_BEGIN/END` 断言成对存在，需同步删除并重跑构建检查。
+
+### 15.4 验证
+
+`npx tsc -p tsconfig.json --noEmit` 0 error；定向 11 个测试文件 218 passed / 8 skipped；
+`pnpm build` 通过。删除的两个测试文件（`compatSummary`、`pluginDetailSection`）随代码一并移出。
+现场验收见 `docs/release-0.49.0.md`。
+
+## 16. 0.50.0 清理：旧 MCP 栈与构建期样式回退（2026-11-30）
+
+第 15 节留下的两块"不可达但耦合深"的代码，在实例跑起来之后删掉。
+
+### 16.1 旧 MCP 栈下线
+
+| 层 | 删除 |
+| --- | --- |
+| host 模块 | `mcp.ts` / `mcpRuntime.ts`(599) / `mcpPool.ts`(264) / `mcpBridge.ts` / `mcpDiscover.ts` / `mcpIsolation.ts` / `mcpProject.ts` |
+| host 装配 | `installProjectMcp` 及其调用的 `installIsolation` / `installMcpRuntime`；`index.ts` 只留一条日志 |
+| RPC | 13 条旧方法（`mcp.list` / `mcp.snapshot` / `mcp.sessionSnapshot` / `mcp.save` / `mcp.remove` / `mcp.toggle` / `mcp.refresh` / `mcp.projects` / `mcp.projectConnect` / `mcp.projectSave` / `mcp.projectRemove` / `mcp.projectToggle` / `mcp.projectRefresh`）与 `shared/rpc` 对应类型 |
+| client | `mcpState` / `mcpSessionState` / `ui/McpSessionStatus` / `mcpForm`；`McpSettings` 的 `MCP_TABS`、`McpManagePanel`、`manageBody`、`useMcpState`、`cardActions`、`saveDraft`、`ServerCard`、`ProjectGroup`、`ProjectPicker`、`McpForm`、`filterProjects` |
+| client 装配 | `mountSessionMcp` 只挂官方台账摘要，删掉按 `mcp.official` 二选一的分支 |
+
+保留：`officialMcp.ts`（`mcp.official`）、`mcpManagerBridge.ts` / `mcpManaged.ts`、`mcp.manager.*`、
+`OfficialMcpPanel`、`shared/mcp.ts` 中官方路径仍引用的类型（`MpcConfig` / `McpPolicy` / `McpTransport`）。
+
+### 16.2 构建期样式回退删除
+
+`tsdown.config.ts` 的 `FALLBACK_BEGIN/END`、`styleFallbackOf()` 与 `registrationOf()` 里的拼接一并移除；
+`scripts/check-client-artifacts.mjs` 删 `verifyStyleFallback` / `fakeDocument` 与两条调用（顺带去掉
+重复的 `verifyMeta(root, …)`）；`tests/clientArtifacts.test.ts` 删 `fallbackOf()` fixture 与两条用例。
+现在只剩 `meta.stylesheets` 一条样式通道。
+
+### 16.3 结果
+
+| 产物 | 0.49.0 | 0.50.0 |
+| --- | --- | --- |
+| `lib/index.js` | 1,700,378 | 1,588,928 |
+| `lib/client.js` | 1,401,788 | 1,132,641 |
+| `lib/client.excel.js` | 11,600,224 | 11,384,075 |
+
+删除测试文件 6 个（`mcpForm` / `mcpIsolation` / `mcpPool` / `mcpPoolStall` / `mcpRuntime` / `mcpStatus`），
+`mcpSettings.test.ts` 由 19 条压到 6 条（保留页签可达性与官方面板 5 条）。
+
+### 16.4 接管判定与技能代际同步塌缩
+
+`engines.dsh` 已经把下限定死，`officialMcp` 的版本比较与技能代际二选一都成了恒真判断：
+
+- `src/officialMcp.ts` → 只剩 `officialMcpInfo()`（`{ version, official: true }`）；
+  `src/shared/officialMcp.ts`（常量 + 类型）删除。
+- `src/skills.ts` → 删 `SKILL_GENERATIONS` / `SkillGeneration` / `skillVisibleIn` / `currentGeneration`，
+  `listSkills(dir)` 不再按代际过滤；装配期那次 `control.invalidate()` 一并去掉。
+- `skills/dsh-vscodemode-mcp/`（旧版技能）删除，产物只带 `dsh-vscodemode-mcp-connectors`。
+
+### 16.5 验证
+
+`tsc` 0 error；定向 7 个测试文件 183 passed / 2 skipped；`pnpm build` 通过（`check-client-artifacts`
+已无回退断言）。`skills.test.ts` 的旧代际用例换成"目录只剩官方连接器版"，`officialMcp.test.ts`
+只守住"接管恒真 + 版本串"这一条契约。host 代码改动需重启 DSH 生效，手验清单见 `docs/release-0.50.0.md`。

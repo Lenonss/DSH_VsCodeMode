@@ -8,7 +8,8 @@
  * 纯函数可单测（路径编码/移出规划）；fs 操作 best-effort 返回逐项结果不抛。
  * 作者 ddj 2026-09-02
  */
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join, resolve, sep } from 'node:path'
 import { activeSummary } from './archiveDb.js'
 import { log } from './log.js'

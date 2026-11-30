@@ -11,7 +11,8 @@
  * - **不擅自解决冲突**：冲突路径单列并提示先更新，绝不顺带 resolve。
  * @author ddj 2026年11月15号
  */
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SvnChangeEntry, SvnCommitEntry, SvnCommitPlan, SvnCommitResult } from './shared/svn.js'

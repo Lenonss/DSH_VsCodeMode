@@ -7,7 +7,8 @@
  * @author ddj 2026年11月26号
  */
 import { randomBytes } from 'node:crypto'
-import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, stat } from 'node:fs/promises'
+import { writeFile } from './hostWrite.js'
 import { dirname, join, resolve } from 'node:path'
 import { skillsDirOf } from './paths.js'
 import {

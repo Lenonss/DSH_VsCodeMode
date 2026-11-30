@@ -123,7 +123,7 @@ function commitPreset(id: string, state: PresetState, apply: (patch: Partial<Pre
  * @param onChange 选择回调
  * @returns 原生 select 控件
  */
-function presetControl(options: readonly PresetOption[], state: PresetState, onChange: (id: string) => void): React.ReactElement {
+function presetControl(options: readonly PresetOption[], state: PresetState, onChange: (id: string) => void): React.ReactElement<Record<string, unknown>> {
   const disabled = state.loading || state.saving || !state.writable || options.length === 0
 
   return React.createElement('select', {

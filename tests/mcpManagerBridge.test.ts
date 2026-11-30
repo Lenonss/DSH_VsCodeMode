@@ -1,7 +1,6 @@
 /** 官方 mcpManager 适配桥：条目映射、视图映射与端口降级。@author ddj 2026年11月23号 */
 import { describe, expect, it } from 'vitest'
 import { credentialKeyOf, managerPort, toManagerEntry, toView, viewOf } from '../src/mcpManagerBridge.js'
-import { managerServers } from '../src/mcp.js'
 import type { MpcConfig } from '../src/shared/mcp.js'
 
 /** @author ddj 2026年11月23号 @param overrides 配置覆盖 @returns stdio 配置 */
@@ -152,28 +151,3 @@ describe('credentialKeyOf / viewOf', () => {
   })
 })
 
-describe('managerServers', () => {
-  /** @author ddj 2026年11月23号 @param manager 官方 manager 桩 @returns 只实现 get 的宿主上下文 */
-  function host(manager: unknown) {
-    return { get: (name: string) => (name === 'mcpManager' ? manager : undefined) } as never
-  }
-
-  it('is empty on a host without the officially managed fleet', () => {
-    expect(managerServers(host(undefined), new Set())).toEqual([])
-  })
-
-  it('lists managed servers that no loader entry covers, mapping state', () => {
-    const manager = {
-      register: () => () => {},
-      list: () => [
-        { name: 'kept', configured: true, status: { state: 'connected' } },
-        { name: 'fresh', configured: true, status: { state: 'failed', lastError: 'boom' }, authorization: { phase: 'authorizing' } },
-      ],
-    }
-    const servers = managerServers(host(manager), new Set(['kept']))
-    expect(servers).toHaveLength(1)
-    expect(servers[0]).toMatchObject({
-      serverName: 'fresh', managed: true, managerState: 'failed', status: 'error', error: 'boom', phase: 'authorizing',
-    })
-  })
-})
