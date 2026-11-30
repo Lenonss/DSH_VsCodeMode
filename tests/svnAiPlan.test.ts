@@ -400,6 +400,37 @@ describe('newDraftSession', () => {
     vi.unstubAllGlobals()
   })
 
+  it('建会话后自检：会话没进工作区 sessionIds 就打一条 warn（下次漏挂不用等侧栏发现）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sessions = { create: async () => 's-loose' }
+    const workspaces = {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { workspaceId: 'ws-pop', path: 'D:/wc', sessionIds: ['s-old'] },
+            { workspaceId: 'ws-other', path: 'D:/other', sessionIds: [] },
+          ],
+        }),
+      },
+    }
+    expect(await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/wc')).toEqual({ ok: true, id: 's-loose' })
+    expect(warn).toHaveBeenCalledWith('[dsh-vscode-mode] 会话未挂进工作区', 's-loose', 'ws-pop')
+    warn.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('建会话后自检：会话已在工作区 sessionIds 里就不打 warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sessions = { create: async () => 's-joined' }
+    const workspaces = {
+      list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-pop', path: 'D:/wc', sessionIds: ['s-joined'] }] }) },
+    }
+    expect(await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/wc')).toEqual({ ok: true, id: 's-joined' })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
   it('store 面缺失/失败回落 wire 直调（POST /api/session/create，解析 result.value.sessionId）', async () => {
     const calls: Array<{ url: string; body: unknown }> = []
     vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {

@@ -483,6 +483,30 @@ function createPayloadOf(workspaceId: string | undefined, cwd: string | undefine
 }
 
 /**
+ * 建会话后自检：带 `workspaceId` 建出的会话本应出现在该工作区的 sessionIds 里，没有就留一条 warn。
+ *
+ * 只在快照确实给出 sessionIds 数组时判断——拿不到数组（旧宿主、快照未就绪）无从判断，
+ * 宁可沉默也不放假警报。
+ * @author ddj 2026年11月30号
+ * @param ctx 客户端服务上下文
+ * @param workspaceId 建会话时用的工作区 id（为空表示没走工作区分支，不检查）
+ * @param sessionId 新建会话 id
+ * @returns 无
+ */
+function warnIfUnattached(ctx: CtxLike, workspaceId: string | undefined, sessionId: string): void {
+  if (!workspaceId) return
+  try {
+    const workspaces = ctx.get('workspaces') as
+      | { list?: { getSnapshot?: () => { items?: Array<{ workspaceId?: unknown; sessionIds?: unknown }> } } }
+      | undefined
+    const member = (workspaces?.list?.getSnapshot?.()?.items ?? []).find((it) => it?.workspaceId === workspaceId)
+    const attached = member?.sessionIds
+    if (!Array.isArray(attached)) return
+    if (!attached.includes(sessionId)) console.warn('[dsh-vscode-mode] 会话未挂进工作区', sessionId, workspaceId)
+  } catch { /* 自检失败不影响建会话结果 */ }
+}
+
+/**
  * wire 直调 session/create（主路径）：ClientRequest 信封 → ServerResponse.result（RpcResult 形态）。
  * 契约以当前安装版 dsh-host-apiproxy 为准（api/sessions.d.ts「Method signatures are the
  * source of truth」）：`create({workspaceId}|{cwd}) → {sessionId}`；信封 = `{type:'client-request', rpcId,
@@ -556,7 +580,8 @@ async function httpTaskResult(sessionId: string, text: string, mode: TaskSendMod
  * 受理状态不明时返回 ok:false，不重复创建会话。
  *
  * 载荷一律先按 cwd 反查已注册工作区，命中就传 `workspaceId`：只传 `cwd` 的会话不会进
- * 任何工作区的 sessionIds，侧栏只能显示在「未分组」里（且重启也不会自愈）。
+ * 任何工作区的 sessionIds，侧栏只能显示在「未分组」里（且重启也不会自愈）。建成后还会回读一次
+ * 工作区成员，没挂上就打一条 warn，下次再漏不用等侧栏发现。
  * @author ddj 2026年10月28号
  * @author ddj 2026年09月23号
  * @author ddj 2026年11月30号（改传 workspaceId，修未分组）
@@ -585,7 +610,10 @@ export async function newDraftSession(
         : typeof (created as { session?: { id?: unknown } } | null)?.session?.id === 'string'
           ? (created as { session: { id: string } }).session.id
           : ''
-      if (id) return { ok: true, id }
+      if (id) {
+        warnIfUnattached(ctx, workspaceId, id)
+        return { ok: true, id }
+      }
     }
     // A create call may have succeeded remotely even when its receipt is unavailable.
     if (typeof sessions?.create === 'function') return { ok: false }
@@ -596,14 +624,20 @@ export async function newDraftSession(
     if (typeof remote?.create === 'function') {
       const receipt = rpcOk(await remote.create(slotArg(payload)))
       const created = receipt.value as { sessionId?: unknown } | undefined
-      if (receipt.ok && typeof created?.sessionId === 'string') return { ok: true, id: created.sessionId }
+      if (receipt.ok && typeof created?.sessionId === 'string') {
+        warnIfUnattached(ctx, workspaceId, created.sessionId)
+        return { ok: true, id: created.sessionId }
+      }
       return { ok: false }
     }
   } catch { return { ok: false } }
   // 回落 2：wire 直调（创建成功但 store 无感，open 切换不保证；任务发送仍可用）
   try {
     const id = await apiSessionCreate(payload)
-    if (id) return { ok: true, id }
+    if (id) {
+      warnIfUnattached(ctx, workspaceId, id)
+      return { ok: true, id }
+    }
   } catch { /* 全部失败：调用方降级 */ }
   return { ok: false }
 }
