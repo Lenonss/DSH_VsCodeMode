@@ -6,6 +6,32 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-11-30 实录（v0.46.0：设置页六页签重构 + 新对话默认模式 + 内置 Claude Code 预设；v0.46.1 补发第三方许可声明。
+  基线 v0.45.0 @ `7c9c65e`，发布提交 `d3e6d3f`（0.46.0，21 文件）/ `f0e441c`（0.46.1，2 文件）。
+  三门：typecheck 0 / vitest **378 文件（376 通过 + 2 跳过）、4647 通过 / 22 跳过、51.5s** / `node --test` 9/9 /
+  build `index.js` 1,704,182 B、`client.js` 1,397,052 B、`claude-preset.js` 56.5 kB、`claude-preset-compaction.js` 11.0 kB。
+  Release `46368481243`（0.46.0）一次全绿约 10 分钟（Publish 接受 14:46、registry 可读 14:54）；`46371239975`（0.46.1）同样一次全绿。
+  四向闭环：0.46.0 `gitHead=d3e6d3f`、latest=0.46.0、SRI/shasum 与实包一致、fileCount 857，
+  GH asset `sha256:a2df067c…`（18,136,763 B）对 npm 18,136,727 B（差 36 B 仍是 publish 重跑 prepare）；
+  0.46.1 `gitHead=f0e441c`、latest=0.46.1、fileCount 858，**npm 与 GH asset 字节完全相同** `sha256:997346b4…`（18,139,154 B）。
+  **新坑（PowerShell 的 JSON 校验放水，代价最高）**：改 profile `package.json` 删掉数组末项时留下行尾逗号，
+  `ConvertFrom-Json` 照收不误而 Node `JSON.parse` 直接报错 → 桌面 profile 整个失效；暴露它的是
+  `tests/openBridge.test.ts`（扫 `$DSH_HOME/profiles/*` 找唯一候选，坏 manifest 让候选数从 2 变 1 反而红）。
+  规矩：改任何 profile / JSON 配置后用 `node -e "JSON.parse(fs.readFileSync(…))"` 复核，别信 PowerShell 解析器。
+  **新坑（页面骨架改了，测试契约必须同批改）**：设置页重构后 `tests/mcpSettings.test.ts` 11 例全红——页签断言写的是旧六类；
+  新页签按钮的 children 是 `[图标元素, <span>文案</span>]`，按文案定位要先 flatten。
+  `mcpSettings`/`mcpIsolation` 的原语 mock 还必须补齐 `icons.ts` 在**模块加载期**探测的 8 个图标名与
+  `FileTypeIcon`/`classifyFileType`，缺一个整文件导入即抛 “No 'IconXxx' export is defined on the mock”；
+  `vi.mock` 工厂被提升，桩只能内联、不能引用外部常量。
+  **新坑（`files` 漏发第三方许可声明）**：0.46.0 把第三方预收购进包内，却没把 `THIRD-PARTY-NOTICE.md` 加进 `files`——
+  npm 只自动带 `LICENSE`/`README`，MIT 要求的声明没随包发；判据是 `npm pack --dry-run` 的 Tarball Contents，
+  不是源码里有没有这个文件 → 0.46.1 补发。
+  **流程事实（并发会话撞车时用干净树验证）**：发版期间另一个会话在同一工作区改 MCP
+  （`src/client/index.ts`、`src/index.ts`、`src/rpc.ts`、`src/skills.ts`…），本地 typecheck 因对方未提交代码变红。
+  用 `git worktree add --detach tmp/release-0.46.1 <sha>` + `cmd /c mklink /J <wt>\node_modules <主树>\node_modules`
+  在干净树跑三门（typecheck 0、build 绿）；全量 vitest 在 worktree 连跑三次分别 6/8、0、1 例抖动
+  （`search.test.ts` 9.6s、`recordsFeed` 计时），隔离重跑 37/37 绿——判据仍是「不在本批 diff + 隔离绿」。
+  worktree 清理顺序：`cmd /c rmdir <wt>\node_modules` → `cmd /c rmdir /s /q <wt>` → `git worktree prune`。
 > **发布时先读「发布流程」与「失败恢复」**；下方实录是历史证据，不授权当前重跑发布、改 tag 或部署。冲突旧口径以更新后的规则为准。
 - 2026-11-30 实录（v0.45.0：计划页统一外壳与决策表格 + 计划模式状态旁车 + UI 材料页本地服务与素材收集；
   基线 v0.44.0 @ `4f1a39f`，发布提交 `03fdfd6`，40 文件 / +4,642 −452）。三门：typecheck 0 / vitest
