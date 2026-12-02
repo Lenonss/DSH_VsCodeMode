@@ -1,6 +1,7 @@
 // @ts-nocheck
 /**
- * dsh-vscode-mode client — 引用接入：把「拖文件 / 粘贴文件 / 粘贴 @路径」变成对话引用 chip。
+ * dsh-vscode-mode client — 引用接入：把「资源管理器拖入 / 粘贴文件 / 粘贴 @路径」变成对话引用 chip
+ * （系统文件管理器拖进来的文件一律走 DSH 原生附件）。
  *
  * 设计要点：
  * 1. **同步判定、异步解析**：浏览器的 preventDefault 必须在事件回调里同步调用，而路径解析
@@ -62,43 +63,37 @@ export function insideComposer(target) {
 }
 
 /**
- * 从拖拽载荷里取内部引用项（自定义 MIME 优先）。
+ * 从拖拽载荷里取内部引用项（只认资源管理器写入的自定义 MIME）。
  * @author ddj 2026年11月15号
  * @param dataTransfer 拖拽数据
  * @returns 解析出的引用项（path 必填，range 可空）
  */
 export function dragRefItems(dataTransfer) {
-  const items = []
   try {
     const raw = dataTransfer?.getData?.(DRAG_MIME) ?? ''
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      const path = String(parsed?.path ?? '').trim()
-      if (path) items.push({ path, range: parsed?.range ?? undefined })
-    }
-  } catch (error) { /* 非法 JSON 当作没有 */ }
-  const files = dataTransfer?.files
-  if (files && files.length > 0) {
-    for (const file of Array.from(files)) {
-      const name = String(file?.name ?? '').trim()
-      if (name) items.push({ path: name, range: undefined })
-    }
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    const path = String(parsed?.path ?? '').trim()
+    if (!path) return []
+    return [{ path, range: parsed?.range ?? undefined }]
+  } catch (error) {
+    return []
   }
-  return items.slice(0, MAX_INSERT_REFS)
 }
 
 /**
- * 拖拽载荷是否值得接管（同步判定，供 dragover/drop 提前 preventDefault）。
- * @author ddj 2026年11月15号
+ * 拖拽载荷的接管意图（同步判定，供 dragover/drop 提前 preventDefault）。
+ * 只接管资源管理器拖出的内部路径；系统文件管理器拖入的文件（含图片）一律放行给 DSH 原生
+ * 附件——按文件名去工作区猜路径经常落空，用户看不到自己拖进来的东西。
+ * @author ddj 2026年12月2号
  * @param dataTransfer 拖拽数据
- * @returns 是否接管
+ * @returns 'ref'（内部路径）| null（放行原生）
  */
-export function isRefDrop(dataTransfer) {
+export function dropIntent(dataTransfer) {
   try {
-    const types = Array.from(dataTransfer?.types ?? [])
-    return types.includes(DRAG_MIME) || types.includes('Files')
+    return Array.from(dataTransfer?.types ?? []).includes(DRAG_MIME) ? 'ref' : null
   } catch (error) {
-    return false
+    return null
   }
 }
 
@@ -151,6 +146,20 @@ async function insertItems(deps, items, fallbackText) {
 }
 
 /**
+ * 告诉宿主「这次拖拽结束了」。DSH 附件组件只在自身的 drop 或 window 的 dragend 里复位全屏
+ * 拖拽遮罩；本模块在捕获阶段截断 drop 后它收不到事件，必须补发一次，否则遮罩永远留在界面上。
+ * @author ddj 2026年12月2号
+ * @returns void
+ * @sideEffects 在 window 上派发一次 dragend
+ */
+function endHostDrag() {
+  try {
+    const EventCtor = typeof DragEvent === 'function' ? DragEvent : Event
+    window.dispatchEvent(new EventCtor('dragend', { bubbles: true }))
+  } catch (error) { /* 无 window（测试环境）：忽略 */ }
+}
+
+/**
  * 挂载引用接入（返回解绑函数）。
  * @author ddj 2026年11月15号
  * @param deps 接入依赖
@@ -165,7 +174,7 @@ export function attachRefIntake(deps) {
   const onDragOver = (event) => {
     if (!featurePrefs().refIntake) return
     if (!insideComposer(event.target)) return
-    if (!isRefDrop(event.dataTransfer)) return
+    if (dropIntent(event.dataTransfer) === null) return
     event.preventDefault()
     try { event.dataTransfer.dropEffect = 'copy' } catch (error) { /* 只读实现忽略 */ }
   }
@@ -174,11 +183,13 @@ export function attachRefIntake(deps) {
   const onDrop = (event) => {
     if (!featurePrefs().refIntake) return
     if (!insideComposer(event.target)) return
-    if (!isRefDrop(event.dataTransfer)) return
+    if (dropIntent(event.dataTransfer) === null) return
     const items = dragRefItems(event.dataTransfer)
     // 同步拦截：否则浏览器会把拖入的文件当导航打开
     event.preventDefault()
     event.stopPropagation()
+    // 截断后宿主收不到本次 drop，必须补发结束信号，否则全屏拖拽遮罩不复位
+    endHostDrag()
     if (!items.length) return
     void insertItems(active().deps, items, '')
   }
