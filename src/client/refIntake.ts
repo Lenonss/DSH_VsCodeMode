@@ -1,13 +1,14 @@
 // @ts-nocheck
 /**
- * dsh-vscode-mode client — 引用接入：把「资源管理器拖入 / 粘贴文件 / 粘贴 @路径」变成对话引用 chip
- * （系统文件管理器拖进来的文件一律走 DSH 原生附件）。
+ * dsh-vscode-mode client — 引用接入：把「编辑器选区复制 / 资源管理器拖入 / 粘贴文件 / 粘贴 @路径」
+ * 变成对话引用 chip（系统文件管理器拖进来的文件一律走 DSH 原生附件）。
  *
  * 设计要点：
  * 1. **同步判定、异步解析**：浏览器的 preventDefault 必须在事件回调里同步调用，而路径解析
  *    要走 host（`edrv.resolveRef`）。因此回调里只用 payload 形态做同步判断（是否带自定义
- *    MIME、是否以 `@` 开头的引用文本、是否带了非图片文件），确认要接管后立即 preventDefault，
- *    再去异步解析并插入；解析失败时回退成纯文本，绝不吞掉用户的粘贴内容。
+ *    MIME、是否以 `@` 开头的引用文本、是否带了非图片文件、是否刚复制过的编辑器选区），
+ *    确认要接管后立即 preventDefault，再去异步解析并插入；解析失败时回退成纯文本，
+ *    绝不吞掉用户的粘贴内容。
  * 2. **只在 composer 内生效**：以官方 `[data-composer-seat]` 为锚点，普通输入框/终端/其他
  *    插件里的拖拽与粘贴完全不受影响。
  * 3. **插入走既有通道**：统一用 addToConversation.appendReference（保 chip、忙态自动降级），
@@ -19,6 +20,7 @@
  */
 import { parseRef } from '../shared/refSyntax.js'
 import { featurePrefs } from './featurePrefs.js'
+import { matchCopiedRef } from './refCopy.js'
 
 /** 官方 composer 座位选择器（DSH 会话输入区锚点）。 */
 export const COMPOSER_SEAT = '[data-composer-seat]'
@@ -198,15 +200,20 @@ export function attachRefIntake(deps) {
   const onPaste = (event) => {
     if (!featurePrefs().refIntake) return
     if (!insideComposer(event.target)) return
-    const intent = pasteIntent(event.clipboardData)
-    if (intent === null) return
+
     const text = String(event.clipboardData?.getData?.('text/plain') ?? '')
-    const parsed = intent === 'ref' ? parseRef(text) : null
+    // 编辑器里刚复制的选区：剪贴板存的是原文，引用只记在内存里（refCopy），这里兑现成 chip
+    const copied = matchCopiedRef(text)
+    const intent = copied ? 'ref' : pasteIntent(event.clipboardData)
+    if (intent === null) return
+
+    const parsed = copied ?? (intent === 'ref' ? parseRef(text) : null)
     const files = event.clipboardData?.files
     const items = parsed
       ? [{ path: parsed.path, range: parsed.range }]
       : Array.from(files ?? []).map((file) => ({ path: String(file?.name ?? ''), range: undefined })).filter((item) => item.path)
     if (!items.length) return
+
     // 同步拦截后异步插入；解析失败回退纯文本，内容不丢
     event.preventDefault()
     event.stopPropagation()

@@ -709,13 +709,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.51.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.52.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.51.1
+dsh plugin --profile web add dsh-vscode-mode@0.52.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.51.1/dsh-vscode-mode-0.51.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.52.1/dsh-vscode-mode-0.52.1.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1102,6 +1102,8 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.52.1 | 修好「复制一行粘到下一行，落下来是一句 `@路径 L141`」：编辑器复制以前会把整个剪贴板改写成引用文本，只要选区是整行或跨行就不再是原文，而整行选中恰恰是复制一行的常见操作。现在剪贴板永远写选区原文，引用只记在内存里（60 秒内、文本一致），只有粘进对话输入框才换成引用 chip；多光标、半行、空选区一概不接管，交还原生复制 |
+| v0.52.0 | 计划审批卡片点「要求修改」不再关掉 HTML 计划模式（它其实是把提问 reject 成 `ASK_CANCELLED`，旧实现当成「用户要自己打字接管」去执行 `/html-plan off`，于是下一条修改意见成了普通消息、模型直接开工），只结束本轮、模式保持开启；计划页的「回复」在无待审卡片时也不再顺带关模式；引导文本把「交计划页」与「提交计划」分开说清，重进模式必须调 `exit_html_plan_mode` 真正提交；计划模式状态旁车登记进 `CACHE_SCHEMAS` 并改成读旧文件合并后落盘，重启不再被清扫删掉、两个宿主进程不再互相覆盖 |
 | v0.51.1 | 修好「拖外部文件进来，界面卡在全屏拖拽遮罩上」：引用接入为了不让浏览器把文件当页面打开，在捕获阶段截断了 `drop`，而 DSH 的拖拽遮罩只在它自己收到 `drop` / `dragend` 时才收起，于是遮罩一直盖着；现在接管后补发一次 `dragend`，遮罩落点即收。顺带把外部文件改走原生附件：以前拖进来的文件会被按文件名拿去工作区猜路径转引用，猜不中只在状态栏留一句提示，输入框里什么都没有；现在系统文件管理器拖入的文件（含图片）一律作为附件出现，只有从插件自己的文件树拖出的才转引用 |
 | v0.51.0 | 计划页的交互原型：`doc-mock` 新增 `proto / theme / widths / fit / thumbnail`——写属性就有「主题 · 宽度 · 1:1 检视 · 重置」工具条，模板用 `:host([data-theme=…])` 接主题；放大改为把**活的节点**搬进弹层（旧实现 `cloneNode` 使副本点不动，且计划页签 iframe 没有 fullscreen），支持缩放 / 拖动平移 / `Esc` 还原，并接给 flow / seq / machine / tree / shot；新增 `window.HtmlPlan.ui`（`mock / on / state / drag / scrub / inspect`，跨 shadow 事件委托、拖动位移已按缩放归一化）；标准页可用 ```ui 围栏直接贴界面 HTML 渲染成原型（含 `<script>` / `on*=` / `javascript:` 净化，其它语言仍是代码块）；SKILL §2.2、blocks.md 与示例页同步 |
 | v0.50.1 | 插件自建会话不再掉进「未分组」（主体在 0.50.0 生效，本版补自检与说明）：DSH 的 `session/create` 里 `workspaceId` 与 `cwd` 互斥，插件三处新建会话（AI 深度分析旁路、快捷菜单、SVN 面板）原来只传 `cwd`，会话不进任何工作区的 `sessionIds`，侧栏只能落到「未分组」且没有补挂接口、不会自愈；现在按 `normalizeWsPath` 口径反查已注册工作区，命中就改传 `workspaceId`，主路径 / legacy / wire 三条通道共用一份载荷，`cwd` 只是工作区子目录时不硬挂（避免把工作目录抬到工作区根）。本版在建成后回读一次工作区成员，没挂上就打一条 `[dsh-vscode-mode] 会话未挂进工作区`，下次再漏不用等侧栏发现。已经漏登记的历史会话不会追溯处理 |

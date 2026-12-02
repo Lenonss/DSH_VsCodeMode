@@ -1,8 +1,9 @@
 /**
- * 引用接入的同步判定测试：拖拽载荷识别、粘贴意图判定（不需要真实 DOM）。
+ * 引用接入的同步判定测试：拖拽载荷识别、粘贴意图判定、复制选区后粘贴落 chip。
  * @author ddj 2026年11月15号
  */
 import { describe, expect, it } from 'vitest'
+import { handleCopyAsRef } from '../src/client/refCopy.js'
 import { DRAG_MIME, attachRefIntake, dragRefItems, dropIntent, pasteIntent } from '../src/client/refIntake.js'
 
 /** 造一个最小 DataTransfer 替身。 */
@@ -14,6 +15,83 @@ function transfer(types: string[], data: Record<string, string> = {}, files: unk
     setData: () => {},
     dropEffect: 'none',
   }
+}
+
+/**
+ * 在编辑器里整行复制一段文本，返回落到剪贴板的纯文本。
+ * @author ddj 2026年12月2号
+ * @param path 工作区相对路径
+ * @param text 该行内容
+ * @returns 剪贴板 `text/plain`
+ */
+function copyLine(path: string, text: string) {
+  const written: Record<string, string> = {}
+  const event: any = {
+    clipboardData: { setData: (type: string, value: string) => { written[type] = value } },
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  }
+  const selection = {
+    startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: text.length + 1, isEmpty: () => false,
+  }
+  const editor = {
+    getSelections: () => [selection],
+    getModel: () => ({ getLineLength: () => text.length, getValueInRange: () => text }),
+  }
+  expect(handleCopyAsRef(event, editor, path)).toBe(true)
+  return written['text/plain']
+}
+
+/**
+ * 造一套假 document/window，拿到 attachRefIntake 注册的监听器并记录插入动作。
+ * @author ddj 2026年12月2号
+ * @returns 句柄（监听器、插入记录、目标节点工厂、解绑与还原）
+ */
+function setupIntake() {
+  const globals = globalThis as any
+  const saved = { Element: globals.Element, document: globals.document, window: globals.window }
+  const handlers = new Map<string, (event: any) => void>()
+  const dispatched: any[] = []
+  const refs: any[] = []
+  const texts: any[] = []
+  class FakeElement { closest() { return null } }
+  globals.Element = FakeElement
+  globals.document = {
+    addEventListener(type: string, handler: (event: any) => void) { handlers.set(type, handler) },
+    removeEventListener(type: string) { handlers.delete(type) },
+  }
+  globals.window = { dispatchEvent(event: any) { dispatched.push(event); return true } }
+  const detach = attachRefIntake({
+    sessionId: () => 'session',
+    activePath: () => null,
+    appendReference: async (session: string, path: string, range: unknown) => {
+      refs.push({ session, path, range })
+      return 'ok'
+    },
+    appendText: async (session: string, text: string) => {
+      texts.push({ session, text })
+      return 'ok'
+    },
+    resolve: async (ref: string) => ({ ok: true, path: ref }),
+    notify: () => {},
+  })
+  /** 造一个目标节点；inSeat 决定它是否落在 composer 座位内。 */
+  const target = (inSeat: boolean) => {
+    const element: any = Object.create(FakeElement.prototype)
+    element.closest = () => (inSeat ? {} : null)
+    return element
+  }
+  const restore = () => {
+    globals.Element = saved.Element
+    globals.document = saved.document
+    globals.window = saved.window
+  }
+  return { handlers, dispatched, refs, texts, detach, target, restore }
+}
+
+/** 等异步插入跑完（insertItems 里有两层 await）。 */
+function flush() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 describe('拖拽载荷', () => {
@@ -59,47 +137,63 @@ describe('粘贴意图', () => {
   })
 })
 
+describe('粘贴刚复制的选区', () => {
+  it('输入框里粘贴同一段文字 → 落一条引用 chip', async () => {
+    const harness = setupIntake()
+    try {
+      const text = copyLine('docs/gui-acceptance.md', '### v0.31.0 · 2026-11-21 · HTML 网页预览与计划模式')
+      let stopped = false
+
+      harness.handlers.get('paste')?.({
+        target: harness.target(true),
+        clipboardData: transfer(['text/plain'], { 'text/plain': text }),
+        preventDefault: () => {},
+        stopPropagation: () => { stopped = true },
+      })
+      await flush()
+
+      expect(stopped).toBe(true)
+      expect(harness.refs).toEqual([{
+        session: 'session',
+        path: 'docs/gui-acceptance.md',
+        range: { startLine: 1, endLine: 1 },
+      }])
+      expect(harness.texts).toHaveLength(0)
+    } finally {
+      harness.detach()
+      harness.restore()
+    }
+  })
+
+  it('输入框外粘贴（编辑器内）→ 放行，粘的就是原文', async () => {
+    const harness = setupIntake()
+    try {
+      const text = copyLine('docs/gui-acceptance.md', 'line 141')
+      let stopped = false
+
+      harness.handlers.get('paste')?.({
+        target: harness.target(false),
+        clipboardData: transfer(['text/plain'], { 'text/plain': text }),
+        preventDefault: () => {},
+        stopPropagation: () => { stopped = true },
+      })
+      await flush()
+
+      expect(stopped).toBe(false)
+      expect(harness.refs).toHaveLength(0)
+    } finally {
+      harness.detach()
+      harness.restore()
+    }
+  })
+})
+
 /**
  * 接管 drop 之后必须补发 dragend：DSH 附件组件只在自身的 drop 或 window 的 dragend 里复位
  * 全屏拖拽遮罩，本模块截断 drop 后它收不到事件，遮罩就永远留在界面上（真机曾整页卡住）。
  * @author ddj 2026年12月2号
  */
 describe('拖拽接管的宿主通知', () => {
-  /** 造一套假 document/window，拿到 attachRefIntake 注册的监听器。 */
-  function setupIntake() {
-    const globals = globalThis as any
-    const saved = { Element: globals.Element, document: globals.document, window: globals.window }
-    const handlers = new Map<string, (event: any) => void>()
-    const dispatched: any[] = []
-    class FakeElement { closest() { return null } }
-    globals.Element = FakeElement
-    globals.document = {
-      addEventListener(type: string, handler: (event: any) => void) { handlers.set(type, handler) },
-      removeEventListener(type: string) { handlers.delete(type) },
-    }
-    globals.window = { dispatchEvent(event: any) { dispatched.push(event); return true } }
-    const detach = attachRefIntake({
-      sessionId: () => 'session',
-      activePath: () => null,
-      appendReference: async () => 'ok',
-      appendText: async () => 'ok',
-      resolve: async () => ({ ok: false }),
-      notify: () => {},
-    })
-    /** 造一个目标节点；inSeat 决定它是否落在 composer 座位内。 */
-    const target = (inSeat: boolean) => {
-      const element: any = Object.create(FakeElement.prototype)
-      element.closest = () => (inSeat ? {} : null)
-      return element
-    }
-    const restore = () => {
-      globals.Element = saved.Element
-      globals.document = saved.document
-      globals.window = saved.window
-    }
-    return { handlers, dispatched, detach, target, restore }
-  }
-
   it('输入区内接管 drop 后补发 dragend', () => {
     const harness = setupIntake()
     try {
