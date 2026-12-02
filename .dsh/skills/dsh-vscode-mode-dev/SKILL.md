@@ -5,7 +5,19 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-11-30 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-12-02 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-02 实录（v0.51.1 拖拽遮罩卡死修复）。
+  **坑（捕获阶段截断 drop 会卡住宿主遮罩，代价最高）**：引用接入为阻止浏览器把拖入文件当页面打开，在
+  document 捕获阶段 `preventDefault()` + `stopPropagation()` 接管 `drop`；而 DSH 附件组件的全屏拖拽遮罩
+  只在它自己的 `drop` 或 window 的 `dragend` 里复位（`dsh-client-ui-attachment/src/client/drop-events.ts`
+  的 `reset`）→ 事件被截断后遮罩永不收起，界面看起来像卡死，只能刷新。修法 = 接管后补发一次
+  `window.dispatchEvent(new DragEvent('dragend'))`（宿主只在 drop 里收文件，补 dragend 不会重复接入附件）。
+  凡「在捕获阶段吃掉某类 DOM 事件」的插件逻辑，都要问一句「宿主本来靠哪个事件收尾」。
+  **事实（外部文件别再按文件名猜路径）**：原来系统文件管理器拖入的文件会按 `file.name` 去工作区
+  `edrv.resolveRef` 猜引用，猜不中只写编辑器状态栏提示——用户视角是「拖进来什么都没有」。已改为
+  只接管资源管理器写入 `text/x-edrv-path` 的内部拖拽，外部文件一律放行给宿主当附件（与粘贴图片同语义）。
+  判定函数由 `isRefDrop`（布尔）改成 `dropIntent`（`'ref' | null`），dragover 与 drop 必须共用同一判定，
+  否则拖拽提示与落点结果会打架。
 - 2026-11-30 实录（v0.51.0 计划页交互原型：`doc-mock proto` 工具条 + 检视器搬活节点 + `HtmlPlan.ui` + 标准页 ```ui 围栏）。
   **事实（计划页签的 sandbox 与可达性）**：页签 iframe 是 `sandbox="allow-scripts allow-forms allow-popups allow-downloads"`
   —— 无 same-origin（`localStorage` 抛错）、无 fullscreen（`requestFullscreen()` 必失败）；且该页签**只在计划未批准期间常驻**，
