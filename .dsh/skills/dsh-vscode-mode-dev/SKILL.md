@@ -6,6 +6,20 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-02 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-02 实录（v0.52.1 复制被改写成引用；基线 v0.52.0 @ `19a473a`，发布提交 `ef79359`，9 文件 / +430 −73）。
+  **坑（复制拦截占用 `text/plain` 就会打断普通编辑动线，代价最高）**：为支持「编辑器选区 → 粘进输入框成引用 chip」，
+  `refCopy.ts` 把剪贴板整段改写成 `@相对路径 Lx-Ly`。旧缓解只放行半行选区，但**整行选中恰好是复制一行的常见操作**
+  （`Home`→`Shift+End`、点行槽、三击都算），于是「复制第 141 行粘到第 142 行」落下来是一句 `@docs/gui-acceptance.md L141`，
+  还顶掉了原来的空行（用户实报，痕迹留在工作树 `git diff` 里）。定案 = 剪贴板永远写选区原文，引用只记内存旁路
+  （`matchCopiedRef`：60 秒有效 + 文本须一致 + CRLF 归一），只有粘进 composer 才换成 chip；多光标/半行/空选区一律不接管。
+  凡「为了让 A 场景多一步便利而改写标准剪贴板/事件默认值」的插件逻辑，都要先问「B 场景会因此变形吗」。
+  **本轮闭环**：三门 typecheck 0 / vitest 371 文件（370 通过 + 1 跳过）、4489 例（4474 通过 / 15 跳过）26.49s /
+  `node --test` 9/9 / build `index.js` 1,591,133 B、`client.js` 1,132,920 B；Release run `46888126035` **一次全绿 13m24s**
+  （Publish 与 Verify 同轮 success）。registry `0.52.1` `gitHead=ef79359`、latest=0.52.1、SRI/shasum 与下载实包一致、
+  fileCount 855；**npm 与 GH asset 逐文件完全相同**（`lib/index.js` / `lib/client.js` / `package.json` 哈希一致，
+  tgz 只差 28 B 容器层：17,920,797 vs 17,920,825），包内 `client.js` 已含新逻辑标记（`text/plain` ×4、`6e4` 过期窗）。
+  **老事实复现**：本地 Windows 构建 `client.js` 1,132,920 与包内 1,128,082 差约 4.8 KB（内联 CSS 的 CRLF），验收只认 digest。
+  **抖动**：全量首跑挂已知锚点 `tests/dapFakeAdapter.test.ts`（`waitFor 超时`，`onAck` 用例），隔离 7/7 绿、重跑全量即绿。
 - 2026-12-02 实录（v0.52.0 HTML 计划模式两处断流：要求修改不再关模式、提交路径钉死、状态文件被清扫删掉）。
   **坑（官方卡片的「要求修改」= ASK_CANCELLED，代价最高）**：`PlanReviewPanel` 只渲染「同意执行」和「要求修改」，
   后者走 `pending.dismiss()` → 整个提问 reject 成 `ASK_CANCELLED`，**不是**选「继续规划」标签（那个选项没有按钮可点）。
