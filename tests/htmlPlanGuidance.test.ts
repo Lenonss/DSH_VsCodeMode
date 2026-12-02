@@ -29,6 +29,20 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('HtmlPlan.ui')
     expect(text).toContain('requestFullscreen')
   })
+
+  it('钉死唯一提交方式：写页或 present 交文件都不算提交', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('唯一方式是调用 exit_html_plan_mode')
+    expect(text).toContain('present')
+    expect(text).toContain('都不算提交')
+  })
+
+  it('关掉审批卡片（含「要求修改」）后模式保持开启，只有批准或 /html-plan off 才结束', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('模式保持开启')
+    expect(text).toContain('/html-plan off')
+    expect(text).not.toContain('模式会自动退出')
+  })
 })
 
 describe('htmlPlanPolicyText', () => {
@@ -45,5 +59,10 @@ describe('htmlPlanStatusText', () => {
     expect(htmlPlanStatusText(false, true)).toBe('')
     expect(htmlPlanStatusText(true, true)).toBe(HTML_PLAN_STATUS_ACTIVE)
     expect(htmlPlanStatusText(true, false)).toBe(HTML_PLAN_STATUS_INACTIVE)
+  })
+
+  it('活跃状态句每个请求都提醒唯一提交方式', () => {
+    expect(HTML_PLAN_STATUS_ACTIVE).toContain('exit_html_plan_mode')
+    expect(HTML_PLAN_STATUS_ACTIVE).toContain('not a submission')
   })
 })

@@ -117,4 +117,20 @@ describe('htmlPlanState 落盘与恢复', () => {
     expect(parsed.version).toBe(1)
     expect(parsed.sessions.s1).toEqual({ active: true, entered: true })
   })
+
+  it('落盘合并另一进程写的会话记录，不整块覆盖', async () => {
+    // 桌面端与 Web 端是两个宿主进程、共用同一份文件：对方写的会话必须留着。
+    const file = htmlPlanModeFile()
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ version: 1, sessions: { other: { active: true, entered: true } } }), 'utf8')
+
+    setHtmlPlanActive('mine', true)
+    await flushHtmlPlan()
+
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+      sessions: Record<string, { active: boolean; entered: boolean }>
+    }
+    expect(parsed.sessions.other).toEqual({ active: true, entered: true })
+    expect(parsed.sessions.mine).toEqual({ active: true, entered: true })
+  })
 })

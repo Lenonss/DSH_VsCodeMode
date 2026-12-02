@@ -12,8 +12,9 @@
 /** 规则段落首句：与官方 plan:policy 同款的范围限定。 */
 export const HTML_PLAN_POLICY_SCOPE = 'The following instructions apply only while HTML plan mode is active.'
 
-/** 模式活跃时的状态句（对齐官方 plan:status）。 */
-export const HTML_PLAN_STATUS_ACTIVE = 'HTML plan mode is active. Follow the html-plan instructions.'
+/** 模式活跃时的状态句（对齐官方 plan:status；每个请求都会出现，所以把唯一提交方式写在里面）。 */
+export const HTML_PLAN_STATUS_ACTIVE = 'HTML plan mode is active. Submit the plan with exit_html_plan_mode; '
+  + 'writing or presenting plans/<slug>/plan.html is not a submission.'
 
 /** 模式退出后的状态句（对齐官方 plan:status）。 */
 export const HTML_PLAN_STATUS_INACTIVE = 'HTML plan mode is inactive. The html-plan instructions no longer apply.'
@@ -26,6 +27,7 @@ export const HTML_PLAN_STATUS_INACTIVE = 'HTML plan mode is inactive. The html-p
  * HTML 计划模式的规则正文（不含首句范围限定）。
  * @author ddj 2026年11月25号
  * @author ddj 2026年11月26号（默认路径改为「只交 Markdown」，弱模型也能拿到同样的计划页）
+ * @author ddj 2026年12月2号（钉死唯一提交方式：写页/交文件不算提交；「要求修改」后模式保持开启）
  * @returns 多行规则文本
  */
 export function htmlPlanRulesText(): string {
@@ -56,8 +58,10 @@ export function htmlPlanRulesText(): string {
     '    （mock / on / state / drag / scrub / inspect）；不要手写 attachShadow、缩放换算、pointer capture 或 requestFullscreen',
     '    —— 计划页签是 sandbox iframe，全屏不可用，放大走运行时检视器。',
     '',
-    '提交：调用 exit_html_plan_mode；plan 正文第一行必须是「# 计划：<标题>」。',
-    '用户没点按钮、直接打字接管审批时，模式会自动退出；那条消息按普通后续处理，不要再当成「继续规划」。',
+    '提交：唯一方式是调用 exit_html_plan_mode；plan 正文第一行必须是「# 计划：<标题>」。',
+    '只写 plans/<slug>/plan.html、或用 present 把文件交出去，都不算提交：用户看不到计划页签，也看不到审批卡片。',
+    '用户关掉审批卡片直接打字（含「要求修改」）时模式保持开启：把那条消息当修改意见，改完再用 exit_html_plan_mode 提交。',
+    '只有用户点「同意执行」或自己执行 /html-plan off，模式才会结束。',
     '不要运行打包命令，不要为页面退出模式，不要调用 exit_plan_mode（那是另一个模式的工具）。',
     '如果用户还没有给出任务，先用一句话问清要规划什么，再开始。',
   ].join('\n')

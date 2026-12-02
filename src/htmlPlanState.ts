@@ -5,6 +5,7 @@
  * 历史分页时可能只折到「进入」没折到「退出」，于是折出「还在活跃」；随后日志出现缺口，
  * 折叠抛错又落回初始态。模式状态直接决定系统提示里的规则段落与退出工具准入，不能这么飘，
  * 所以按会话 id 自己记一份；投影仍保留，只负责客户端 chip 的显示。
+ * 桌面端与 Web 端是两个宿主进程、共用同一份文件，所以落盘一律「读旧文件 → 合并 → 写」。
  * @author ddj 2026年11月27号
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -112,14 +113,30 @@ export async function loadHtmlPlanState(): Promise<void> {
 }
 
 /**
- * 把当前内存状态写回文件（失败只告警，不影响模式本身）。
+ * 把当前内存状态合并进落盘文件（失败只告警，不影响模式本身）。
+ *
+ * 桌面端与 Web 端是两个宿主进程，共用同一份文件：整文件覆盖会把对方刚写的会话记录抹掉
+ * （实测本会话的进入记录就是被另一进程的一次写盘清空的）。所以写前先读一次，把本进程
+ * 没碰过的记录原样带上；本进程碰过的以内存为准。
  * @author ddj 2026年11月27号
+ * @author ddj 2026年12月2号（写前合并其他进程的会话记录）
  * @returns 完成后的 Promise
  */
 async function persistState(): Promise<void> {
   const file = htmlPlanModeFile()
   const sessions: Record<string, HtmlPlanRecord> = {}
+  try {
+    const existing = parseState(await readFile(file, 'utf8'))
+    if (existing) {
+      for (const [id, row] of existing) {
+        if (!records.has(id)) sessions[id] = { active: row.active, entered: row.entered }
+      }
+    }
+  } catch {
+    /* 文件还不存在或读不到：只写本进程的记录 */
+  }
   for (const [id, row] of records) sessions[id] = { active: row.active, entered: row.entered }
+
   const body = JSON.stringify({ version: 1, sessions }, null, 2)
   try {
     await mkdir(dirname(file), { recursive: true })

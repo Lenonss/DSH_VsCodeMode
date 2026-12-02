@@ -228,7 +228,7 @@ describe('submitPlanResponse（一键回复）', () => {
     dispose()
   })
 
-  it('没有待审批卡片但模式还开着：发送后顺手退出 HTML 计划模式', async () => {
+  it('没有待审批卡片时只发消息，不退出 HTML 计划模式', async () => {
     const { ctx, calls } = fakeCtx({ questions: [], htmlPlan: { active: true } })
     const dispose = installHtmlPlanActions(ctx, {
       appendText: async () => 'ok',
@@ -236,8 +236,9 @@ describe('submitPlanResponse（一键回复）', () => {
     })
     const result = await submitPlanResponse('s1', '按计划执行')
     expect(result.ok).toBe(true)
-    expect(String(result.notice)).toContain('HTML 计划模式已关闭')
-    expect(calls.execute).toEqual([['s1', '/html-plan off', []]])
+    // 「回复」不等于「同意执行」：模式只由审批批准或 /html-plan off 关闭，
+    // 否则用户在计划页填的修改意见会被当成批准，模型随即开始执行。
+    expect(calls.execute).toEqual([])
     dispose()
   })
 

@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   DSH_HOME_ENV,
+  HTML_PLAN_STATE_SCHEMA,
   LSP_SPEC_CACHE_SCHEMA,
   TREE_CACHE_SCHEMA,
   TREE_RETENTION_MS,
@@ -95,6 +96,7 @@ describe('uiStateFile / uiGlobalsFile', () => {
     expect(isCurrentCacheFile('tree.v' + TREE_CACHE_SCHEMA + '.json')).toBe(true)
     expect(isCurrentCacheFile('ui.v' + UI_STATE_SCHEMA + '.json')).toBe(true)
     expect(isCurrentCacheFile('ui-globals.v' + UI_STATE_SCHEMA + '.json')).toBe(true)
+    expect(isCurrentCacheFile('html-plan-mode.v' + HTML_PLAN_STATE_SCHEMA + '.json')).toBe(true)
     expect(isCurrentCacheFile('ui.v' + (UI_STATE_SCHEMA + 1) + '.json')).toBe(false)
     expect(isCurrentCacheFile('unknown.v1.json')).toBe(false)
     expect(isCurrentCacheFile('junk.bin')).toBe(false)
@@ -154,6 +156,21 @@ describe('sweepTreeCache', () => {
   it('UI 状态镜像旧版本 → 清理', async () => {
     await makeWsFile('ws-a', 'ui.v0.json', 0)
     expect(await sweepTreeCache(home)).toEqual(['ui.v0.json'])
+  })
+
+  it('HTML 计划模式状态属已登记缓存：当前版本保留、旧版本清理', async () => {
+    // 这份文件一旦被当残留删掉，模式状态就退回投影折叠（重启后可能折出错的活跃态）。
+    const userDir = userCacheDir(home)
+    await mkdir(userDir, { recursive: true })
+    const current = 'html-plan-mode.v' + HTML_PLAN_STATE_SCHEMA + '.json'
+    await writeFile(join(userDir, current), '{"version":1,"sessions":{}}')
+
+    expect(await sweepTreeCache(home)).toEqual([])
+    expect(await readdir(userDir)).toEqual([current])
+
+    await writeFile(join(userDir, 'html-plan-mode.v0.json'), '{}')
+    expect(await sweepTreeCache(home)).toEqual(['html-plan-mode.v0.json'])
+    expect(await readdir(userDir)).toEqual([current])
   })
 
   it('根级残留（迁移前扁平格式/未知文件）删除', async () => {

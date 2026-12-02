@@ -459,6 +459,7 @@ export async function exitHtmlPlanMode(sessionId: string): Promise<PlanActionRes
  * steer 失败就不动审批（保持可重试），避免出现「批了但答复没送到」的半截状态。
  * @author ddj 2026年11月21号
  * @author ddj 2026年11月24号（批准前先把正文送进当前回合；新增 approve 参数）
+ * @author ddj 2026年12月2号（没有审批卡片时只发消息，不再顺手退出 HTML 计划模式）
  * @param sessionId 会话 id
  * @param text 答复 / 指令 markdown
  * @param approve true 结算为「同意执行」，false 结算为「继续规划」；没有待审批时只发消息
@@ -471,18 +472,13 @@ export async function submitPlanResponse(sessionId: string, text: string, approv
   if (!body) return fail(approve ? '答复为空：先在页面里作答再点「回复」' : '指令为空')
   const review = readPendingReview(sessionId)
   if (!review) {
-    let sent: PlanActionResult
+    // 没有可作答的卡片就没有「批准」这回事：计划页的「回复」只是发消息。
+    // 旧逻辑在这里顺手执行 /html-plan off，用户填的修改意见会被当成批准，模型随即开始执行。
     try {
-      sent = await host.sendTask(sessionId, body)
+      return await host.sendTask(sessionId, body)
     } catch (error) {
       return fail('发送失败：' + messageOf(error))
     }
-    if (!sent.ok || !approve || !htmlPlanActive(sessionId)) return sent
-    // 审批卡片已不在但模式还开着：这条「回复并执行」等价于批准，顺手退出模式。
-    const exited = await exitHtmlPlanMode(sessionId)
-    return exited.ok
-      ? { ok: true, notice: '答复已发送；HTML 计划模式已关闭，agent 可以开始执行' }
-      : { ok: true, notice: '答复已发送；退出 HTML 计划模式失败：' + String(exited.error ?? '未知原因') }
   }
   const bodyLabel = approve ? '答复' : '指令'
   const steered = await steerIntoRun(sessionId, review.callId, body)

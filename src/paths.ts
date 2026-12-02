@@ -279,6 +279,7 @@ const CACHE_SCHEMAS: Record<string, number> = {
   'lsp-specs': LSP_SPEC_CACHE_SCHEMA,
   ui: UI_STATE_SCHEMA,
   'ui-globals': UI_STATE_SCHEMA,
+  'html-plan-mode': HTML_PLAN_STATE_SCHEMA,
 }
 
 /** 缓存文件名 → 种类与 schema 版本（`<kind>.v<schema>.json`；未登记种类/命名不合规 → null）。 */

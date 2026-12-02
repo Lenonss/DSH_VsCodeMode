@@ -208,7 +208,7 @@ describe('exitHtmlPlanToolOptions', () => {
     await expect(failedExit({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/命令服务不可用/)
   })
 
-  it('用户取消审批（自己打字接管）时退出模式并结束本轮', async () => {
+  it('用户关掉审批卡片改为发言时，结束本轮但模式保持开启', async () => {
     let concluded = 0
     const exits: unknown[] = []
     const execute = executeOf({
@@ -217,21 +217,22 @@ describe('exitHtmlPlanToolOptions', () => {
       exitMode: async (agent) => { exits.push(agent); return { ok: true } },
     })
     const result = await execute({ plan: '# 计划：x' }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
-    expect(result).toEqual({ approved: false, exited: true })
-    expect(exits).toHaveLength(1)
+    // 官方卡片的「要求修改」走的也是 ASK_CANCELLED：退掉模式会让用户下一条修改意见变成普通消息，
+    // 模型看到状态句是 inactive 就直接开始执行。
+    expect(result).toEqual({ approved: false, exited: false })
+    expect(exits).toEqual([])
     expect(concluded).toBe(1)
   })
 
-  it('取消审批时退出失败不抛错，模式留给用户手动关', async () => {
-    let concluded = 0
-    const execute = executeOf({
+  it('取消审批的回执说明模式仍在，并要求重新提交', () => {
+    const options = exitHtmlPlanToolOptions({
       activeOf: () => true,
-      questions: () => ({ ask: async () => { throw Object.assign(new Error('cancelled'), { code: 'ASK_CANCELLED' }) } }),
-      exitMode: async () => { throw new Error('boom') },
+      questions: () => undefined,
+      exitMode: async () => ({ ok: true }),
     })
-    const result = await execute({ plan: '# 计划：x' }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
-    expect(result).toEqual({ approved: false, exited: false })
-    expect(concluded).toBe(1)
+    const text = options.output.render({}, { approved: false, exited: false })[0].text
+    expect(text).toContain('remains active')
+    expect(text).toContain('exit_html_plan_mode')
   })
 })
 

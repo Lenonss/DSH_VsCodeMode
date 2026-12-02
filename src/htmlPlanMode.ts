@@ -9,8 +9,8 @@
  * 3. `/html-plan [off|任务]` 命令：只切换模式并把任务作为普通用户消息送进会话。
  * 4. `exit_html_plan_mode` 工具：从首次进入起常驻准入（对齐官方渐进式披露），执行时再校验活跃；
  *    审批走官方 `userQuestions` 的 `plan-review` intent，批准后执行 `/html-plan off` 收尾；
- *    用户没点按钮、直接打字接管审批（`ASK_CANCELLED`）时同样退出模式——计划页已经交付，
- *    再挂着只会让后续几轮继续受「只探索、只规划」约束。
+ *    用户关掉审批卡片改为发言（`ASK_CANCELLED`，官方卡片的「要求修改」就是这条路）时只结束本轮，
+ *    模式保持开启——那条消息是修改意见，改完还要再提交一次；退掉模式会让模型直接开始执行。
  *
  * 官方 `plan/mode` 状态、`/plan`、`exit_plan_mode` 一律不碰；本模式与官方计划模式互斥：
  * 任意一次成功的 `/plan` 命令都会把本模式折回 inactive。
@@ -170,7 +170,7 @@ const EXIT_ATTEMPTS = 2
 export interface ExitHtmlPlanResult {
   /** 用户是否批准了计划。 */
   approved: boolean
-  /** 模式是否已经退出（用户打字接管审批时也会尝试退出）。 */
+  /** 模式是否已经退出（只有批准时才会退出；用户改发言时保持开启）。 */
   exited?: boolean
 }
 
@@ -274,25 +274,20 @@ function isApproved(item: ReviewItem | undefined): boolean {
 }
 
 /**
- * 用户以发言方式接管审批时收尾：计划页已交付，退出模式并结束本轮。
+ * 用户关掉审批卡片改为自己发言：结束本轮，模式保持开启。
  *
- * 退出失败不抛错：用户在等自己的这轮发言，模式留着由用户手动 `/html-plan off`。
+ * 官方审批卡片的「要求修改」就是这条路径（它把提问 reject 成 `ASK_CANCELLED`，而不是选
+ * 「继续规划」标签），所以这里绝不能退出模式：退了以后用户下一条修改意见只会被当成普通
+ * 消息，模型看到状态句是 inactive 就直接开始执行。模式留着，那条消息按「改完再提交」处理；
+ * 真要放弃规划由用户执行 `/html-plan off`。
  * @author ddj 2026年11月27号
- * @param deps 退出动作
- * @param agent 调用方 agent
+ * @author ddj 2026年12月2号（退出模式改为保持模式：「要求修改」走的也是 ASK_CANCELLED）
  * @param exec 调用上下文
- * @returns 未批准 + 是否已退出
+ * @returns 未批准、未退出
  */
-async function leaveOnTakeover(deps: ExitHtmlPlanToolDeps, agent: unknown, exec: ExitToolExec): Promise<ExitHtmlPlanResult> {
-  let exited = false
-  try {
-    const outcome = await deps.exitMode(agent, exec.signal)
-    exited = outcome.ok === true
-  } catch {
-    exited = false
-  }
+function onReviewDismissed(exec: ExitToolExec): ExitHtmlPlanResult {
   if (typeof exec.concludeTurn === 'function') exec.concludeTurn()
-  return { approved: false, exited }
+  return { approved: false, exited: false }
 }
 
 /**
@@ -330,8 +325,8 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
         signal: exec.signal,
       })
     } catch (cause) {
-      // 用户关闭审批改为发言：计划页已交付，退出模式后结束本轮。
-      if ((cause as { code?: unknown } | null)?.code === 'ASK_CANCELLED') return await leaveOnTakeover(deps, agent, exec)
+      // 用户关掉审批改成自己发言（官方卡片的「要求修改」也在这里）：结束本轮，模式保持开启。
+      if ((cause as { code?: unknown } | null)?.code === 'ASK_CANCELLED') return onReviewDismissed(exec)
       throw cause
     }
 
@@ -363,14 +358,13 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
           exited: { type: 'boolean' },
         },
       },
-      /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（接管发言也退出） @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
+      /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（接管发言也说明模式状态） @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
       render: (_args: unknown, result: { approved?: boolean; exited?: boolean }) => [{
         type: 'text',
         text: result?.approved === true
           ? 'Plan approved — HTML plan mode exited; carry out the plan starting with your next step.'
-          : result?.exited === true
-            ? 'The user dismissed the plan review to reply in their own words; HTML plan mode has been left, so handle their message as a normal follow-up.'
-            : 'The user dismissed the plan review to reply in their own words; HTML plan mode remains active.',
+          : 'The user closed the plan review to reply in their own words; HTML plan mode remains active. '
+            + 'Treat that message as feedback on the plan, revise it, and submit it again with exit_html_plan_mode.',
       }],
     },
     /** @author ddj 2026年11月25号 @param args 参数 @returns 工具调用卡片 */

@@ -369,9 +369,11 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
 
   /**
    * 把页面答复直接发给 agent：成功清空并回传成功，失败回传原因且保留文本。
-   * 有待审批时答复会先送进 agent 当前回合、再结算批准，两者落在同一次请求里。
+   * 有待审批时答复会先送进 agent 当前回合、再结算批准，两者落在同一次请求里；
+   * 没有待审批时只发消息——「回复」不是「同意执行」，不能把计划模式顺手关掉。
    * @author ddj 2026年11月21号
    * @author ddj 2026年11月24号（文案改为「答复与批准同一步送达」）
+   * @author ddj 2026年12月2号（没有审批卡片时按普通消息发送，approve 传 false）
    * @param text 答复 markdown
    */
   async function sendResponse(text: string): Promise<void> {
@@ -380,7 +382,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     const hadReview = reviewRef.current
     setCopied(body)
     setBusy(true)
-    const result = await submitPlanResponse(sessionId, body)
+    const result = await submitPlanResponse(sessionId, body, hadReview)
     setBusy(false)
     setNotice(result.ok
       ? (result.notice ?? (hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'))

@@ -6,6 +6,16 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-02 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-02 实录（v0.52.0 HTML 计划模式两处断流：要求修改不再关模式、提交路径钉死、状态文件被清扫删掉）。
+  **坑（官方卡片的「要求修改」= ASK_CANCELLED，代价最高）**：`PlanReviewPanel` 只渲染「同意执行」和「要求修改」，
+  后者走 `pending.dismiss()` → 整个提问 reject 成 `ASK_CANCELLED`，**不是**选「继续规划」标签（那个选项没有按钮可点）。
+  插件若把 `ASK_CANCELLED` 当「用户要自己打字接管」去 `/html-plan off`，用户下一条修改意见就成了普通消息，
+  模型看到状态句 inactive 直接开始执行。正解 = 只 `concludeTurn()`、模式保持开启（对齐官方 plan-mode）。
+  **坑（旁车状态文件必须登记 `CACHE_SCHEMAS`）**：`sweepTreeCache()` 每次启动清扫 `user/`，未登记名字一律按未知残留删；
+  `html-plan-mode.v1.json` 当初没登记 → 每次重启被删，`entered` 丢光、退回投影折叠（投影恰是会折错活跃态的那个）。
+  实测 11:31 文件还在、11:40:49 重启后整份消失；同批还把落盘改成「读旧文件 → 合并 → 写」，两个宿主进程不再互相覆盖。
+  **事实（判断模式是否真开着）**：系统提示里的规则段落是进入时粘住的，不代表当前活跃；判据看 `request/header`
+  的 tools 是否含 `exit_html_plan_mode`（准入 = entered）**与**状态句（active），两者不能互相代替。
 - 2026-12-02 实录（v0.51.1 拖拽遮罩卡死修复）。
   **坑（捕获阶段截断 drop 会卡住宿主遮罩，代价最高）**：引用接入为阻止浏览器把拖入文件当页面打开，在
   document 捕获阶段 `preventDefault()` + `stopPropagation()` 接管 `drop`；而 DSH 附件组件的全屏拖拽遮罩
