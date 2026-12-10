@@ -35,8 +35,9 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
    正文按下面的结构写，插件就能把它排成计划树：
    - 第一行 `# 计划：<标题>`，紧跟 1~3 行摘要；
    - 每条主张一个 `## <一句话主张>`，依据写在下面；
-   - `## 为什么` 写用户诉求；`## 决策清单` 每条写 `问题 | 选项A | 选项B`；
-   - `## 不改什么` 写这次明确不动的东西。
+   - 决策挂在它改变的那条主张下：该主张里写 `### 决策：<问题>`，下一行 `问题 | 选项A | 选项B`；
+     只有跨主张的决策才写 `## 决策清单`；
+   - `## 为什么` 写用户诉求；`## 不改什么` 写这次明确不动的东西。
 2. 页面引用（相对路径；插件打包时会自动找到运行时）：
    <link rel="stylesheet" href="runtime/htmlplan.css">
    <script src="runtime/htmlplan.js" defer></script>
@@ -101,9 +102,12 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
 ```
 ````
 
-- 信息串认 `w=`（设计宽度）、`frame=none|browser|phone|desktop|terminal`、`theme=`（逗号分隔）、`caption=`。
+- 信息串认 `w=`（设计宽度）、`frame=none|browser|phone|desktop|terminal`、`theme=`（逗号分隔）、`caption=`、裸开关 `live`。
 - 运行时补工具条：主题、宽度、`⤢ 1:1` 检视、`↺` 重置；读者不用读正文就知道哪里能点。
-- 围栏里的 `<script>`、`on*=` 事件、`javascript:` 链接会被剥掉（计划页是 sandbox iframe，仍按不可信输入处理）。
+- **要真交互就带 `<script>`**：带脚本或写了 `live` 时输出 `doc-mock proto live`，模板在嵌套的
+  `sandbox="allow-scripts allow-forms"` iframe 里执行（没有 `allow-same-origin`，拿不到计划页的数据）；
+  主题写 `:root[data-theme="light"]`；检视与重置会重载原型状态。没有脚本时仍走静态净化
+  （`script`、`on*=`、`javascript:` 被剥掉），只有 CSS 效果。
 - 别的语言（```html、```tsx）还是普通代码块，不会变成原型。
 
 **作者页（<doc-mock proto>）**：同一套属性，另加宽高预设与页内状态。
@@ -131,6 +135,24 @@ HtmlPlan.ui.scrub(ruler, { from: 0, to: duration, onSeek: (sec) => setTime(sec) 
   计划页签没有 fullscreen，放大走运行时检视器（搬活的节点，不是克隆副本）。
 - 想要「点开看一眼大图」的静态图（截图、流程图）什么都不用写，运行时已经给每个图示挂了 `⤢`。
 
+### 2.3 流程图（```flow / ```machine）
+
+流程、链路、生命周期用图讲，不要用长段文字描述先后顺序。
+
+````text
+```flow caption="保存流程"
+draft = 草稿
+send  = 发送 [green]
+draft -> send : 点「发送」
+```
+````
+
+- 节点一行一个：`id = 标签 / 次要说明 [形状|色调]`；边写 `a -> b : 标签`；`| a | b |` 网格行决定摆位；
+  节点下面缩进的行是它的说明。
+- 读者能点节点看进出边与说明，`← →` 沿流程走，`Esc` 清除，`⤢` 放大。
+- 生命周期用 ```machine，语法同 `doc-machine`（`state`、`from -event-> to`、`| a | b |` 摆位）。
+- 作者页里也可以直接写 `<doc-flow>` / `<doc-machine>`，DSL 放进 `<script type="text/plain">`。
+
 
 ## 3. 主张树（沿用上游）
 
@@ -141,7 +163,7 @@ HtmlPlan.ui.scrub(ruler, { from: 0, to: duration, onSeek: (sec) => setTime(sec) 
 | h1 | 这是什么？ | 3~7 个词的标题 | 无 |
 | details.thread | 为什么？ | — | 用户自己的话（封闭引用） |
 | 1 | 用户现在能做什么/看到什么？ | 一个行为 | doc-mock（界面用 `<doc-mock proto>`，见 §2.2）；有生命周期用 doc-machine |
-| 2 | 它怎么工作？ | 一个入口、规则或记录 | doc-calls、doc-schema 或短 doc-code |
+| 2 | 它怎么工作？ | 一个入口、规则或记录 | doc-calls、doc-schema、短 doc-code；多条路径或生命周期用 doc-flow / doc-machine（```flow / ```machine） |
 | 3 | 在哪？ | file:line | doc-code |
 
 HTML 骨架（可复制后改写）：

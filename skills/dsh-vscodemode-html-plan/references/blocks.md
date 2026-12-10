@@ -63,6 +63,7 @@ Put it in the `<header>`, after the `h1`. It shows “Proposed · 10 files · +5
 | Attribute | Does |
 |---|---|
 | `proto` | Adds the toolbar: theme, width, `⤢ 1:1`, `↺` reset. Off by default. |
+| `live` | Runs the template inside a nested `sandbox="allow-scripts allow-forms"` iframe instead of a shadow root, so the prototype's own `<script>` works. No `allow-same-origin`: it cannot read the plan page. Theme with `:root[data-theme="light"]`; the inspector and reset reload it. A plain ```ui fence with a `<script>` in it becomes a live prototype too. |
 | `theme="dark light"` | Theme presets. The toolbar sets `data-theme` on the shadow host, so the template styles with `:host([data-theme="light"])`. |
 | `widths="1180 1392"` | Width presets in the toolbar; each also re-fits the mock. |
 | `fit="width"` | `width` fits the column (default); `natural` keeps 1:1 and scrolls sideways. |
@@ -258,6 +259,8 @@ We tried 3 times. It is in Scheduled.
 </script>
 </doc-draft>
 ```
+
+A tap on a node lights its in and out edges, dims the rest, and opens a strip under the figure: the node's `detail` lines, its `template[data-node]`, a jump link and a comment button. `←` / `→` walk the nodes in flow order (breadth-first from the entries), `Esc` clears. A `flow` fence in a Markdown plan builds the same element.
 
 For a few steps in order, use plain cards: `<div class="cols"><div class="card"><h4>1 · Reader</h4><p>…</p></div>…</div>`.
 

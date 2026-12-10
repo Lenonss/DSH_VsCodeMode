@@ -9,6 +9,7 @@
  * Markdown 也能得到同样的版式；样式与脚本仍内联技能自带的运行时，页面不读工作区文件。
  * @author ddj 2026年11月25号（初版：文档式兜底页）
  * @author ddj 2026年11月26号（改为结构化计划页：主张树 + 决策 + 不改什么）
+ * @author ddj 2026年12月8号（决策就地挂载、flow/machine 围栏、live 原型）
  */
 import { readFile } from 'node:fs/promises'
 import {
@@ -32,8 +33,13 @@ export interface PlanRuntimeAssets {
   shell: string
 }
 
-/** 计划正文块种类。`proto` 是 ```ui 围栏里的交互原型（HTML 原样进 doc-mock）。 */
-export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule' | 'proto'
+/**
+ * 计划正文块种类。
+ *
+ * `proto` 是 ```ui 围栏里的交互原型（HTML 进 doc-mock）；`figure` 是 ```flow / ```machine
+ * 围栏里的图示，DSL 原样交给运行时解析。
+ */
+export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule' | 'proto' | 'figure'
 
 /** 计划列表项（可嵌套）。 */
 export interface PlanItem {
@@ -121,6 +127,14 @@ const DECIDE_HEAD = /^(?:待)?(?:决策|拍板|定夺|确认|选择项|开放问
 
 /** 认成交互原型的围栏语言：```ui / ```proto。别的语言一律还是代码块。 */
 const PROTO_LANGS = new Set(['ui', 'proto'])
+
+/** 认成图示的围栏语言 → 运行时元素：```flow → doc-flow，```machine → doc-machine。 */
+const FIGURE_TAGS = new Map<string, string>([
+  ['flow', 'doc-flow'],
+  ['diagram', 'doc-flow'],
+  ['machine', 'doc-machine'],
+  ['states', 'doc-machine'],
+])
 
 /** 原型外框取值（与 doc-mock 的 frame 一致）。 */
 const PROTO_FRAMES = new Set(['none', 'browser', 'phone', 'desktop', 'terminal'])
@@ -340,8 +354,13 @@ function parseBlocks(lines: string[], start: number, end: number): PlanBlock[] {
       index += 1
       const lang = fence[1] ?? ''
       const info = parseFenceAttrs(fence[2] ?? '')
-      if (PROTO_LANGS.has(lang.toLowerCase())) {
+      const lowerLang = lang.toLowerCase()
+      if (PROTO_LANGS.has(lowerLang)) {
         blocks.push({ ...blankBlock('proto'), text: code.join('\n'), lang, attrs: info })
+        continue
+      }
+      if (FIGURE_TAGS.has(lowerLang)) {
+        blocks.push({ ...blankBlock('figure'), text: code.join('\n'), lang: lowerLang, attrs: info })
         continue
       }
       blocks.push({ ...blankBlock('code'), text: code.join('\n'), lang })
@@ -462,7 +481,7 @@ function classifySection(title: string): PlanSectionKind {
 function textsOf(section: PlanSection): string[] {
   const out: string[] = []
   for (const block of section.blocks) {
-    if (block.kind === 'proto') continue
+    if (block.kind === 'proto' || block.kind === 'figure') continue
     if (block.kind === 'list') out.push(...block.items.map((item) => item.text))
     else if (block.text) out.push(block.text)
   }
@@ -541,7 +560,7 @@ function toSection(draft: DraftSection): PlanSection {
     title: draft.title,
     blocks: parseBlocks(draft.lines, 0, draft.lines.length),
     subs: draft.subs.map((sub) => ({
-      kind: 'claim',
+      kind: classifySection(sub.title) === 'decision' ? 'decision' : 'claim',
       title: sub.title,
       blocks: parseBlocks(sub.lines, 0, sub.lines.length),
       subs: [],
@@ -628,6 +647,7 @@ function renderBlockHtml(block: PlanBlock): string {
   if (block.kind === 'rule') return '<hr>'
   if (block.kind === 'list') return renderListHtml(block.items, block.ordered)
   if (block.kind === 'proto') return renderProtoHtml(block)
+  if (block.kind === 'figure') return renderFigureHtml(block)
   // textarea 兜底：代码里可能出现 `</script`，塞进 script 会截断页面。
   const lang = block.lang ? ' lang="' + escapeHtml(block.lang) + '"' : ''
   return '<doc-code' + lang + '><textarea class="src" hidden>' + escapeHtml(block.text) + '</textarea></doc-code>'
@@ -665,14 +685,15 @@ function renderListHtml(items: PlanItem[], ordered: boolean): string {
 //region 交互原型围栏
 
 /**
- * 解析围栏信息串里的 `key=value`（值可以带引号）。
+ * 解析围栏信息串里的 `key=value`（值可以带引号）；没有 `=` 的裸词当开关，值为空串。
  * @author ddj 2026年11月30号
+ * @author ddj 2026年12月8号（支持裸开关，如 ```ui live）
  * @param info 信息串（`ui` 之后的部分，例如 `w=1180 frame=none theme=dark,light`）
  * @returns 键值表；没有时为空对象
  */
 export function parseFenceAttrs(info: string): Record<string, string> {
   const attrs: Record<string, string> = {}
-  for (const match of String(info ?? '').matchAll(/([a-zA-Z][\w-]*)=("([^"]*)"|'([^']*)'|[^\s]+)/g)) {
+  for (const match of String(info ?? '').matchAll(/([a-zA-Z][\w-]*)(?:=("([^"]*)"|'([^']*)'|[^\s]+))?/g)) {
     const key = (match[1] ?? '').toLowerCase()
     const value = (match[3] ?? match[4] ?? match[2] ?? '').trim()
     if (key) attrs[key] = value
@@ -700,8 +721,35 @@ export function sanitizeProtoHtml(html: string): string {
 }
 
 /**
- * 把 ```ui 围栏渲染成一张交互原型（`doc-mock proto`）。
+ * 原型是否要跑脚本（live 模式）。
+ *
+ * 围栏写了 `live` 就听属性；没写时看正文里有没有 `<script>`：带脚本的原型在静态路径里
+ * 只是一张死图，读者点不动，所以默认升级成 live。
+ * @author ddj 2026年12月8号
+ * @param block 原型块
+ * @returns 是否按 live 渲染
+ */
+function protoIsLive(block: PlanBlock): boolean {
+  const flag = (block.attrs.live ?? '').trim().toLowerCase()
+  if (/^(?:0|false|no|off)$/.test(flag)) return false
+  if (flag || 'live' in block.attrs) return true
+  return /<script\b/i.test(block.text)
+}
+
+/**
+ * live 原型的正文：只挡 `</template`，脚本与事件属性原样留给沙箱 iframe。
+ * @author ddj 2026年12月8号
+ * @param html 围栏正文
+ * @returns 可放进 template 的正文
+ */
+function liveProtoHtml(html: string): string {
+  return String(html ?? '').replace(/<\/template/gi, '<\\/template').trim()
+}
+
+/**
+ * 把 ```ui 围栏渲染成一张交互原型（`doc-mock proto`）；带脚本时输出 live 原型。
  * @author ddj 2026年11月30号
+ * @author ddj 2026年12月8号（live 原型：脚本不再被剥掉）
  * @param block 原型块
  * @returns doc-mock HTML
  */
@@ -712,9 +760,29 @@ function renderProtoHtml(block: PlanBlock): string {
   const themes = (block.attrs.theme ?? '').split(/[,\s]+/).filter((name) => PROTO_THEME.test(name)).slice(0, 4)
   const theme = themes.length ? ' theme="' + escapeHtml(themes.join(' ')) + '"' : ''
   const caption = block.attrs.caption ? ' caption="' + escapeHtml(block.attrs.caption) + '"' : ''
+  const live = protoIsLive(block)
+  const body = live ? liveProtoHtml(block.text) : sanitizeProtoHtml(block.text)
 
-  return '<doc-mock proto frame="' + frame + '" w="' + String(width) + '"' + theme + caption + '>\n'
-    + '<template>\n' + sanitizeProtoHtml(block.text) + '\n</template>\n</doc-mock>'
+  return '<doc-mock proto' + (live ? ' live' : '') + ' frame="' + frame + '" w="' + String(width) + '"' + theme + caption + '>\n'
+    + '<template>\n' + body + '\n</template>\n</doc-mock>'
+}
+
+/**
+ * 把 ```flow / ```machine 围栏渲染成运行时图示块。
+ *
+ * DSL 必须走 `<script type="text/plain">`：运行时的 srcOf 只认这个载体。DSL 里的
+ * `</script` 会提前截断脚本标签，所以先转义成 `<\/script`（只会出现在标签文本里）。
+ * @author ddj 2026年12月8号
+ * @param block 图示块
+ * @returns doc-flow / doc-machine HTML
+ */
+function renderFigureHtml(block: PlanBlock): string {
+  const tag = FIGURE_TAGS.get(block.lang) ?? 'doc-flow'
+  const caption = block.attrs.caption ? ' caption="' + escapeHtml(block.attrs.caption) + '"' : ''
+  const label = block.attrs.label ? ' label="' + escapeHtml(block.attrs.label) + '"' : ''
+  const source = String(block.text ?? '').replace(/<\/script/gi, '<\\/script')
+
+  return '<' + tag + caption + label + '>\n<script type="text/plain">\n' + source + '\n</script>\n</' + tag + '>'
 }
 
 //endregion
@@ -722,14 +790,22 @@ function renderProtoHtml(block: PlanBlock): string {
 //region 计划页组装
 
 /**
+ * 全页决策编号：就地决策与页尾清单共用，保证 `d1…dn` 不撞号。
+ * @author ddj 2026年12月8号
+ */
+interface ChoiceNo {
+  n: number
+}
+
+/**
  * 渲染一张决策卡（≥2 个选项给单选，否则给自由填写框）。
  * @author ddj 2026年11月26号
  * @param choice 决策
- * @param index 序号（从 0 起）
+ * @param ordinal 全页序号（从 1 起）
  * @returns HTML
  */
-function renderChoiceHtml(choice: PlanChoice, index: number): string {
-  const id = 'd' + String(index + 1)
+function renderChoiceHtml(choice: PlanChoice, ordinal: number): string {
+  const id = 'd' + String(ordinal)
   const question = '<p>' + renderInline(choice.question) + '</p>'
   if (choice.options.length < 2) {
     return '<doc-ask id="' + id + '" kind="decision">' + question
@@ -741,31 +817,59 @@ function renderChoiceHtml(choice: PlanChoice, index: number): string {
 }
 
 /**
- * 渲染决策清单（一条待拍板主张，里面挂 N 张决策卡）。
+ * 渲染一组决策卡，编号接着上一张往下排。
+ * @author ddj 2026年12月8号
+ * @param choices 决策列表
+ * @param no 全页编号
+ * @returns HTML
+ */
+function renderChoiceCards(choices: PlanChoice[], no: ChoiceNo): string {
+  return choices.map((choice) => {
+    no.n += 1
+    return renderChoiceHtml(choice, no.n)
+  }).join('\n')
+}
+
+/**
+ * 渲染页尾决策清单（只放跨主张的决策）。
  * @author ddj 2026年11月26号
+ * @author ddj 2026年12月8号（编号改为全页共用）
  * @param doc 计划结构
+ * @param no 全页编号
  * @returns HTML；没有决策时为空串
  */
-function renderChoicesHtml(doc: PlanDoc): string {
+function renderChoicesHtml(doc: PlanDoc, no: ChoiceNo): string {
   if (!doc.choices.length) return ''
-  const cards = doc.choices.map(renderChoiceHtml).join('\n')
-  return '<doc-claim>\n<p>' + renderInline(doc.choicesTitle) + '</p>\n' + cards + '\n</doc-claim>'
+  return '<doc-claim>\n<p>' + renderInline(doc.choicesTitle) + '</p>\n' + renderChoiceCards(doc.choices, no) + '\n</doc-claim>'
 }
 
 /**
  * 渲染一条主张（标题作主张句，正文作证据，子小节作子主张）。
  *
  * 列表留在正文里画成 ul/ol：列表项本身没有证据，提成子主张后点开只会是空白块。
+ * 决策子小节（`### 决策：…`）就地渲染成 `doc-ask`，挂在它改变的那条主张下；
+ * 读不出选项时退回普通子主张，别把这条决策弄丢。
  * @author ddj 2026年11月26号
+ * @author ddj 2026年12月8号（决策就地挂载）
  * @param section 小节
  * @param aux 是否「不改什么」（aux="scope"，编号画成破折号）
+ * @param no 全页决策编号
  * @returns HTML
  */
-function renderClaimHtml(section: PlanSection, aux: boolean): string {
+function renderClaimHtml(section: PlanSection, aux: boolean, no: ChoiceNo): string {
   const open = aux ? '<doc-claim aux="scope">' : '<doc-claim>'
   const body: string[] = []
   for (const block of section.blocks) body.push(renderBlockHtml(block))
-  for (const sub of section.subs) body.push(renderClaimHtml(sub, false))
+
+  for (const sub of section.subs) {
+    if (sub.kind !== 'decision') {
+      body.push(renderClaimHtml(sub, false, no))
+      continue
+    }
+    const choices = choicesOf(sub)
+    body.push(choices.length ? renderChoiceCards(choices, no) : renderClaimHtml({ ...sub, kind: 'claim' }, false, no))
+  }
+
   return [open, '<p>' + renderInline(section.title) + '</p>', ...body, '</doc-claim>'].filter(Boolean).join('\n')
 }
 
@@ -792,10 +896,11 @@ function renderThreadHtml(why: string[]): string {
  * @returns main 内 HTML
  */
 function renderPlanBody(doc: PlanDoc): string {
+  const no: ChoiceNo = { n: 0 }
   const parts: string[] = [renderBlocksHtml(doc.intro), '<doc-plan open="1">']
-  for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false))
-  parts.push(renderChoicesHtml(doc))
-  if (doc.scope) parts.push(renderClaimHtml(doc.scope, true))
+  for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false, no))
+  parts.push(renderChoicesHtml(doc, no))
+  if (doc.scope) parts.push(renderClaimHtml(doc.scope, true, no))
   parts.push('</doc-plan>')
   return parts.filter(Boolean).join('\n')
 }
@@ -932,7 +1037,7 @@ export function renderAutoPlanPage(markdown: string, assets: PlanRuntimeAssets):
     header,
     main: body,
     extra: '',
-    feedback: doc.choices.length ? 'on' : 'off',
+    feedback: body.includes('<doc-ask') ? 'on' : 'off',
     style: String(assets?.css ?? ''),
     script: escapeScriptText(String(assets?.js ?? '')),
   })

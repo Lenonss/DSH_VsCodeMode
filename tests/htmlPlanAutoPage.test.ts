@@ -244,3 +244,125 @@ describe('renderAutoPlanPage · 决策清单的表格写法', () => {
     expect(html).toContain('<tbody><tr><td>a.ts</td><td>加一行</td></tr></tbody>')
   })
 })
+
+describe('renderAutoPlanPage · 决策就地挂载', () => {
+  const PLAN = [
+    '# 计划：导出面板',
+    '',
+    '## 面板加一版导出预览。',
+    '',
+    '正文证据。',
+    '',
+    '### 决策：预览放在哪',
+    '',
+    '预览位置 | 右侧栏 | 底部抽屉',
+    '',
+    '### 导出实现不动。',
+    '',
+    '只是一条子主张。',
+    '',
+    '## 不改什么',
+    '',
+    '- 不动导出实现。',
+  ].join('\n')
+
+  it('决策卡落在它所属的主张里，位置在后面的子主张之前', () => {
+    const html = renderAutoPlanPage(PLAN, ASSETS)
+    const claimAt = html.indexOf('<p>面板加一版导出预览。</p>')
+    const askAt = html.indexOf('<doc-ask id="d1"')
+    const subAt = html.indexOf('<p>导出实现不动。</p>')
+    expect(claimAt).toBeGreaterThan(-1)
+    expect(askAt).toBeGreaterThan(claimAt)
+    expect(askAt).toBeLessThan(subAt)
+  })
+
+  it('页尾不再多出一条决策清单主张', () => {
+    const html = renderAutoPlanPage(PLAN, ASSETS)
+    expect((html.match(/<doc-ask /g) ?? []).length).toBe(1)
+    expect(html).not.toContain('待拍板的决策')
+  })
+
+  it('只有就地决策时也打开答复条', () => {
+    expect(renderAutoPlanPage(PLAN, ASSETS)).toContain('data-feedback="on"')
+  })
+
+  it('就地决策读不出选项时退回普通子主张，不丢内容', () => {
+    const plan = '# 计划：x\n\n## 有主张。\n\n正文。\n\n### 决策：还没写选项'
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect(html).not.toContain('<doc-ask')
+    expect(html).toContain('<p>决策：还没写选项</p>')
+  })
+
+  it('页尾清单与就地决策共用一套编号，不撞 id', () => {
+    const plan = [
+      '# 计划：x',
+      '',
+      '## 有主张。',
+      '',
+      '正文。',
+      '',
+      '### 决策：先在主张里问',
+      '',
+      '放哪 | 左边 | 右边',
+      '',
+      '## 决策清单',
+      '',
+      '跨主张 | 现在做 | 以后做',
+    ].join('\n')
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect(html).toContain('<doc-ask id="d1" kind="decision">')
+    expect(html).toContain('<doc-ask id="d2" kind="decision">')
+  })
+})
+
+describe('renderAutoPlanPage · 流程图围栏', () => {
+  const PLAN = [
+    '# 计划：保存流程',
+    '',
+    '## 保存走两步。',
+    '',
+    '```flow caption="保存流程"',
+    'draft = 草稿',
+    'send  = 发送',
+    'draft -> send : 点发送',
+    '```',
+  ].join('\n')
+
+  it('```flow 变成 doc-flow，DSL 进 text/plain 脚本', () => {
+    const html = renderAutoPlanPage(PLAN, ASSETS)
+    expect(html).toContain('<doc-flow caption="保存流程">')
+    expect(html).toContain('<script type="text/plain">')
+    expect(html).toContain('draft -> send : 点发送')
+    expect(html).not.toContain('<doc-code lang="flow"')
+  })
+
+  it('```machine 变成 doc-machine', () => {
+    const plan = '# 计划：状态\n\n## 有生命周期。\n\n```machine\nmachine m initial a\nstate a\nstate b final\na -> b : go\n```'
+    expect(renderAutoPlanPage(plan, ASSETS)).toContain('<doc-machine>')
+  })
+
+  it('DSL 里的 </script 被转义，不截断页面', () => {
+    const plan = '# 计划：x\n\n## 有图。\n\n```flow\na = </script>\n```'
+    expect(renderAutoPlanPage(plan, ASSETS)).toContain('<\\/script>')
+  })
+
+  it('流程图 DSL 不会混进「为什么」或决策文本', () => {
+    const plan = [
+      '# 计划：x',
+      '',
+      '## 为什么',
+      '',
+      '- 想要一张流程图。',
+      '',
+      '## 有一张图。',
+      '',
+      '```flow',
+      '放哪 | 左边 | 右边',
+      '```',
+    ].join('\n')
+    const html = renderAutoPlanPage(plan, ASSETS)
+    expect(html).toContain('<doc-flow>')
+    expect(html).not.toContain('<doc-ask')
+    expect(html).toContain('为什么 · 1 个诉求')
+  })
+})

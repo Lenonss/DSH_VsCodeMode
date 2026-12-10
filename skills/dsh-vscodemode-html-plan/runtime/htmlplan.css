@@ -609,3 +609,21 @@ svg.nw .node.mc-lit rect, svg.nw .node.mc-lit path, svg.nw .node.mc-lit ellipse 
 .mc-set { background: var(--accent-soft); color: var(--accent) !important; border-radius: 3px; padding: 0 3px; transition: background .3s; }
 [data-state][hidden] { display: none !important; }
 .mc-stage { padding: 12px 14px 4px; border-top: 1px solid var(--line-2); } .mc-stage > .stage-h, .stage-h { margin: 0 0 8px; font: 600 12px/1 var(--sans); color: var(--ink-3); }
+/* live prototype: a null-origin frame, so scripts run but the plan page stays out of reach · ddj 2026年12月8号 */
+.mk-live-frame { display: block; width: 100%; border: 0; background: transparent; }
+.mk-frame .mk-live-frame { border-radius: 0 0 var(--r) var(--r); }
+/* flow: picking a node lights its edges and opens the strip under the figure · ddj 2026年12月8号 */
+svg.nw.flow .node.dim, svg.nw.flow .edge.dim { opacity: .26; }
+svg.nw.flow .node.near rect, svg.nw.flow .node.near path, svg.nw.flow .node.near ellipse { stroke: var(--accent); stroke-width: 1.8; }
+svg.nw.flow .node.sel rect, svg.nw.flow .node.sel path, svg.nw.flow .node.sel ellipse { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.4; }
+svg.nw.flow .edge.hot path { stroke: var(--accent); stroke-width: 2.2; }
+svg.nw.flow .edge.hot rect.lbl { stroke: var(--accent); }
+.nw-flow-panel { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
+.nw-flow-panel[hidden] { display: none; }
+.nw-flow-panel .fp-head { display: flex; align-items: center; gap: 8px; }
+.nw-flow-panel .fp-head b { font: 600 13px/1.3 var(--sans); }
+.nw-flow-panel .fp-head code { font: 12px var(--mono); color: var(--ink-3); }
+.nw-flow-panel .fp-grow { flex: 1; }
+.nw-flow-panel .fp-detail { margin-top: 6px; font: 13px/1.55 var(--sans); color: var(--ink-2); white-space: pre-wrap; }
+.nw-flow-panel .fp-extra { margin-top: 8px; }
+.nw-flow-panel .fp-link { display: inline-block; margin-top: 6px; font-size: 13px; }

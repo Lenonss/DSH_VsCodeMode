@@ -94,6 +94,42 @@ describe('```ui 围栏 → 交互原型', () => {
   })
 })
 
+describe('```ui live 围栏 → 能跑脚本的原型', () => {
+  it('带 script 时输出 live，脚本不再被剥掉', async () => {
+    const html = await pageOf([
+      '# 计划：面板',
+      '',
+      '## 面板能切页签。',
+      '',
+      '```ui w=560',
+      '<div data-panel="a">A</div>',
+      '<script>document.body.dataset.ready = "1"</script>',
+      '```',
+    ].join('\n'))
+    expect(html).toContain('<doc-mock proto live')
+    expect(html).toContain('document.body.dataset.ready')
+  })
+
+  it('写 live 但没脚本时也按 live 输出', async () => {
+    const html = await pageOf(['# 计划：面板', '', '## 有面板。', '', '```ui live w=560', '<div>x</div>', '```'].join('\n'))
+    expect(html).toContain('<doc-mock proto live')
+  })
+
+  it('live=0 时即使有脚本也走净化', async () => {
+    const html = await pageOf(['# 计划：面板', '', '## 有面板。', '', '```ui live=0', '<div onclick="x()">x</div>', '<script>y()</script>', '```'].join('\n'))
+    expect(html).toContain('<doc-mock proto frame=')
+    expect(html).not.toContain('proto live')
+    const block = html.slice(html.indexOf('<doc-mock'), html.indexOf('</doc-mock>'))
+    expect(block).not.toContain('onclick')
+    expect(block).not.toContain('<script')
+  })
+
+  it('live 原型里的 </template 被转义，不提前关掉模板', async () => {
+    const html = await pageOf(['# 计划：面板', '', '## 有面板。', '', '```ui live', '<p>a</p></template><p>b</p>', '```'].join('\n'))
+    expect(html).toContain('<\\/template>')
+  })
+})
+
 describe('sanitizeProtoHtml', () => {
   it('剥掉能执行代码的标签与事件属性', () => {
     const dirty = '<div onclick="steal()"><script>alert(1)</script><img src=x onerror=alert(1)></div><iframe src="https://e"></iframe>'

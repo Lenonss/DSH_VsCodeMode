@@ -765,6 +765,16 @@ function arrowDefs() {
   const mk = (id) => svg('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, svg('path', { d: 'M0,0 L10,5 L0,10 z' }));
   return svg('defs', null, mk('nw-arr'), mk('nw-arr-new'), mk('nw-arr-gone'), mk('nw-arr-bold'));
 }
+/** Breadth-first walk from the entry nodes, so ← → follow the flow · ddj 2026年12月8号 */
+function flowWalkOrder(m) {
+  const indeg = {}; m.order.forEach((id) => { indeg[id] = 0; });
+  m.edges.forEach((e) => { if (e.from !== e.to && indeg[e.to] != null) indeg[e.to] += 1; });
+  const queue = m.order.filter((id) => !indeg[id]); const out = []; const seen = new Set();
+  while (queue.length) { const id = queue.shift(); if (seen.has(id)) continue; seen.add(id); out.push(id); m.edges.forEach((e) => { if (e.from === id) queue.push(e.to); }); }
+  m.order.forEach((id) => { if (!seen.has(id)) out.push(id); });   // cycles and islands still get walked
+  return out;
+}
+
 define('doc-flow', (el) => {
   const m = NW.parseFlow(srcOf(el)); errBox(el, m.errors, 'doc-flow');
   const lay = NW.layoutFlow(m);
@@ -775,11 +785,12 @@ define('doc-flow', (el) => {
     const cls = ['edge', e.dash && 'dash', e.bold && 'bold', e.mark].filter(Boolean).join(' ');
     const mk = e.mark === 'new' ? 'nw-arr-new' : e.mark === 'gone' ? 'nw-arr-gone' : e.bold ? 'nw-arr-bold' : 'nw-arr';
     const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-    const g = svg('g', { class: cls }, svg('path', { d, 'marker-end': `url(#${mk})`, 'marker-start': e.both ? `url(#${mk})` : null }));
+    const g = svg('g', { class: cls, 'data-from': e.from, 'data-to': e.to }, svg('path', { d, 'marker-end': `url(#${mk})`, 'marker-start': e.both ? `url(#${mk})` : null }));
     if (e.label) { const { tw, th, lines } = e; g.append(svg('rect', { class: 'lbl', x: lx - tw / 2, y: ly - th / 2, width: tw, height: th, rx: 4 })); lines.forEach((ln, i) => g.append(svg('text', { x: lx, y: ly + (i - (lines.length - 1) / 2) * 13 + 0.5 }, ln))); }
     root.append(g);
   });
   const templates = {}; $$(':scope > template[data-node], :scope > template[for]', el).forEach((t) => { templates[t.dataset.node || t.getAttribute('for')] = t; });
+  const nodeEls = new Map(), nodeOpen = new Map(), panel = h('div', { class: 'nw-flow-panel', hidden: '' }); let selId = null;
   Object.values(lay.boxes).forEach((b) => {
     const n = b.n; const cls = ['node', n.tone && 't-' + n.tone, n.mark, (n.detail.length || templates[n.id] || n.href) && 'has-detail'].filter(Boolean).join(' ');
     const g = svg('g', { class: cls, 'data-node': n.id, tabindex: 0 }); g.append(shapePath(n.shape, b.x, b.y, b.w, b.h));
@@ -787,6 +798,7 @@ define('doc-flow', (el) => {
     n.lines.forEach((ln) => { g.append(svg('text', { x: tx, y: ty }, ln)); ty += lh; }); ty -= 2; subs.forEach((ln) => { g.append(svg('text', { class: 'sub', x: tx, y: ty }, ln)); ty += slh; });
     if (n.detail.length || templates[n.id] || n.href) g.append(svg('text', { class: 'more', x: b.x + b.w - 10, y: b.y + 10 }, '…'));
     root.append(g);
+    nodeEls.set(n.id, g);
     const key = `flow:${el.id || $$('doc-flow').indexOf(el)}:${n.id}`;
     if (S.comments[key]) g.classList.add('has-comment');
     const open = () => {
@@ -797,14 +809,45 @@ define('doc-flow', (el) => {
       openComment({ key, label: `${secLabel(el)} › diagram${el.getAttribute('caption') ? ' “' + words(el.getAttribute('caption'), 5) + '”' : ''} › node “${n.label.replace(/\n/g, ' ')}”`, anchor: g, extra, onState: (on) => g.classList.toggle('has-comment', on) });
       requestAnimationFrame(() => { if (pop) { upgradeWithin(pop); } });
     };
-    g.addEventListener('click', open); g.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    nodeOpen.set(n.id, open);
+    g.addEventListener('click', () => pick(n.id)); g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(n.id); } });
   });
   $$(':scope > script', el).forEach((s) => s.remove()); [...el.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
   const frame = h('div', { class: 'fig-frame' }); frame.append(root);
+  // Interaction: pick a node to light its edges, read it below the figure, walk it with ← → · ddj 2026年12月8号
+  const edgeEls = $$('g.edge', root).map((g) => ({ g, from: g.dataset.from, to: g.dataset.to }));
+  const walkOrder = flowWalkOrder(m);
+  const clearPick = () => { selId = null; root.classList.remove('sel'); nodeEls.forEach((g) => g.classList.remove('sel', 'near', 'dim')); edgeEls.forEach(({ g }) => g.classList.remove('hot', 'dim')); panel.hidden = true; };
+  const stepNode = (dir) => { if (!walkOrder.length) return; const at = walkOrder.indexOf(selId); pick(walkOrder[at < 0 ? 0 : (at + dir + walkOrder.length) % walkOrder.length]); };
+  function showPanel(n) {
+    const tpl = templates[n.id];
+    const rows = [
+      h('div', { class: 'fp-head' }, h('b', null, n.label.replace(/\n/g, ' ')), n.sub ? h('code', null, n.sub) : null, h('span', { class: 'fp-grow' }),
+        h('button', { class: 'nw-btn', type: 'button', title: '上一个节点', onclick: () => stepNode(-1) }, '←'),
+        h('button', { class: 'nw-btn', type: 'button', title: '下一个节点', onclick: () => stepNode(1) }, '→'),
+        h('button', { class: 'nw-btn', type: 'button', onclick: () => nodeOpen.get(selId)?.() }, '评论'),
+        h('button', { class: 'nw-btn', type: 'button', title: '关闭', onclick: clearPick }, '✕')),
+      n.detail.length ? h('div', { class: 'fp-detail' }, n.detail.join('\n')) : null,
+      tpl ? h('div', { class: 'fp-extra' }, tpl.content.cloneNode(true)) : null,
+      n.href ? h('a', { class: 'fp-link', href: n.href }, '跳转到 ' + n.href + ' →') : null,
+    ].filter(Boolean);
+    panel.replaceChildren(...rows);
+    panel.hidden = false;
+  }
+  function pick(id) {
+    const n = m.nodes[id]; if (!n) return;
+    selId = id;
+    const near = new Set(); m.edges.forEach((e) => { if (e.to === id) near.add(e.from); if (e.from === id) near.add(e.to); });
+    root.classList.add('sel');
+    nodeEls.forEach((g, key) => { const self = key === id; g.classList.toggle('sel', self); g.classList.toggle('near', near.has(key)); g.classList.toggle('dim', !self && !near.has(key)); });
+    edgeEls.forEach(({ g, from, to }) => { const hot = from === id || to === id; g.classList.toggle('hot', hot); g.classList.toggle('dim', !hot); });
+    showPanel(n);
+  }
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') clearPick(); else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stepNode(e.key === 'ArrowRight' ? 1 : -1); } });
   const has = (mk) => m.edges.some((e) => e.mark === mk) || Object.values(m.nodes).some((n) => n.mark === mk); const hasDash = m.edges.some((e) => e.dash);
   const [lNew, lGone, lMod] = (el.getAttribute('marks') || 'proposed,removed,changed').split(',').map((x) => x.trim());
   const legend = (has('new') || has('gone') || has('mod') || hasDash) ? h('span', { class: 'legend' }, hasDash ? h('span', null, h('i', { class: 'dash' }), el.getAttribute('dashed') || 'async / optional') : null, has('new') ? h('span', null, h('i', { class: 'new' }), lNew) : null, has('gone') ? h('span', null, h('i', { class: 'gone' }), lGone) : null, has('mod') ? h('span', null, h('i', { class: 'mod' }), lMod || 'changed') : null) : null;
-  el.prepend(el.getAttribute('label') ? h('div', { class: 'mk-label' }, el.getAttribute('label')) : '', frame, (el.getAttribute('caption') || legend) ? h('div', { class: 'fig-cap' }, h('span', { html: capHtml(el.getAttribute('caption') || '') }), legend) : '');
+  el.prepend(el.getAttribute('label') ? h('div', { class: 'mk-label' }, el.getAttribute('label')) : '', frame, panel, (el.getAttribute('caption') || legend) ? h('div', { class: 'fig-cap' }, h('span', { html: capHtml(el.getAttribute('caption') || '') }), legend) : '');
   if (el.classList.contains('wide') || lay.W > 760) el.classList.add('wide');
   fitFigure(frame, root, lay.W);
 });
@@ -1237,6 +1280,21 @@ function toolSelect(label, values, current, onChange) {
     h('select', { class: 'mk-tool', 'aria-label': label, onchange: (e) => onChange(e.target.value) },
       values.map((value) => h('option', { value, selected: value === current || null }, value))));
 }
+/** A live prototype runs in its own null-origin frame: scripts work, the plan page stays out of reach · ddj 2026年12月8号 */
+function liveSrcDocOf(html, shared, theme, color) {
+  const head = '<!doctype html><meta charset="utf-8">'
+    + '<style>html,body{margin:0}html{color-scheme:dark light}body{background:transparent;'
+    + 'font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;'
+    + 'color:' + (color || '#e7e4dd') + '}</style>' + (shared || '');
+  const boot = '<scr' + 'ipt>(function(){'
+    + 'var root=document.documentElement;root.setAttribute("data-theme",' + JSON.stringify(theme || 'dark') + ');'
+    + 'var send=function(){parent.postMessage({__nwHeight:root.scrollHeight},"*")};'
+    + 'addEventListener("load",send);'
+    + 'if("ResizeObserver" in window)new ResizeObserver(send).observe(root);'
+    + 'addEventListener("message",function(e){var d=e.data||{};if(d.__nwTheme)root.setAttribute("data-theme",String(d.__nwTheme))});'
+    + '})()</scr' + 'ipt>';
+  return head + html + boot;
+}
 define('doc-mock', (el) => {
   const frame = el.getAttribute('frame') || 'browser';
   let W = +(el.getAttribute('w') || el.getAttribute('width') || { phone: 390, browser: 1024, terminal: 640, desktop: 900, none: 600 }[frame] || 800);
@@ -1249,10 +1307,19 @@ define('doc-mock', (el) => {
   const label = el.getAttribute('label'); const mid = el.id || $$('doc-mock').indexOf(el);
   const bar = frame === 'browser' ? h('div', { class: 'mk-bar' }, h('i'), h('i'), h('i'), h('span', { class: 'url' }, el.getAttribute('url') || '')) : frame === 'terminal' || frame === 'desktop' ? h('div', { class: 'mk-bar' }, h('i'), h('i'), h('i'), h('span', null, el.getAttribute('title') || '')) : frame === 'phone' ? h('div', { class: 'mk-bar' }) : null;
   const hostEl = h('div', { class: 'mk-host' });
-  const sh = hostEl.attachShadow({ mode: 'open' });
-  const rootDiv = h('div', { class: 'nw-root ' + frame }); if (tpl) { const frag = tpl.content.cloneNode(true); if (frame === 'terminal') { const f = frag.firstChild, l = frag.lastChild; if (f?.nodeType === 3) f.textContent = f.textContent.replace(/^\s*\n/, ''); if (l?.nodeType === 3) l.textContent = l.textContent.replace(/\s+$/, ''); } rootDiv.append(frag); }
   const shared = $$('style[data-mock-shared], template[data-mock-shared]').map((x) => x.tagName === 'TEMPLATE' ? x.innerHTML : `<style>${x.textContent}</style>`).join('');
-  sh.append(h('style', null, MOCK_BASE)); if (shared) { const d = document.createElement('div'); d.innerHTML = shared; sh.append(...d.childNodes); } sh.append(rootDiv);
+  const liveOn = el.hasAttribute('live') && !!tpl;
+  const sh = liveOn ? null : hostEl.attachShadow({ mode: 'open' });
+  let rootDiv = null; let liveFrame = null;
+  const liveColor = liveOn ? getComputedStyle(el).color : '';
+  if (liveOn) {
+    liveFrame = h('iframe', { class: 'mk-live-frame', sandbox: 'allow-scripts allow-forms', title: label || 'prototype', style: 'display:block;width:100%;border:0;height:420px' });
+    liveFrame.srcdoc = liveSrcDocOf(tpl.innerHTML, shared, themeNames[0], liveColor);
+    hostEl.append(liveFrame);
+  } else {
+    rootDiv = h('div', { class: 'nw-root ' + frame }); if (tpl) { const frag = tpl.content.cloneNode(true); if (frame === 'terminal') { const f = frag.firstChild, l = frag.lastChild; if (f?.nodeType === 3) f.textContent = f.textContent.replace(/^\s*\n/, ''); if (l?.nodeType === 3) l.textContent = l.textContent.replace(/\s+$/, ''); } rootDiv.append(frag); }
+    sh.append(h('style', null, MOCK_BASE)); if (shared) { const d = document.createElement('div'); d.innerHTML = shared; sh.append(...d.childNodes); } sh.append(rootDiv);
+  }
   if (Hfix) hostEl.style.cssText = `height:${Hfix}px;overflow:hidden`;
   const fr = h('div', { class: 'mk-frame ' + frame, style: `width:${W}px` }, bar, hostEl);
   const scaler = h('div', { class: 'mk-scaler' }, fr); const stage = h('div', { class: 'mk-stage' }, scaler);
@@ -1263,17 +1330,21 @@ define('doc-mock', (el) => {
   const sizeStage = () => { stage.style.maxWidth = Math.ceil((W + 2) * (naturalFit ? 1 : maxS)) + 'px'; };
   sizeStage();
   const layer = h('div', { class: 'nw-pin-layer' }); stage.append(layer); let cur = 1;
-  const resolveRef = (name, anchor = 'tr') => { const t = rootDiv.querySelector(`[data-ref="${CSS.escape(name)}"]`); if (!t) return null; const rr = rootDiv.getBoundingClientRect(), tr = t.getBoundingClientRect(); if (!rr.width || !rr.height) return null; const ax = /l/.test(anchor) ? tr.left : /r/.test(anchor) ? tr.right : (tr.left + tr.right) / 2, ay = /t/.test(anchor) ? tr.top : /b/.test(anchor) ? tr.bottom : (tr.top + tr.bottom) / 2; return { x: (ax - rr.left) / rr.width * 100, y: (ay - rr.top) / rr.height * 100 }; };
+  const resolveRef = (name, anchor = 'tr') => { if (!rootDiv) return null; const t = rootDiv.querySelector(`[data-ref="${CSS.escape(name)}"]`); if (!t) return null; const rr = rootDiv.getBoundingClientRect(), tr = t.getBoundingClientRect(); if (!rr.width || !rr.height) return null; const ax = /l/.test(anchor) ? tr.left : /r/.test(anchor) ? tr.right : (tr.left + tr.right) / 2, ay = /t/.test(anchor) ? tr.top : /b/.test(anchor) ? tr.bottom : (tr.top + tr.bottom) / 2; return { x: (ax - rr.left) / rr.width * 100, y: (ay - rr.top) / rr.height * 100 }; };
   const placePins = mountPins(el, layer, `mock:${mid}`, () => `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''}`, () => cur, resolveRef);
   const fit = () => { const s = naturalFit ? 1 : clamp(stage.clientWidth / W, 0.1, maxS); cur = s; scaler.style.transform = `scale(${s})`; scaler.style.width = W + 'px'; stage.style.height = (fr.offsetHeight * s) + 'px'; stage.dataset.scale = s.toFixed(2);
     if (naturalFit) stage.style.overflowX = 'auto';
     layer.style.cssText = `left:${(hostEl.offsetLeft + (fr.clientLeft || 0)) * s}px;top:${(hostEl.offsetTop + (fr.clientTop || 0)) * s}px;width:${hostEl.offsetWidth * s}px;height:${hostEl.offsetHeight * s}px`; placePins(); zoomBtn.hidden = !(protoOn || el.hasAttribute('thumbnail')) && s > 0.9; };
   const zoomBtn = attachZoom(stage, 'Mockup', () => fr, () => ({ width: W, height: fr.offsetHeight }));
   new ResizeObserver(fit).observe(stage); new ResizeObserver(fit).observe(fr); requestAnimationFrame(fit); fit();
+  if (liveFrame) window.addEventListener('message', (ev) => {   // the prototype reports its own height from inside the frame
+    if (ev.source !== liveFrame.contentWindow || typeof ev.data?.__nwHeight !== 'number') return;
+    liveFrame.style.height = clamp(ev.data.__nwHeight, 80, 4000) + 'px'; fit();
+  });
   // ── 交互原型：工具条提供主题、宽度、1:1 检视与重置 ──
-  const setTheme = (name) => { if (!name) return; hostEl.dataset.theme = name; rootDiv.dataset.theme = name; el.dispatchEvent(new CustomEvent('nw-theme', { detail: { theme: name } })); };
+  const setTheme = (name) => { if (!name) return; hostEl.dataset.theme = name; if (rootDiv) rootDiv.dataset.theme = name; if (liveFrame) liveFrame.contentWindow?.postMessage({ __nwTheme: name }, '*'); el.dispatchEvent(new CustomEvent('nw-theme', { detail: { theme: name } })); };
   const setWidth = (next) => { const value = clamp(+next || W, 240, 4000); W = value; fr.style.width = value + 'px'; sizeStage(); fit(); };
-  const resetProto = () => { if (themeNames.length) setTheme(themeNames[0]); setWidth(W0); };
+  const resetProto = () => { if (themeNames.length) setTheme(themeNames[0]); setWidth(W0); if (liveFrame && tpl) liveFrame.srcdoc = liveSrcDocOf(tpl.innerHTML, shared, themeNames[0], liveColor); };
   el._nwSetWidth = setWidth; el._nwSetTheme = setTheme; el._nwReset = resetProto; el._nwFit = fit;
   if (protoOn) {
     const tools = h('div', { class: 'mk-tools' }, h('span', { class: 'mk-tools-tag' }, '交互原型'));
@@ -1285,9 +1356,9 @@ define('doc-mock', (el) => {
     if (themeNames.length) setTheme(themeNames[0]);
   }
   // data-ref targets inside the mock
-  sh.addEventListener('click', (ev) => { const t = ev.composedPath().find((n) => n.dataset?.ref); if (!t) return; ev.preventDefault(); ev.stopPropagation(); const ref = t.dataset.ref; const key = `mock:${mid}:${ref}`; openComment({ key, label: `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''} › ${ref}`, anchor: t, onState: (on) => t.classList.toggle('nw-on', on) }); });
-  $$('[data-ref]', rootDiv).forEach((t) => { if (S.comments[`mock:${mid}:${t.dataset.ref}`]) t.classList.add('nw-on'); t.title = t.dataset.ref; });
-  sh.addEventListener('submit', (e) => e.preventDefault());
+  sh?.addEventListener('click', (ev) => { const t = ev.composedPath().find((n) => n.dataset?.ref); if (!t) return; ev.preventDefault(); ev.stopPropagation(); const ref = t.dataset.ref; const key = `mock:${mid}:${ref}`; openComment({ key, label: `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''} › ${ref}`, anchor: t, onState: (on) => t.classList.toggle('nw-on', on) }); });
+  if (rootDiv) $$('[data-ref]', rootDiv).forEach((t) => { if (S.comments[`mock:${mid}:${t.dataset.ref}`]) t.classList.add('nw-on'); t.title = t.dataset.ref; });
+  sh?.addEventListener('submit', (e) => e.preventDefault());
   commentable(el, `mock:${mid}`, () => `${secLabel(el)} › mockup${label ? ' “' + label + '”' : ''}`);
 });
 define('doc-shot', (el) => {
