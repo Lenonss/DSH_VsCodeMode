@@ -6,6 +6,27 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-14 实录（v0.53.3 对话链接的绝对路径拼写让页签归一失配；基线 v0.53.2 @ `58ff3fa`，发布提交 `0212b32`，5 文件 / +111 −8）。
+  **坑（外部地址带进来的绝对路径拼写会让页签归一静默失败，代价最高）**：DSH 0.3 的会话文件链接由 chat 端
+  `fileAddressFor(sessionId, cwd, path)` 把路径按会话目录解析成**绝对路径**再编码进
+  `dsh-resource://file/session/<id>/<abs>`，且解析链路会产出 `/D:/Work/a.ts`（盘符前多一个斜杠）的拼写；
+  插件把解码出的路径直接当页签路径，`relativeOf(path, cwd)` 是字符串前缀比对，首字符不同即失配 →
+  绝对路径原样进页签 → Host 解析 `/D:/...` 取不到文件 → 面板落「文件已在磁盘删除」；
+  `insertTab` 按原串去重也合并不掉 → 同一文件出两个页签。修法 = `tabActions.ts` 新增 `canonicalOf`
+  （反斜杠归一 + 折叠重复分隔符 + 去盘符前导斜杠，UNC/POSIX 不动），`relativeOf`/`absoluteOf` 共用。
+  规矩：**凡路径来自外部地址/协议，先做拼写归一，再做前缀比对、去重与持久化**。
+  **可复用的验收手法（不开真链接也能打到故障层）**：`web` profile 是 junction 到源码，`npm run build` 即部署
+  （`prepare` 的 prebuild 先删 `lib/`，构建期间 GUI 侧栏编辑器会短暂空白，收工整页刷新即恢复）；页面里
+  `window.dispatchEvent(new CustomEvent('edrv:open-editor', { detail: { path } }))` 后读 `[data-edrv-tab-path]`
+  与 `[role=tabpanel]` 文案；页签持久化在 `localStorage['edrv.editor.v3.ws:<scope>']`，重载后能直接看
+  `/D:/…` 是否被 `normalizeTabs` 归一（实测 10 条记录 → 9 个页签、重复项合并）。
+  **本轮闭环**：typecheck 0 / vitest 372 文件通过 + 1 跳过、4,515 通过 / 15 跳过 38.6s / `node --test` 9/9 /
+  build `index.js` 1,601,251（不变）+ `client.js` 1,133,124（+204）；main CI `49205103165` 绿；
+  Release `49205115126` **一次全绿**（Test 72s，publish 接受 03:27:04Z，Verify 03:35:05Z 通过，约 8 分钟可读）；
+  registry `0.53.3` `gitHead=0212b32`、latest=0.53.3、SRI/shasum 与实包逐字节一致、fileCount 856；
+  npm 实包 17,937,995 B 对 GH asset 17,938,042 B（差 47 B 容器层），`lib/index.js` 同长、`client.js` 同为 1,128,286 且含新归一段。
+  **抖动新锚点**：全量首轮挂 `tests/quickMenuHost.test.ts`「serves repeated reads from cache until the file changes」
+  （`expected 1 to be +0`，并发下写盘与缓存判定竞态），隔离 8/8 绿、第二轮全量绿 → 不改测试。
 - 2026-12-14 实录（v0.53.2 内置预设的过期用户层覆盖可感知；基线 v0.53.1 @ `a7fb583`，发布提交 `17bebbe`，9 文件 / +545 −4）。
   **坑（loader 只让 `disabled` 写 `!!js`，`name` 必须是字面字符串，代价最高）**：想让内置 Claude Code 预设的
   office 行（宿主 `0.2.3-alpha.2` 把 `dsh-tool-office` 改名 `dsh-tool-document`）跨宿主版本自适应，
