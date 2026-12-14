@@ -344,8 +344,8 @@ export function isTreeRevealable(path: string): boolean {
  * @returns 展示/复制用的相对路径
  */
 export function relativeOf(path: string, cwd?: string | null): string {
-  const target = normalizeSlashes(path)
-  const base = normalizeSlashes(cwd).replace(/\/+$/, '')
+  const target = canonicalOf(path)
+  const base = canonicalOf(cwd).replace(/\/+$/, '')
   if (base && target.toLowerCase().startsWith((base + '/').toLowerCase())) return target.slice(base.length + 1)
   return target
 }
@@ -358,9 +358,9 @@ export function relativeOf(path: string, cwd?: string | null): string {
  * @returns 展示/复制用的绝对路径
  */
 export function absoluteOf(path: string, cwd?: string | null): string {
-  const target = normalizeSlashes(path)
+  const target = canonicalOf(path)
   if (isAbsolutePath(target)) return target
-  const base = normalizeSlashes(cwd).replace(/\/+$/, '')
+  const base = canonicalOf(cwd).replace(/\/+$/, '')
   return base ? base + '/' + target : target
 }
 
@@ -372,6 +372,31 @@ export function absoluteOf(path: string, cwd?: string | null): string {
  */
 function normalizeSlashes(path: string | null | undefined): string {
   return String(path ?? '').replace(/\\/g, '/')
+}
+
+/** 盘符前带前导斜杠的 URL 化拼写（`/D:/a`、`//D:/a`）：地址解析链路会产出该形态。 */
+const DRIVE_LEAD_RE = /^\/+([A-Za-z]:)(?=[/]|$)/
+
+/**
+ * 规范拼写：反斜杠归一、折叠重复分隔符、去掉盘符前的多余前导斜杠。
+ *
+ * 对话链接经官方 file 地址解析后会带出 `/D:/work/a.ts` 拼写，而 cwd 恒为 `D:/work`：
+ * 不归一则 {@link relativeOf} 前缀失配，绝对路径原样进页签，Host 解析不到，
+ * 页签落进「文件已在磁盘删除」。UNC 与 POSIX 根保持原样。
+ * @author ddj 2026年12月14号
+ * @param path 原始路径（相对/绝对，两种分隔符均可）
+ * @returns 规范拼写路径
+ */
+function canonicalOf(path: string | null | undefined): string {
+  const slashy = normalizeSlashes(path)
+  if (!slashy) return ''
+
+  const drive = DRIVE_LEAD_RE.exec(slashy)
+  if (drive) return drive[1] + slashy.slice(drive[0].length)
+
+  const unc = slashy.startsWith('//')
+  const body = slashy.replace(/\/{2,}/g, '/')
+  return unc ? '/' + body : body
 }
 
 /**

@@ -207,11 +207,25 @@ describe('路径推导', () => {
     expect(relativeOf('src/a.ts', null)).toBe('src/a.ts')
   })
 
+  it('relativeOf：盘符带前导斜杠的拼写归一到 cwd 相对路径（对话链接回归）', () => {
+    expect(relativeOf('/D:/work/app/src/a.ts', 'D:/work/app')).toBe('src/a.ts')
+    expect(relativeOf('//D:/work/app/src/a.ts', 'D:/work/app')).toBe('src/a.ts')
+    expect(relativeOf('D:/work/app//src/a.ts', 'D:/work/app')).toBe('src/a.ts')
+    expect(tabPathOf('/D:/work/app/src/a.ts', 'D:/work/app')).toBe('src/a.ts')
+  })
+
+  it('relativeOf：UNC 与 POSIX 根不被盘符规则改写', () => {
+    expect(relativeOf('//server/share/a.ts', 'D:/work/app')).toBe('//server/share/a.ts')
+    expect(relativeOf('/home/u/a.ts', '/home/u')).toBe('a.ts')
+    expect(relativeOf('/home/u/a.ts', 'D:/work/app')).toBe('/home/u/a.ts')
+  })
+
   it('absoluteOf：相对路径按 cwd 拼接，已绝对或无 cwd 时回退原路径', () => {
     expect(absoluteOf('src/a.ts', 'D:/work/app')).toBe('D:/work/app/src/a.ts')
     expect(absoluteOf('D:/other/a.ts', 'D:/work/app')).toBe('D:/other/a.ts')
     expect(absoluteOf('src/a.ts', null)).toBe('src/a.ts')
     expect(absoluteOf('src/a.ts', 'D:/work/app/')).toBe('D:/work/app/src/a.ts')
+    expect(absoluteOf('/D:/other/a.ts', 'D:/work/app')).toBe('D:/other/a.ts')
   })
 
   it('ancestorDirsOf：由浅到深列出祖先目录；根级/绝对/含 .. 返回空', () => {
