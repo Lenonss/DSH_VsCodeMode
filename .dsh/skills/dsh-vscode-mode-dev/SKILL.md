@@ -6,6 +6,38 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-14 实录（v0.53.2 内置预设的过期用户层覆盖可感知；基线 v0.53.1 @ `a7fb583`，发布提交 `17bebbe`，9 文件 / +545 −4）。
+  **坑（loader 只让 `disabled` 写 `!!js`，`name` 必须是字面字符串，代价最高）**：想让内置 Claude Code 预设的
+  office 行（宿主 `0.2.3-alpha.2` 把 `dsh-tool-office` 改名 `dsh-tool-document`）跨宿主版本自适应，
+  设想的写法是 `name: !!js <探针>`——**做不到**。`cordis-plugin-loader` 的 `validateOptions` 是
+  `check('name', 'a string', v => typeof v === 'string', true)` + `check('disabled', 'a boolean', … || isJsExpr(v))`，
+  注释写死 `only \`disabled\` takes an expression`；`!!js` 标量解析成 `{ __jsExpr }` 标记对象，而插值只作用在
+  `config`（`interpolate(fiber.ctx, config)`），`disabled` 走单独的 `_resolveDisabled`。
+  三条验证（都跑过）：官方 lib 直调 `validateOptions({ name: { __jsExpr: '…' } })` → `name must be a string`；
+  桌面端 `0.3.0-rc.1` 的 `app.asar` 内同一函数原文逐字相同（用 `buf.toString('latin1')` + `indexOf` 定位即可，
+  别先解包 asar）；**`dsh --profile web --patch <临时文件> --dump-config` 退出码 0、原样打印 `name: !!js ...`
+  ——dump-config 不校验 name 类型，拿它当验收依据会得到假绿灯**。
+  候选替代「同一插件两行声明 + 互补 `!!js disabled`」技术上成立（`dsh-agent-preset-registry` 的 `auditRows`
+  对 `entry.disabled` 直接 `continue`，不会判 never started），但它把「探针解析失败」变成静默丢能力，未采用。
+  **事实（从插件位置判定「宿主有没有装某包」恒失败）**：桌面端 profile 的 `node_modules/@deepseek-ai` 里只有
+  `cosmokit`、`schemastery`，宿主包在 `app.asar` → 任何「解析不到即过期」的自检都会把正常环境全量误报。
+  自检口径只能退到「用户层覆盖与本包随宿主声明是否同一代」（纯文本比对，`src/presetAudit.ts`）。
+  **事实（用户层覆盖的替换粒度）**：profile 按 entry id 覆盖 bundle 预设时 `config` 是**整段替换**，不是深合并；
+  用户抄一份旧预设进用户层、宿主改名后那一行导入失败 → 整条预设 invalid → 新建会话只报一句 `never started`，
+  而插件自身照常启动，极易误判成「插件更新失败」。插件侧能做的只有告警，不能改用户配置。
+  **本轮闭环**：typecheck 0 / 受影响 21/21（`presetAudit` 14 + `claudePreset` 7）1.4s / 全量第二轮 372 文件、
+  4,513 通过 / 15 跳过、31.7s（首轮挂已知抖动 `unloadCleanliness.test.ts` LSP 卸载两例，隔离 11/11 绿、
+  不在本批 diff）/ `node --test` 9/9 / build `index.js` 1,601,251 B、`client.js` 1,132,920 B（未改客户端）。
+  Release run `49201273250` **一次全绿**（Typecheck→Test→Build→Pack→Release→Publish→Verify 全 success，无需重跑）；
+  registry `0.53.2` `gitHead=17bebbe`、latest=0.53.2、`engines.dsh=>=0.2.3-alpha.3`、sha1 `38e8abfb…` 与 SRI
+  `sha512-a+y4swI+…` 与下载实包逐字节一致、fileCount 856；npm 实包 17,936,686 B 对 GH asset 17,936,752 B，
+  856 条清单完全相同、`lib/index.js`/`package.json`/`cordis.patch.yml`/`src/presetAudit.ts` 逐字节相同，
+  **只有 `lib/client.js` 不同**（publish 重跑 prepare 的 minify 顺序，历史常态）。
+  **新事实（发布可读时延）**：本次 publish 接受后约 2–4 分钟 registry 就能查到，期间 `npm view` 报 E404 属正常传播；
+  别按历史「10–58 分钟」预判失败，有界轮询即可。
+  **可复用的验证手法**：拿用户机器上那份被删掉的覆盖备份（`cordis.patch.yml.bak-*`）当夹具，临时 vitest 文件里
+  `copyFileSync` 到 `mkdtempSync` 出来的假 profile 再跑真实审计函数——既覆盖真实 60 KB 文本形状，
+  又不碰用户配置；跑完删文件（`git status` 确认只剩预期改动）。
 - 2026-12-14 实录（v0.53.1 去掉 `engines.dsh` 上界；基线 v0.53.0 @ `2cc083b`，发布提交 `379abdb`，5 文件 / +111 −17）。
   **坑（`engines.dsh` 上界是单向门，代价最高）**：0.53.0 带着 `<0.3.0-0` 发布后，DSH `0.3.0-rc.1` 的宿主上
   框架闸门判 incompatible 直接跳过、插件管理器版本页同时显示「新版本需要更新 DSH」并挡掉安装
