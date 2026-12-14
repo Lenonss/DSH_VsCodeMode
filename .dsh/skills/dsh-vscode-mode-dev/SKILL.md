@@ -6,6 +6,26 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-14 实录（v0.53.5 计划页「回复」按钮插不上、点完卡在「发送中」；基线 v0.53.4 @ `c4fec50`，发布提交 `853031b`，4 文件 / +52 −7）。
+  **坑（桥接脚本按文案 `continue` 整页跳过，代价最高）**：计划页 `BRIDGE_SCRIPT` 原本
+  `find(/copy response|复制答复/i)` 找不到复制按钮就 `continue` —— 页脚文案一变，「回复」按钮**自己也不会插**，
+  用户视角是「计划页没有回复入口」。修法 = 匹配放宽到 `/copy|复制|答复/`，找不到复制按钮时 `append` 到页脚末尾
+  而不是跳过；`diag` 补 `no-copy` 标记，日志才能区分「没挂上」与「挂上了」。
+  **坑（单向等宿主确认会永久占住忙态）**：页面按钮置灰等 `respond-result`、面板 `busy` 等 RPC 返回，
+  宿主这一轮不确认（审批已在别处结算、会话切走）就永久停「发送中…」，只能刷新页签。修法 = 面板用
+  `Promise.race` 20 秒作权威侧、页面侧同窗兜底，两边都要回 `respond-result` 让按钮复位；超时文案必须写明
+  「答复可能已送达」，否则用户会重发一次。
+  **事实（metadata 先可读、包体后到，本次差约 16 分钟）**：`registry.npmjs.org/dsh-vscode-mode/0.53.5` 与
+  `dist-tags.latest` 在 10:48:59Z 已可读，同一时刻 tarball 仍回 `{"error":"Not found"}`（21 B / 404），
+  到 **10:54:54Z** 才 200；期间 `npm pack dsh-vscode-mode@0.53.5` 报的是误导文案
+  `This package name is not valid`，判据只看 HTTP 状态码。`release.yml` 的 Verify 是 30×30s=15 分钟窗口，
+  10:53:52Z 超时判红、比包体就绪早 62 秒 → **Verify 红不等于未上架**，按既有规矩独立核验，不重跑含 publish 的 job。
+  **本轮闭环**：typecheck 0 / vitest 375 文件（4564 通过 / 15 跳过）49.58s / `node --test` 9/9 /
+  build `index.js` 1,653,426 B、`client.js` 1,151,883 B；main CI `49266637532` 绿；Release `49266655944`
+  前 14 步全 success、仅 Verify 窗口超时红；registry `gitHead=853031b`、latest=0.53.5、fileCount 867；
+  **npm 实包与 GH asset 逐字节相同** `sha256:0e12ed2f…`（18,038,876 B），包内 `lib/index.js` 1,653,426 B、
+  `lib/client.js` 1,146,925 B（本地 1,151,883，差 5 KB 仍是内联 CSS 的 CRLF），四个新标记齐全；
+  `docs/release-*.md` 不在 `files` 内、不进包（与历史一致）。
 - 2026-12-14 坑（`ctx.fs.writeBytes` 的首参不是路径字符串，代价最高）：真实签名是
   `writeBytes(target: FsTarget, data, expected?, signal?, sandboxPolicy?)`，`FsTarget` 由 `resolve()` 产出
   （`{targetKey, displayPath}`）。传字符串时宿主读 `target.displayPath` 得 undefined，`expandHomePrefix`
