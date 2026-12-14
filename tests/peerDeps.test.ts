@@ -115,24 +115,32 @@ describe('peerDependencies', () => {
  * 且一旦声明 engines.dsh，peerDependencies 就不参与判定（dsh-app-boot unmetRequirements）。
  * 0.48.0 起把下限定在 0.2.3-alpha.3：低于它的宿主由框架直接判 incompatible 并跳过，
  * 插件管理器的版本页会显示「新版本需要更新 DSH」，插件自身不再保留旧宿主分支。
- * @author ddj 2026年10月19号 / 2026年11月30号
+ * 0.53.1 起去掉上限：`<0.3.0-0` 让 DSH 0.3.0-rc.1 判不兼容、装不上 0.53.0，
+ * 现在只保留下限，0.3 起的新宿主放行（是否逐功能可用由运行期能力探测兜底）。
+ * @author ddj 2026年10月19号 / 2026年11月30号 / 2026年12月14号
  */
 describe('engines.dsh', () => {
   const range = pkg.engines?.dsh
 
-  /** 下限及以上、上限以内的版本必须放行。 */
-  const ACCEPTED = ['0.2.3-alpha.3', '0.2.3-alpha.10', '0.2.3-rc.1', '0.2.3', '0.2.4-alpha.1']
+  /** 下限及以上的版本必须放行，含 0.3 起的后续版本线。 */
+  const ACCEPTED = [
+    '0.2.3-alpha.3', '0.2.3-alpha.10', '0.2.3-rc.1', '0.2.3', '0.2.4-alpha.1', '0.2.3-alpha.4',
+    '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0', '1.0.0-rc.1', '9.0.0-alpha.1',
+  ]
 
-  /** 低于下限或超出上界，必须拦住（管理器据此显示"需要更新 DSH"）。 */
+  /** 低于下限的宿主必须拦住（管理器据此显示"需要更新 DSH"）。 */
   const REJECTED = [
     '0.0.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.1', '0.2.2', '0.2.2-rc.5', '0.2.3-alpha.2',
-    '0.3.0-alpha.1', '0.3.0', '1.0.0-rc.1', '9.0.0-alpha.1',
   ]
 
   it('声明为字符串区间，不是空串或通配', () => {
     expect(typeof range).toBe('string')
     expect(range?.trim()).not.toBe('')
     expect(range).not.toBe('*')
+  })
+
+  it('不含上限，避免新 DSH 被旧声明挡住安装', () => {
+    expect(range).toBe('>=0.2.3-alpha.3')
   })
 
   it.each(ACCEPTED)('放行已适配版本 %s（DSH 闸门口径）', (version) => {

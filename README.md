@@ -709,21 +709,24 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.52.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.52.1
+dsh plugin --profile web add dsh-vscode-mode@0.53.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.52.1/dsh-vscode-mode-0.52.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.1/dsh-vscode-mode-0.53.1.tgz
 ```
 
-> **DSH 版本政策（0.17.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
-> `engines.dsh: ">=0.1.0-rc.1 <0.3.0-0"` 显式声明支持的 DSH 运行时区间——
+> **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
+> `engines.dsh: ">=0.2.3-alpha.3"` 显式声明支持的 DSH 运行时下限——
 > `engines.dsh` 一旦声明就**单独决定**兼容性（官方实现：`An own engines.dsh range
 > decides alone and peerDependencies are ignored`），不满足时安装会被直接拒绝。
-> 该区间接受 0.1.0-rc.1 起的全部 0.1.x / 0.2.x，拒绝 0.3.0 及以后的主版本；
+> 该区间只卡下限：低于 `0.2.3-alpha.3` 的宿主装不上，`0.2.3-alpha.3` 及以后的版本
+> （含 0.3 起的预发布与正式版）一律放行。
 > DSH 自身以 `includePrerelease` 求值，故 alpha、rc 与正式版同等对待。
+> `0.53.0` 曾经写上界 `<0.3.0-0`，结果是 DSH `0.3.0-rc.1` 判不兼容、管理器显示
+> 「新版本需要更新 DSH」并把安装挡掉，`0.53.1` 已去掉上界。
 > 运行时仍按实际能力检查；允许安装不代表该版本已通过全功能验收。
 > 已发布包仍以其实际声明为准；npm 安装前应确认注册表中版本可查询。
 > 替换已有包后需重启目标 DSH Host 并强制刷新原页面；仅刷新不会更新 Host。
@@ -1102,6 +1105,8 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.53.1 | 修好「DSH 0.3.0-rc.1 装不上 0.53.0」：`engines.dsh` 原来写着上界 `<0.3.0-0`，框架闸门与插件管理器版本页读同一份声明，于是新宿主被判不兼容、显示「新版本需要更新 DSH」并把安装挡掉。现在只保留下限 `>=0.2.3-alpha.3`，0.3 起的预发布与正式版都放行；`tests/peerDeps.test.ts` 同步断言「不含上限」 |
+| v0.53.0 | 计划模式决策就地完成、可交互原型与交互式流程图（详见 Release 说明） |
 | v0.52.1 | 修好「复制一行粘到下一行，落下来是一句 `@路径 L141`」：编辑器复制以前会把整个剪贴板改写成引用文本，只要选区是整行或跨行就不再是原文，而整行选中恰恰是复制一行的常见操作。现在剪贴板永远写选区原文，引用只记在内存里（60 秒内、文本一致），只有粘进对话输入框才换成引用 chip；多光标、半行、空选区一概不接管，交还原生复制 |
 | v0.52.0 | 计划审批卡片点「要求修改」不再关掉 HTML 计划模式（它其实是把提问 reject 成 `ASK_CANCELLED`，旧实现当成「用户要自己打字接管」去执行 `/html-plan off`，于是下一条修改意见成了普通消息、模型直接开工），只结束本轮、模式保持开启；计划页的「回复」在无待审卡片时也不再顺带关模式；引导文本把「交计划页」与「提交计划」分开说清，重进模式必须调 `exit_html_plan_mode` 真正提交；计划模式状态旁车登记进 `CACHE_SCHEMAS` 并改成读旧文件合并后落盘，重启不再被清扫删掉、两个宿主进程不再互相覆盖 |
 | v0.51.1 | 修好「拖外部文件进来，界面卡在全屏拖拽遮罩上」：引用接入为了不让浏览器把文件当页面打开，在捕获阶段截断了 `drop`，而 DSH 的拖拽遮罩只在它自己收到 `drop` / `dragend` 时才收起，于是遮罩一直盖着；现在接管后补发一次 `dragend`，遮罩落点即收。顺带把外部文件改走原生附件：以前拖进来的文件会被按文件名拿去工作区猜路径转引用，猜不中只在状态栏留一句提示，输入框里什么都没有；现在系统文件管理器拖入的文件（含图片）一律作为附件出现，只有从插件自己的文件树拖出的才转引用 |
