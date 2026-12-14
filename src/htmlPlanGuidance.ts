@@ -19,6 +19,17 @@ export const HTML_PLAN_STATUS_ACTIVE = 'HTML plan mode is active. Submit the pla
 /** 模式退出后的状态句（对齐官方 plan:status）。 */
 export const HTML_PLAN_STATUS_INACTIVE = 'HTML plan mode is inactive. The html-plan instructions no longer apply.'
 
+/**
+ * 附件清单句：只写进系统提示，用户界面上看不到。
+ * @author ddj 2026年12月14号
+ * @param files 已落盘附件的相对路径
+ * @returns 一行文本；没有附件时为空串
+ */
+export function htmlPlanFilesText(files: readonly string[] | undefined): string {
+  if (!files || !files.length) return ''
+  return ' Attachments saved for this plan (reference these paths, do not copy the files): ' + files.join(', ') + '.'
+}
+
 //endregion
 
 //region 规则正文
@@ -64,6 +75,10 @@ export function htmlPlanRulesText(): string {
     '    （mock / on / state / drag / scrub / inspect）；不要手写 attachShadow、缩放换算、pointer capture 或 requestFullscreen',
     '    —— 计划页签是 sandbox iframe，全屏不可用，放大走运行时检视器。',
     '',
+    '【参考图】消息里附带的图片就是需求方的参考设计稿：',
+    '  - 先看清图里的界面结构、控件与文案，把它当作要还原或延续的设计，再写计划；不要让用户重复描述图里已有的东西。',
+    '  - 图同时已经落盘（路径见状态段落），页面要展示原图时按上面的 <doc-attach> 写法引用，不要另存或重画。',
+    '',
     '提交：唯一方式是调用 exit_html_plan_mode；plan 正文第一行必须是「# 计划：<标题>」。',
     '只写 plans/<slug>/plan.html、或用 present 把文件交出去，都不算提交：用户看不到计划页签，也看不到审批卡片。',
     '用户关掉审批卡片直接打字（含「要求修改」）时模式保持开启：把那条消息当修改意见，改完再用 exit_html_plan_mode 提交。',
@@ -83,15 +98,18 @@ export function htmlPlanPolicyText(): string {
 }
 
 /**
- * 状态段落正文：未进入过模式时为空；进入过则按活跃状态二选一。
+ * 状态段落正文：未进入过模式时为空；进入过则按活跃状态二选一，活跃时附带附件清单。
  * @author ddj 2026年11月25号
+ * @author ddj 2026年12月14号（活跃时附带附件落盘路径）
  * @param entered 是否进入过 HTML 计划模式
  * @param active 当前是否活跃
+ * @param files 已落盘附件的相对路径
  * @returns 一行状态文本；未进入时为空串
  */
-export function htmlPlanStatusText(entered: boolean, active: boolean): string {
+export function htmlPlanStatusText(entered: boolean, active: boolean, files?: readonly string[]): string {
   if (!entered) return ''
-  return active ? HTML_PLAN_STATUS_ACTIVE : HTML_PLAN_STATUS_INACTIVE
+  if (!active) return HTML_PLAN_STATUS_INACTIVE
+  return HTML_PLAN_STATUS_ACTIVE + htmlPlanFilesText(files)
 }
 
 //endregion

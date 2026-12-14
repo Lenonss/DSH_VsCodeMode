@@ -26,6 +26,9 @@ export const SVN_SCALE_DEFAULT = 1
 export const SVN_SCALE_MIN = 0.2
 export const SVN_SCALE_MAX = 20
 
+/** AI 评估等待预算默认值（毫秒）。 */
+export const THINK_JUDGE_WAIT_DEFAULT = 1500
+
 export interface FileOpenSettings {
   fileOpenTool: string
   integrationBaseUrl: string
@@ -45,6 +48,16 @@ export interface FileOpenSettings {
   externalWatch?: boolean
   /** 外部改动补扫（启动对齐与定时，默认 true）。 */
   externalScan?: boolean
+  /** 自动思考强度总开关（默认 false）。 */
+  thinkAuto?: boolean
+  /** 自动思考强度每模型三档映射（JSON 字符串，键 provider/model）。 */
+  thinkModelMap?: string
+  /** 评分配置（JSON 字符串：weights / bands / inherit；留空用默认）。 */
+  thinkScoreConfig?: string
+  /** 是否用任务模型做首轮 AI 评估（默认 false）。 */
+  thinkJudge?: boolean
+  /** AI 评估最多等多久（毫秒，默认 1500）。 */
+  thinkJudgeWaitMs?: number
 }
 export interface FileOpenSettingsState { value: string; revision?: number; update: (value: string, expectedRevision?: number) => Promise<void> }
 
@@ -451,6 +464,13 @@ export function buildSettingsSchema(z: SettingsDeps['z'], options?: { volatile?:
     aiTaskProvider: withVol(z.string().default(AI_CONFIG_DEFAULT.taskProvider)),
     aiTaskModel: withVol(z.string().default(AI_CONFIG_DEFAULT.taskModel)),
     aiTaskEffort: withVol(z.string().default(AI_CONFIG_DEFAULT.taskEffort)),
+    // 自动思考强度（低/中/高三档）：总开关 + 每模型映射表（JSON 字符串，键 provider/model）
+    thinkAuto: withVol(z.boolean().default(false)),
+    thinkModelMap: withVol(z.string().default('')),
+    // 评分调度：权重/分档/跨轮继承（JSON 字符串，留空用默认）+ 首轮 AI 评估开关与等待预算
+    thinkScoreConfig: withVol(z.string().default('')),
+    thinkJudge: withVol(z.boolean().default(false)),
+    thinkJudgeWaitMs: withVol(z.number().default(THINK_JUDGE_WAIT_DEFAULT)),
     // SVN 能力：svn CLI 覆盖（空 = PATH）与 TortoiseSVN 目录（Windows 过渡增强）
     svnPath: withVol(z.string().default('')),
     tortoisePath: withVol(z.string().default(TORTOISE_DIR_DEFAULT)),
@@ -574,6 +594,12 @@ function boolValueOf(stored: unknown, key: string, fallback: boolean): boolean {
   return typeof raw === 'boolean' ? raw : fallback
 }
 
+/** 字符串设置读取（缺省/非字符串 → 空串；保留原始空白，由使用方解析）。 */
+function rawTextOf(stored: unknown, key: string): string {
+  const raw = configField(stored, key)
+  return typeof raw === 'string' ? raw : ''
+}
+
 /** 超时倍数读取（越界夹到 0.2–20；非数值回落默认）。 */
 function scaleValueOf(stored: unknown): number {
   const raw = configField(stored, 'svnCommandTimeoutScale')
@@ -585,6 +611,14 @@ function scaleValueOf(stored: unknown): number {
 /** AI 提交信息风格读取（未知值回落 plain）。 */
 function commitStyleValueOf(stored: unknown): 'plain' | 'conventional' {
   return configField(stored, 'aiCommitStyle') === 'conventional' ? 'conventional' : 'plain'
+}
+
+/** AI 评估等待预算读取（越界夹到 200–10000，非数值回落默认）。 */
+function judgeWaitOf(stored: unknown): number {
+  const raw = configField(stored, 'thinkJudgeWaitMs')
+  const value = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isFinite(value) || value <= 0) return THINK_JUDGE_WAIT_DEFAULT
+  return Math.min(10000, Math.max(200, Math.round(value)))
 }
 
 /**
@@ -667,6 +701,34 @@ export interface PluginExternalSettings {
   scan: boolean
 }
 
+/** 自动思考强度设置视图（host 调度层、RPC 与设置页共用）。 */
+export interface PluginThinkSettings {
+  /** 功能总开关。 */
+  enabled: boolean
+  /** 每模型三档映射的原始 JSON 文本（解析交给 shared/thinkingLevel）。 */
+  mapText: string
+  /** 评分配置的原始 JSON 文本（解析交给 shared/thinkScore）。 */
+  scoreText?: string
+  /** 是否用任务模型做首轮 AI 评估。 */
+  judge?: boolean
+  /** AI 评估等待预算（毫秒）。 */
+  judgeWaitMs?: number
+}
+
+/** 自动思考强度的写入补丁。 */
+export interface ThinkConfigPatch {
+  /** 功能总开关。 */
+  enabled?: boolean
+  /** 每模型三档映射的原始 JSON 文本。 */
+  mapText?: string
+  /** 评分配置的原始 JSON 文本。 */
+  scoreText?: string
+  /** AI 评估开关。 */
+  judge?: boolean
+  /** AI 评估等待预算（毫秒）。 */
+  judgeWaitMs?: number
+}
+
 /** setupOpenSettings 句柄（设置读写 + 分面视图读取）。 */
 export interface OpenSettingsHandle extends FileOpenSettingsState {
   /** AI 补全配置。 */
@@ -681,6 +743,10 @@ export interface OpenSettingsHandle extends FileOpenSettingsState {
   aiUi: () => PluginAiUiSettings
   /** 外部改动捕获开关。 */
   external: () => PluginExternalSettings
+  /** 自动思考强度设置。 */
+  think: () => PluginThinkSettings
+  /** 写自动思考强度设置。 */
+  thinkUpdate: (patch: ThinkConfigPatch, expectedRevision?: number) => Promise<PluginThinkSettings>
 }
 
 /**
@@ -707,6 +773,25 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
   const aiSync = (): void => {
     const stored = readSectionValue(provider, FILE_OPEN_SETTINGS_NS)
     aiCurrent = stored !== undefined ? aiValueOf(stored) : aiCurrent
+  }
+
+  /** 自动思考强度当前值（settings 未就绪时保留上一次的值或插件配置值）。 */
+  let thinkCurrent: PluginThinkSettings = {
+    enabled: boolValueOf(config, 'thinkAuto', false),
+    mapText: rawTextOf(config, 'thinkModelMap'),
+    scoreText: rawTextOf(config, 'thinkScoreConfig'),
+    judge: boolValueOf(config, 'thinkJudge', false),
+    judgeWaitMs: judgeWaitOf(config),
+  }
+  const thinkSync = (stored: unknown): void => {
+    if (stored === undefined) return
+    thinkCurrent = {
+      enabled: boolValueOf(stored, 'thinkAuto', false),
+      mapText: rawTextOf(stored, 'thinkModelMap'),
+      scoreText: rawTextOf(stored, 'thinkScoreConfig'),
+      judge: boolValueOf(stored, 'thinkJudge', false),
+      judgeWaitMs: judgeWaitOf(stored),
+    }
   }
 
   /** SVN 执行设置当前值（settings 未就绪回退配置值；只读/倍数/自动整理在此汇总）。 */
@@ -757,11 +842,17 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
     aiCommitStyle: aiUiCurrent.commitStyle,
     externalWatch: externalCurrent.watch,
     externalScan: externalCurrent.scan,
+    thinkAuto: thinkCurrent.enabled,
+    thinkModelMap: thinkCurrent.mapText,
+    thinkScoreConfig: thinkCurrent.scoreText ?? '',
+    thinkJudge: thinkCurrent.judge === true,
+    thinkJudgeWaitMs: thinkCurrent.judgeWaitMs ?? THINK_JUDGE_WAIT_DEFAULT,
   }, {
     setSource: (source) => {
       notify(source().fileOpenTool)
       aiCurrent = aiValueOf(source())
       svnSync(source())
+      thinkSync(source())
       syncRevision()
     },
     onChange: settingsChange,
@@ -774,6 +865,7 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
     if (section?.fileOpenTool !== undefined) notify(section.fileOpenTool)
     aiCurrent = stored !== undefined ? aiValueOf(stored) : aiCurrent
     svnSync(stored)
+    thinkSync(stored)
     syncRevision()
   })
 
@@ -811,6 +903,30 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
       }
       aiSync()
       return aiCurrent
+    },
+    think: () => thinkCurrent,
+    thinkUpdate: async (patch: ThinkConfigPatch, expectedRevision?: number): Promise<PluginThinkSettings> => {
+      const next: PluginThinkSettings = {
+        enabled: patch.enabled !== undefined ? patch.enabled : thinkCurrent.enabled,
+        mapText: patch.mapText !== undefined ? patch.mapText : thinkCurrent.mapText,
+        scoreText: patch.scoreText !== undefined ? patch.scoreText : (thinkCurrent.scoreText ?? ''),
+        judge: patch.judge !== undefined ? patch.judge : (thinkCurrent.judge === true),
+        judgeWaitMs: patch.judgeWaitMs !== undefined ? patch.judgeWaitMs : (thinkCurrent.judgeWaitMs ?? THINK_JUDGE_WAIT_DEFAULT),
+      }
+      const body: Record<string, unknown> = {}
+      if (patch.enabled !== undefined) body.thinkAuto = patch.enabled
+      if (patch.mapText !== undefined) body.thinkModelMap = patch.mapText
+      if (patch.scoreText !== undefined) body.thinkScoreConfig = patch.scoreText
+      if (patch.judge !== undefined) body.thinkJudge = patch.judge
+      if (patch.judgeWaitMs !== undefined) body.thinkJudgeWaitMs = patch.judgeWaitMs
+      const result = await updateSection(provider, FILE_OPEN_SETTINGS_NS, body, expectedRevision)
+      if (!result.ok) {
+        // settings 不可用/写入失败：内存态生效（重启回落默认），与其他字段降级语义一致
+        thinkCurrent = next
+        return thinkCurrent
+      }
+      thinkSync(readSectionValue(provider, FILE_OPEN_SETTINGS_NS))
+      return thinkCurrent
     },
   }
 }

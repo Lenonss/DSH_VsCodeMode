@@ -709,13 +709,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.3
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.4
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.53.3
+dsh plugin --profile web add dsh-vscode-mode@0.53.4
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.3/dsh-vscode-mode-0.53.3.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.4/dsh-vscode-mode-0.53.4.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1105,6 +1105,8 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.53.4 | 修好「日志里只出现一句 `ctx.fs 写入不可用，已回落 node:fs`，而且一次都没真正走宿主通道」：宿主 writeBytes 的首参是 esolve() 产出的目标对象（{ targetKey, displayPath }），插件一直传路径字符串，宿主读到 undefined 的 displayPath 后在 startsWith 上抛 TypeError，又被写盘门面当成「沙箱拒绝」静默回落——这条通道从 0.48.0 起从未生效。现在写入统一改成 writeBytes(await resolve(path), bytes)，缺 esolve 的宿主按「没有这条通道」直接走 
+ode:fs；同版纳入在做的自动思考强度（低/中/高三档逐模型映射 + 评分调度 + 可选任务模型首轮评估，设置页与快捷菜单即时开关）、HTML 计划附件清单写进系统提示且参考图随消息送达、测试验收读附件时先绑定 store 接收者 |
 | v0.53.3 | 修好「点对话里的文件链接，编辑区报『文件已在磁盘删除』」：会话文件链接经官方 `dsh-resource://file/**` 地址解析后可能带着 `/D:/Work/...` 这种拼写（盘符前多一个斜杠），而工作区 cwd 是 `D:/Work/...`，页签归一用字符串前缀比对，拼写对不上就把绝对路径原样写进页签，Host 解析不到该路径，面板落进缺失终态，同一文件还会多出一个页签。现在 `relativeOf` / `absoluteOf` 先做一次拼写归一（反斜杠归正斜杠、折叠重复分隔符、去掉盘符前多余的前导斜杠），UNC 与 POSIX 根不受影响；已存下来的坏页签下次加载会自动归一并与同文件的相对页签合并 |
 | v0.53.2 | 修好「新建会话只报一句 `tool-document (@deepseek-ai/dsh-tool-office): never started`」：本包预设声明本身没问题（用的是改名后的 `dsh-tool-document`），是用户 profile 里一份从旧宿主抄来的 `preset-claude-code` 覆盖块把 office 行写回了旧包名，而覆盖是整段替换 `config`。现在插件装配期会只读自检这份覆盖：引用的 Office 包名与本包随宿主声明的那一代不一致时，用 `ctx.logger.warn` 打一条中文告警，点名「profile 用户层覆盖了 bundle 自带预设」并给出「删掉该 entry 后重启」的修法（绝不改用户配置）；同时验证并排除了「`name: !!js` 探针自适应」这条路——loader 的 `validateOptions` 只允许 `disabled` 写表达式，`name` 必须是字面字符串 |
 | v0.53.1 | 修好「DSH 0.3.0-rc.1 装不上 0.53.0」：`engines.dsh` 原来写着上界 `<0.3.0-0`，框架闸门与插件管理器版本页读同一份声明，于是新宿主被判不兼容、显示「新版本需要更新 DSH」并把安装挡掉。现在只保留下限 `>=0.2.3-alpha.3`，0.3 起的预发布与正式版都放行；`tests/peerDeps.test.ts` 同步断言「不含上限」 |

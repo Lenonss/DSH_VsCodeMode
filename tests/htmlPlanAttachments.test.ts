@@ -1,10 +1,9 @@
 /**
- * host /html-plan 附件落盘纯逻辑测试：slug 派生、文件名清洗、去重、落盘与指令片段。
+ * host /html-plan 附件落盘纯逻辑测试：slug 派生、文件名清洗、去重与落盘。
  * @author ddj 2026年11月24号
  */
 import { describe, expect, it } from 'vitest'
 import {
-  attachmentLines,
   formatBytes,
   safeFileName,
   slugFromTask,
@@ -164,29 +163,5 @@ describe('stageAttachments', () => {
       write: async () => {},
     })
     expect(result.files).toEqual([])
-  })
-})
-
-describe('attachmentLines', () => {
-  it('列出路径、类型、大小与页面写法；跳过的附件写明原因', () => {
-    const lines = attachmentLines({
-      slug: 'attach-x',
-      dir: 'plans/attach-x/assets',
-      files: [
-        { name: 'shot.png', relativePath: 'plans/attach-x/assets/shot.png', bytes: 2048, kind: 'image' },
-        { name: 'api.pdf', relativePath: 'plans/attach-x/assets/api.pdf', bytes: 2 * 1024 * 1024, kind: 'file' },
-      ],
-      skipped: [{ name: 'big.bin', reason: '超过 25.0 MB' }],
-    }).join('\n')
-    expect(lines).toContain('plans/attach-x/assets/shot.png（图片，2 KB）')
-    expect(lines).toContain('plans/attach-x/assets/api.pdf（文件，2.0 MB）')
-    expect(lines).toContain('<doc-attach')
-    expect(lines).toContain('read_image')
-    expect(lines).toContain('--keep-assets')
-    expect(lines).toContain('big.bin：超过 25.0 MB')
-  })
-
-  it('没有附件时返回空数组', () => {
-    expect(attachmentLines({ slug: 'x', dir: 'plans/x/assets', files: [], skipped: [] })).toEqual([])
   })
 })

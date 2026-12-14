@@ -39,6 +39,9 @@ import { createLspManager } from './lsp/manager.js'
 import { createLspRpc } from './lsp/rpc.js'
 import { disposeAllServers, hookExitReclaim } from './lsp/transport.js'
 import { createAiRpc } from './ai/rpc.js'
+import { aiModels } from './ai/inline.js'
+import { createThinkRpc } from './think/rpc.js'
+import { installThinkScheduler } from './think/apply.js'
 import { createFileVersions } from './fileVersions.js'
 import { createSvnRpc } from './svn.js'
 import { installSvnTools } from './svnTools.js'
@@ -74,10 +77,11 @@ function createRuntime(ctx: Ctx, config: unknown) {
   const lspManager = createLspManager((line) => log.debug(line))
   const lspRpc = createLspRpc({ ctx, pluginConfig: config, manager: lspManager })
   const aiRpc = createAiRpc({ ctx, settings })
+  const thinkRpc = createThinkRpc({ settings, models: () => aiModels(ctx) })
   const svnRpc = createSvnRpc({ ctx, settings })
   const dapRpc = createDapRpc(ctx)
   const fileVersions = createFileVersions(ctx)
-  return { registry, searcher, contentSearcher, lspManager, lspRpc, aiRpc, svnRpc, dapRpc, fileVersions, settings }
+  return { registry, searcher, contentSearcher, lspManager, lspRpc, aiRpc, thinkRpc, svnRpc, dapRpc, fileVersions, settings }
 }
 
 /**
@@ -88,6 +92,11 @@ function createRuntime(ctx: Ctx, config: unknown) {
  */
 function attachRuntime(ctx: Ctx, runtime: Runtime): void {
   const evidence = installEvidence(ctx)
+  // 自动思考强度：开关关闭时监听仍挂载但不计算、不写模型选择（开关可即时生效）
+  const stopThink = installThinkScheduler(ctx, {
+    config: () => runtime.settings.think(),
+    ai: () => runtime.settings.ai(),
+  })
   // 官方快照只保留正在追踪窗口内的文件：Unity 自己写盘不再借官方线冒出来
   const stopCapture = installCapture(
     ctx,
@@ -151,6 +160,7 @@ function attachRuntime(ctx: Ctx, runtime: Runtime): void {
     loopWatch.dispose()
     windows.dispose()
     runtime.fileVersions.dispose()
+    stopThink()
     disposeTestCheck()
     closeArchiveDbs()
     disposeAllServers()
@@ -198,9 +208,10 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   if (!installCheckMode(ctx)) log.warn('/test-check 未调度：DSH 未提供 ctx.inject')
   /** @author ddj 2026年09月28号 @param method RPC name. @param args Typed request. @returns RPC result. */
   function dispatch<M extends RpcMethod>(method: M, args: RpcRequestMap[M]) {
-    const { registry, searcher, contentSearcher, lspRpc, aiRpc, fileVersions, svnRpc, dapRpc } = runtime
+    const { registry, searcher, contentSearcher, lspRpc, aiRpc, thinkRpc, fileVersions, svnRpc, dapRpc } = runtime
+    const aiHandlers = { ...aiRpc.handlers, ...thinkRpc.handlers }
     return handleRpc(ctx, registry, method, args, searcher, contentSearcher, lspRpc.handlers,
-      aiRpc.handlers, fileVersions, svnRpc.handlers as Partial<RpcHandlerMap>, dapRpc.handlers)
+      aiHandlers, fileVersions, svnRpc.handlers as Partial<RpcHandlerMap>, dapRpc.handlers)
   }
   /** @author ddj 2026年09月28号 @param warning Startup compatibility diagnostic. */
   function noteWarning(warning: string): void { warnings.push(warning) }

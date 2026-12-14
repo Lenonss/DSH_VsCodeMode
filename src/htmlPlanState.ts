@@ -22,6 +22,8 @@ export interface HtmlPlanRecord {
   active: boolean
   /** 进入过就为真（规则段落据此常驻）。 */
   entered: boolean
+  /** 最近一次进入模式时落盘的附件（注入给模型，不进用户可见消息）。 */
+  files?: string[]
 }
 
 /** 落盘文件结构。 */
@@ -61,6 +63,17 @@ function messageOf(error: unknown): string {
 }
 
 /**
+ * 归一化附件清单：只保留非空字符串路径。
+ * @author ddj 2026年12月14号
+ * @param value 落盘或外部传入的值
+ * @returns 路径数组
+ */
+function filesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+/**
  * 把文件内容解析成会话表（损坏或版本不符 → 空表）。
  * @author ddj 2026年11月27号
  * @param text 文件文本
@@ -82,7 +95,7 @@ function parseState(text: string): Map<string, HtmlPlanRecord> | null {
     const row = value as Partial<HtmlPlanRecord> | null
     if (!row || typeof row !== 'object') continue
     if (typeof row.active !== 'boolean' || typeof row.entered !== 'boolean') continue
-    parsed.set(id, { active: row.active, entered: row.entered })
+    parsed.set(id, { active: row.active, entered: row.entered, files: filesOf(row.files) })
   }
   return parsed
 }
@@ -129,13 +142,13 @@ async function persistState(): Promise<void> {
     const existing = parseState(await readFile(file, 'utf8'))
     if (existing) {
       for (const [id, row] of existing) {
-        if (!records.has(id)) sessions[id] = { active: row.active, entered: row.entered }
+        if (!records.has(id)) sessions[id] = { active: row.active, entered: row.entered, files: row.files ?? [] }
       }
     }
   } catch {
     /* 文件还不存在或读不到：只写本进程的记录 */
   }
-  for (const [id, row] of records) sessions[id] = { active: row.active, entered: row.entered }
+  for (const [id, row] of records) sessions[id] = { active: row.active, entered: row.entered, files: row.files ?? [] }
 
   const body = JSON.stringify({ version: 1, sessions }, null, 2)
   try {
@@ -205,12 +218,31 @@ export function setHtmlPlanActive(sessionId: string, active: boolean): void {
   if (previous !== undefined && previous.active === active && previous.entered === entered) return
 
   records.delete(sessionId)
-  records.set(sessionId, { active, entered })
+  records.set(sessionId, { active, entered, files: previous?.files ?? [] })
   while (records.size > SESSION_CAP) {
     const oldest = records.keys().next()
     if (oldest.done === true) break
     records.delete(oldest.value)
   }
+  queuePersist()
+}
+
+/**
+ * 记一次附件落盘清单（只在系统提示里给模型看，不进用户可见消息）。
+ * @author ddj 2026年12月14号
+ * @param sessionId 会话 id
+ * @param files 工作区相对路径列表
+ * @returns 无
+ */
+export function setHtmlPlanFiles(sessionId: string, files: readonly string[]): void {
+  if (!sessionId) return
+  const previous = records.get(sessionId)
+  const next = filesOf(files)
+  const before = previous?.files ?? []
+  if (before.length === next.length && before.every((path, index) => path === next[index])) return
+
+  records.delete(sessionId)
+  records.set(sessionId, { active: previous?.active === true, entered: previous?.entered === true, files: next })
   queuePersist()
 }
 

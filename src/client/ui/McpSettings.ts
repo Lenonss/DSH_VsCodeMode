@@ -22,6 +22,7 @@ import { PerfSettings } from './PerfSettings.js'
 import { IntegrationSettings } from './IntegrationSettings.js'
 import { AiSettings } from './AiSettings.js'
 import { ModeSettings } from './ModeSettings.js'
+import { ThinkingLevelSettings } from './ThinkingLevelSettings.js'
 import { IconTabGeneral, IconTabEditor, IconTabIntegration, IconTabMcp, IconTabLanguage, IconTabDiag } from './icons.js'
 import { UniverCacheSettings } from '../univer/UniverCacheSettings.js'
 import { OfficialMcpPanel } from './OfficialMcpPanel.js'
@@ -491,6 +492,10 @@ export function McpSettings(props) {
   if (tab === 'general') body = React.createElement(React.Fragment, null,
     React.createElement(SettingGroup, { title: '新对话', description: '新开的对话默认用哪种模式。' },
       React.createElement(ModeSettings, null)),
+    React.createElement(SettingGroup, {
+      title: '思考强度',
+      description: '按新消息定下限、每步工具形态做微调，只使用低/中/高三档；配置即时生效，不用重启。',
+    }, React.createElement(ThinkingLevelSettings, null)),
     React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['fileopen', 'shortcuts'] }))
   else if (tab === 'editor') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['editor', 'native', 'interaction', 'capture'] })
   else if (tab === 'integrations') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install', 'svn', 'integration'] })

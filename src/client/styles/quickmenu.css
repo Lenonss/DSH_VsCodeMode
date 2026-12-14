@@ -1040,10 +1040,70 @@
   background: var(--qm-line);
 }
 
+/* ── root 置顶行：自动思考强度开关 ──────────────────────────────
+ * 平面胶囊 + 实心点：关=描边胶囊、实心灰点靠左；开=主色胶囊、白点靠右。
+ * 行高必须等于 --qm-row（Launcher 的 PIN_HEIGHT 与之对应，改一处要同步另一处）。 */
+[data-edrv-view] .edrv-qm-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--qm-row);
+  min-height: var(--qm-row);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--qm-ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+[data-edrv-view] .edrv-qm-pin:hover {
+  background: var(--qm-hover);
+}
+
+[data-edrv-view] .edrv-qm-pin-label {
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+
+[data-edrv-view] .edrv-qm-pin-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--qm-sunken);
+  border: 1px solid var(--qm-line);
+  transition: background .16s ease, border-color .16s ease;
+}
+
+[data-edrv-view] .edrv-qm-pin-switch.is-on {
+  background: var(--qm-accent);
+  border-color: var(--qm-accent);
+}
+
+[data-edrv-view] .edrv-qm-pin-dot {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--qm-ink-3);
+  transition: transform .16s ease, background .16s ease;
+}
+
+[data-edrv-view] .edrv-qm-pin-switch.is-on .edrv-qm-pin-dot {
+  background: #fff;
+  transform: translateX(14px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-edrv-view] .edrv-qm-col { animation: none; }
   [data-edrv-view] .edrv-qm-launcher,
   [data-edrv-view] .edrv-qm-row,
   [data-edrv-view] .edrv-qm-row-chevron { transition: none; }
   [data-edrv-view] .edrv-qm-launcher:hover { transform: none; }
+  [data-edrv-view] .edrv-qm-pin-switch,
+  [data-edrv-view] .edrv-qm-pin-dot { transition: none; }
 }

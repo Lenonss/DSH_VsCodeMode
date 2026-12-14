@@ -355,6 +355,14 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       if (!data || data.source !== 'edrv-htmlplan') return
       if (data.type === 'copy' && typeof data.text === 'string') setCopied(data.text)
       if (data.type === 'respond' && typeof data.text === 'string') respondRef.current?.(data.text)
+      if (data.type === 'diag') {
+        // 页面桥接的诊断：弹窗按钮没插上时，这行是唯一能落盘的现场证据。
+        void rpc('edrv.debug', {
+          sessionId,
+          level: 'debug',
+          text: 'html-plan bridge: ' + String(data.stage ?? '') + ' ' + String(data.detail ?? ''),
+        }).catch(() => undefined)
+      }
       if (data.type === 'ready') postPlanState()
     }
     window.addEventListener('message', onMessage)

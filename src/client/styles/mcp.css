@@ -260,3 +260,45 @@
 .vsm-mcp-actions button.vsm-danger{color:var(--dsw-alias-state-error-primary,#f07878);background:none}
 .vsm-mcp-actions button.vsm-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger,#ff000014)}
 .vsm-ext-ver{font-weight:400;font-size:12px;color:var(--dsw-alias-label-tertiary,#9aa5b1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 思考强度（通用页签内的一组）：模型按供应商分卡，头部给可配数量与配置进度，
+   展开后在卡内逐行配三档。列宽固定，模型名过长时省略而不是把三档列挤歪；
+   窄容器下收窄下拉列并让轨迹左对齐。 */
+.vsm-think-mapper{min-width:0;margin-top:4px;display:flex;flex-direction:column;gap:8px}
+.vsm-think-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8578)}
+.vsm-think-provider{border:1px solid var(--dsw-alias-border-l1,#e9e9e9);border-radius:10px;overflow:hidden;background:var(--dsw-alias-bg-layer-1,transparent)}
+.vsm-think-head{display:flex;align-items:center;gap:9px;width:100%;min-width:0;padding:10px 12px;border:0;background:none;color:var(--dsw-alias-label-primary,#20242c);font:inherit;text-align:left;cursor:pointer}
+.vsm-think-head:hover{background:var(--dsw-alias-interactive-bg-hover,#0000000a)}
+.vsm-think-head:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:-2px}
+.vsm-think-caret{flex:0 0 auto;width:12px;font-size:10px;color:var(--dsw-alias-label-tertiary,#8a8578)}
+.vsm-think-caret::before{content:"▸"}
+.vsm-think-provider.is-open .vsm-think-caret::before{content:"▾"}
+.vsm-think-provider-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.vsm-think-count{flex:0 0 auto;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-bg-mask-1,#f2f3f5);font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary,#8a8578)}
+.vsm-think-headmeta{flex:0 0 auto;margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8578);font-variant-numeric:tabular-nums}
+.vsm-think-body{border-top:1px solid var(--dsw-alias-border-l1,#e9e9e9);padding:0 12px 6px}
+.vsm-think-colhead,.vsm-think-mrow{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,104px);gap:8px;align-items:center}
+.vsm-think-colhead{padding:7px 0 4px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8578)}
+.vsm-think-mrow{padding:8px 0;border-top:1px solid var(--dsw-alias-border-l1,#e9e9e9)}
+.vsm-think-colhead+.vsm-think-mrow{border-top:0}
+.vsm-think-mrow.is-idle{grid-template-columns:minmax(0,1fr)}
+.vsm-think-model{min-width:0}
+.vsm-think-name{display:block;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-primary,#20242c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vsm-think-sub{display:block;margin-top:2px;font:11px/1.5 var(--ds-font-family-code,ui-monospace,monospace);color:var(--dsw-alias-label-tertiary,#8a8578);overflow-wrap:anywhere}
+.vsm-think-mrow select{width:100%}
+.vsm-think-mrow.is-idle .vsm-think-sub{font-family:inherit}
+.vsm-think-trail{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+/* 整行布局的行（判决/自动配置）里轨迹独占一行，靠左与标签对齐，别甩到右边缘。 */
+.vsm-setting-row.is-long .vsm-think-trail{justify-content:flex-start}
+.vsm-setting-row:has(.vsm-think-trail) .vsm-setting-copy{min-width:16em}
+.vsm-think-trail code{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px/1.6 var(--ds-font-family-code,ui-monospace,monospace);padding:2px 7px;border-radius:5px;background:var(--dsw-alias-bg-mask-2,#ffffff14);color:var(--dsw-alias-label-secondary,#636b78)}
+.vsm-think-chip{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-bg-mask-1,#f2f3f5);color:var(--dsw-alias-label-secondary,#636b78);white-space:nowrap}
+.vsm-think-chip.out{color:var(--dsw-alias-brand-primary,#4d6bfe);background:none;border:1px solid var(--dsw-alias-border-l2,#c8ccd4)}
+.vsm-think-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary,#636b78);cursor:pointer}
+.vsm-think-check input[type=checkbox]{width:16px;height:16px;accent-color:var(--dsw-alias-brand-primary,#4d6bfe);cursor:pointer}
+@container (max-width:560px){
+  .vsm-think-colhead,.vsm-think-mrow{grid-template-columns:minmax(0,1fr) repeat(3,70px);gap:6px}
+  .vsm-think-trail{justify-content:flex-start}
+}
+
+

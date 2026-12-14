@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const harness = vi.hoisted(() => ({ scope: '', index: 0, states: new Map<string, any[]>(), effects: new Map<string, any[]>(), pending: [] as Array<() => void>, request: vi.fn() }))
@@ -23,6 +24,23 @@ vi.mock('../src/client/ui/LspSettings.js', () => ({ LspSettings: () => null }))
 vi.mock('../src/client/ui/PerfSettings.js', () => ({ PerfSettings: () => null }))
 vi.mock('../src/client/ui/IntegrationSettings.js', () => ({ IntegrationSettings: () => null }))
 vi.mock('../src/client/ui/AiSettings.js', () => ({ AiSettings: () => null }))
+// 思考强度改挂通用页签后，本文件会渲染到它的共享状态：桩成固定快照，避免真 store 发 RPC。
+vi.mock('../src/client/think/store.js', () => ({
+  subscribeThink: () => () => {},
+  thinkSnapshot: () => ({
+    status: 'ready',
+    enabled: true,
+    map: {},
+    mapText: '',
+    models: [{ provider: 'deepseek', model: 'v4', name: 'V4', efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] }],
+    last: null,
+  }),
+  loadThink: () => Promise.resolve(),
+  refreshThinkStatus: () => Promise.resolve(),
+  setThinkEnabled: () => Promise.resolve(),
+  saveThinkMap: () => Promise.resolve(),
+  autoThinkMap: () => Promise.resolve(),
+}))
 vi.mock('react', async (original) => {
   const real = await original<any>()
   const React = { ...real.default }
@@ -123,6 +141,13 @@ describe('设置页骨架', () => {
       expect(tabButton(selected, label).props['aria-current']).toBe('page')
       expect(find(selected, (node) => node.props?.id === 'vsm-settings-content')).toBeTruthy()
     }
+  })
+
+  it('思考强度并进通用页签，且不再单立设置段', () => {
+    const tree = render(McpSettings)
+    expect(find(tree, (node: any) => node.props?.title === '思考强度')).toBeTruthy()
+    expect(find(tree, (node: any) => node.type?.name === 'ThinkingLevelSettings')).toBeTruthy()
+    expect(readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8')).not.toContain('dsh-think')
   })
 })
 

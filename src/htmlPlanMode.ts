@@ -207,6 +207,19 @@ function messageOf(error: unknown): string {
   return String(error ?? '未知错误')
 }
 
+/**
+ * 造一条「附件块在前、任务文本在后」的用户消息：引用的图和文件当场可见。
+ * @author ddj 2026年12月14号
+ * @param create 宿主的 createUserMessage
+ * @returns 消息构造函数
+ */
+function buildWithBlocks(create: (input: unknown) => unknown): (text: string, blocks?: readonly unknown[]) => unknown {
+  return (text, blocks = []) => {
+    const content = [...blocks, ...(text ? [{ type: 'text', text }] : [])]
+    return create({ content, source: { kind: 'user' } })
+  }
+}
+
 /** 退出工具依赖。 */
 export interface ExitHtmlPlanToolDeps {
   /** 模式是否活跃。 */
@@ -552,7 +565,8 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
         const session = asm?.agent?.session
         if (!session) return ''
         const state = stateOf(session)
-        return htmlPlanStatusText(state.entered, state.active)
+        const files = htmlPlanStateOf(sessionIdOf(session))?.files
+        return htmlPlanStatusText(state.entered, state.active, files)
       },
     }
     effectOf(ctx, () => systemPrompt.section!(policy), 'vscode-mode: html plan policy section')
@@ -590,7 +604,7 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
   const buildUserMessage = typeof options.buildUserMessage === 'function'
     ? options.buildUserMessage
     : (typeof llm?.createUserMessage === 'function'
-        ? (text: string) => llm!.createUserMessage!({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+        ? buildWithBlocks(llm.createUserMessage)
         : undefined)
 
   const commands = serviceOf(ctx, 'commands') as CommandsLike | undefined

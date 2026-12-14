@@ -6,6 +6,10 @@
  * - 宿主有 `writeBytes`（且调用方没要求 flag/mode 这类 node 专有语义）→ 走 ctx.fs；
  * - 旧宿主、未绑定服务、或写入被沙箱拒绝 → 原样回落 `node:fs`，行为与升级前一致。
  *
+ * `writeBytes` 的第一个参数是 `resolve()` 产出的 FsTarget（`{ targetKey, displayPath }`），
+ * 不是路径字符串：直接传路径会让宿主解引用 undefined（TypeError: ... reading 'startsWith'），
+ * 所以每次写入都要先 resolve，两步任一失败都按"宿主不可用"回落。
+ *
  * 为什么不是"全都走 ctx.fs"：`wx`（不存在才写）与 `mode`（权限位）在文件系统服务里没有等价物，
  * 而插件用它们写临时文件与凭据文件，换成 ctx.fs 会静默丢掉这两条约束。
  * 作者 ddj 2026年11月30号
@@ -13,10 +17,12 @@
 import { writeFile as nodeWriteFile } from 'node:fs/promises'
 import { hasWriteBytes } from './hostCapabilities.js'
 
-/** 只声明本模块用到的那一个写入口。 */
-interface ByteSink {
-  /** 按字节写入；失败时抛出，由本模块决定是否回落。 */
-  writeBytes: (target: string, data: Uint8Array) => Promise<unknown>
+/** 宿主文件系统服务里本模块用到的两个入口（方法须挂在服务对象上调用，宿主实现依赖 this）。 */
+interface HostFs {
+  /** 把路径解析成后端身份；绝对路径原样、相对路径按后端默认目录解析。 */
+  resolve: (path: string) => Promise<unknown>
+  /** 按字节写入 resolve 产出的目标；失败时抛出，由本模块决定是否回落。 */
+  writeBytes: (target: unknown, data: Uint8Array) => Promise<unknown>
 }
 
 /** node:fs 的写入选项子集（只用于判断能否交给 ctx.fs）。 */
@@ -27,24 +33,30 @@ interface WriteOptions {
 }
 
 /** 已绑定的宿主写入服务；未绑定表示按旧能力运行。 */
-let sink: ByteSink | undefined
+let sink: HostFs | undefined
 
 /** 是否已经提示过"本次运行里 ctx.fs 写入被拒、已回落 node:fs"。 */
 let warned = false
 
 /**
  * 绑定宿主文件系统服务（在插件 apply 时调用一次）。
- * @public @author ddj 2026年11月30号
+ *
+ * 缺 `resolve` 就无从产出写入所需的目标，此时按"没有这条通道"处理，由 node:fs 兜底。
+ * @public @author ddj 2026年12月14号
  * @param fs 宿主 ctx.fs（可为空或形状不认识）
  * @returns 无
  */
 export function bindHostFs(fs: unknown): void {
-  if (!hasWriteBytes(fs)) {
+  const candidate = fs as Partial<HostFs> | undefined
+  if (!hasWriteBytes(fs) || typeof candidate?.resolve !== 'function') {
     sink = undefined
     return
   }
-  const candidate = fs as ByteSink
-  sink = { writeBytes: (target, data) => candidate.writeBytes(target, data) }
+  const host = candidate as HostFs
+  sink = {
+    resolve: path => host.resolve(path),
+    writeBytes: (target, data) => host.writeBytes(target, data),
+  }
 }
 
 /**
@@ -83,7 +95,7 @@ function bytesOf(data: string | Uint8Array | ArrayBuffer): Uint8Array {
 /**
  * 统一的写盘入口（node:fs.writeFile 的可替代子集）。
  *
- * 先试 ctx.fs.writeBytes，失败或不可用时回落 node:fs：沙箱拒绝、目标在工作区外、
+ * 先 resolve 再用 ctx.fs.writeBytes，失败或不可用时回落 node:fs：沙箱拒绝、目标在工作区外、
  * 旧宿主没有该 API 都走回落，因此调用方不需要自己判断版本。
  * @public @author ddj 2026年11月30号
  * @param target 目标路径（绝对路径）
@@ -99,7 +111,8 @@ export async function writeFile(
   const active = sink
   if (active && canUseHost(options)) {
     try {
-      await active.writeBytes(target, bytesOf(data))
+      const resolved = await active.resolve(target)
+      await active.writeBytes(resolved, bytesOf(data))
       return
     } catch (error) {
       if (!warned) {

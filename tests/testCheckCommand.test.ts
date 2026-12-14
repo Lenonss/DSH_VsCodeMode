@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { checkCommand, checkMessage, type CheckInvocation } from '../src/testCheckCommand.js'
+import { checkCommand, checkMessage, stageCheckFiles, type CheckInvocation } from '../src/testCheckCommand.js'
 import { testCheckIdOf } from '../src/shared/testCheck.js'
 
 //region 夹具
@@ -134,6 +134,42 @@ describe('/test-check 命令', () => {
     const result = await handlerOf(definition)(call)
     expect(result.kind).toBe('success')
     expect(steered[0]).toContain('附件读取失败')
+  })
+})
+
+describe('stageCheckFiles', () => {
+  it('附件存储是 class 实例时也能读到字节', async () => {
+    const dir = await workspace()
+
+    // 真实 LocalAttachmentStore 的方法内部读 this.root，取出方法后不绑定就会抛 reading 'root'。
+    class StoreLike {
+      readonly root = 'v1'
+
+      async readImage(): Promise<{ data: Uint8Array }> {
+        if (!this.root) throw new Error('根目录缺失')
+        return { data: new Uint8Array([9]) }
+      }
+
+      async *readFileStream(): AsyncIterable<Uint8Array> {
+        if (!this.root) throw new Error('根目录缺失')
+        yield new Uint8Array([10])
+      }
+    }
+
+    const store = new StoreLike()
+    const host = { get: (name: string) => (name === 'attachments' ? store : undefined) }
+    const stage = await stageCheckFiles(host, {
+      rawInput: 'verify image export',
+      agent: { session: { header: { cwd: dir } } },
+      attachments: [
+        { type: 'image', attachment: { attachmentId: 'i1', name: 'shot.png', mediaType: 'image/png' } },
+        { type: 'file', attachment: { attachmentId: 'f1', name: 'log.txt' } },
+      ],
+    }, 'check')
+
+    expect(stage.lines.join('\n')).not.toContain('附件读取失败')
+    expect(stage.lines.join('\n')).toContain('.dsh/test-check/check/assets/shot.png')
+    expect(existsSync(join(dir, '.dsh', 'test-check', 'check', 'assets', 'log.txt'))).toBe(true)
   })
 })
 

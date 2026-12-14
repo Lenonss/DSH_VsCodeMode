@@ -6,6 +6,14 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-14 坑（`ctx.fs.writeBytes` 的首参不是路径字符串，代价最高）：真实签名是
+  `writeBytes(target: FsTarget, data, expected?, signal?, sandboxPolicy?)`，`FsTarget` 由 `resolve()` 产出
+  （`{targetKey, displayPath}`）。传字符串时宿主读 `target.displayPath` 得 undefined，`expandHomePrefix`
+  的 `requested.startsWith(...)` 抛 `TypeError: Cannot read properties of undefined (reading 'startsWith')`，
+  而 `hostWrite` 把这句异常当成"沙箱拒绝"只提示一次就回落 node:fs —— 于是 v0.48.0 之后这条通道**从未真正生效**，
+  现象只是日志里一句「ctx.fs 写入不可用，已回落 node:fs」。正确写法 = `writeBytes(await fs.resolve(path), bytes)`，
+  `resolve` 与 `writeBytes` 必须取自同一服务对象（实现依赖 `this`，别把方法摘下来单独调用）；
+  只有 resolve 抛错或写入被拒才是真回落。新增 host 写盘一律照此。
 - 2026-12-14 实录（v0.53.3 对话链接的绝对路径拼写让页签归一失配；基线 v0.53.2 @ `58ff3fa`，发布提交 `0212b32`，5 文件 / +111 −8）。
   **坑（外部地址带进来的绝对路径拼写会让页签归一静默失败，代价最高）**：DSH 0.3 的会话文件链接由 chat 端
   `fileAddressFor(sessionId, cwd, path)` 把路径按会话目录解析成**绝对路径**再编码进

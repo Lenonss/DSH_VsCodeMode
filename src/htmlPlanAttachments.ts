@@ -19,6 +19,8 @@ export interface StagedAttachment {
   bytes: number
   /** 来源类型。 */
   kind: 'image' | 'file'
+  /** 原始内容块：调用方据此把同一个附件放进用户消息，让图直接可见。 */
+  source?: unknown
 }
 
 /** 被跳过的附件及原因。 */
@@ -324,42 +326,13 @@ export async function stageAttachments(deps: AttachmentStageDeps): Promise<Attac
       }
       const relativePath = dir + '/' + name
       await deps.write(relativePath, bytes)
-      files.push({ name, relativePath, bytes: bytes.byteLength, kind: ref.kind })
+      files.push({ name, relativePath, bytes: bytes.byteLength, kind: ref.kind, source: block })
     } catch (error) {
       skipped.push({ name, reason: messageOf(error) })
     }
   }
 
   return { slug, dir, files, skipped }
-}
-
-/**
- * 生成交给 agent 的附件说明段（路径、类型、大小、页面写法）。
- * @author ddj 2026年11月24号
- * @param stage 落盘结果
- * @returns 逐行文本；没有附件时返回空数组
- */
-export function attachmentLines(stage: AttachmentStage): string[] {
-  const lines: string[] = []
-
-  if (stage.files.length) {
-    lines.push('附件已保存（页面里必须引用，不要复制到别处）：')
-    for (const file of stage.files) {
-      const size = formatBytes(file.bytes)
-      const kindText = file.kind === 'image' ? '图片' : '文件'
-      lines.push('- ' + file.relativePath + '（' + kindText + (size ? '，' + size : '') + '）')
-    }
-    lines.push('页面里用 <doc-attach label="随附材料"><doc-file src="assets/<文件名>">显示名</doc-file></doc-attach> 引用；')
-    lines.push('图片先用 read_image 看清内容；文档或日志用 read 读原文。')
-    lines.push('打包成功后 plans/' + stage.slug + '/assets/ 会被删除；要再打包一次就先给 plan.mjs 加 --keep-assets。')
-  }
-
-  if (stage.skipped.length) {
-    lines.push('以下附件没能落盘，本次不要引用：')
-    for (const item of stage.skipped) lines.push('- ' + item.name + '：' + item.reason)
-  }
-
-  return lines
 }
 
 //endregion

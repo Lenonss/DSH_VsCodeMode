@@ -78,24 +78,28 @@ describe('htmlPlanCommandDefinition', () => {
     expect(String(rejected.text)).toContain('不能附带')
   })
 
-  it('带任务时把任务与附件说明一起送进会话，并返回附件数', async () => {
+  it('带任务时把附件块和任务一起送进会话，返回里不再写附件说明', async () => {
     const messages: unknown[] = []
-    const seen: string[] = []
+    const seen: { text: string; blocks: readonly unknown[] }[] = []
     const definition = htmlPlanCommandDefinition({}, {
-      buildUserMessage: (text: string) => { seen.push(text); return { kind: 'user-message', text } },
+      buildUserMessage: (text: string, blocks: readonly unknown[] = []) => {
+        seen.push({ text, blocks })
+        return { kind: 'user-message', text, blocks }
+      },
       prepareAttachments: async () => ({
         slug: 'attach-x',
         count: 1,
-        lines: ['附件已保存：', '- plans/attach-x/assets/shot.png（图片，1 KB）'],
+        files: ['plans/attach-x/assets/shot.png'],
+        blocks: [blockOf('image', 'i1', 'shot.png')],
         rollback: async () => {},
       }),
     })
     const result = await handlerOf(definition)({ rawInput: '给编辑器加图片预览', agent: agentOf(messages), attachments: [blockOf('image', 'i1', 'shot.png')] })
     expect(result.kind).toBe('success')
-    expect(String(result.text)).toContain('1 个附件在 plans/attach-x/assets/')
+    expect(seen[0].text).toBe('给编辑器加图片预览')
+    expect(seen[0].blocks).toHaveLength(1)
     expect(messages).toHaveLength(1)
-    expect(seen[0]).toContain('给编辑器加图片预览')
-    expect(seen[0]).toContain('plans/attach-x/assets/shot.png')
+    expect(String(result.text)).not.toContain('plans/')
   })
 
   it('裸进入只开模式，不投递空消息', async () => {
@@ -112,7 +116,8 @@ describe('htmlPlanCommandDefinition', () => {
     const prep = {
       slug: 'attach-x',
       count: 1,
-      lines: ['- plans/attach-x/assets/a.png'],
+      files: ['plans/attach-x/assets/a.png'],
+      blocks: [blockOf('image', 'i1', 'a.png')],
       rollback: async () => { rolled += 1 },
     }
     const noBuilder = await handlerOf(htmlPlanCommandDefinition({}, { prepareAttachments: async () => prep }))({
@@ -133,22 +138,28 @@ describe('htmlPlanCommandDefinition', () => {
     let rolled = 0
     const result = await handlerOf(htmlPlanCommandDefinition({}, {
       buildUserMessage: (text: string) => ({ text }),
-      prepareAttachments: async () => ({ slug: 'attach-x', count: 1, lines: ['- x'], rollback: async () => { rolled += 1 } }),
+      prepareAttachments: async () => ({
+        slug: 'attach-x',
+        count: 1,
+        files: ['plans/attach-x/assets/a.png'],
+        blocks: [blockOf('image', 'i1', 'a.png')],
+        rollback: async () => { rolled += 1 },
+      }),
     }))({ rawInput: '加预览', agent: { steer: () => { throw new Error('session closed') } }, attachments: [blockOf('image', 'i1', 'a.png')] })
     expect(result.kind).toBe('error')
     expect(String(result.text)).toContain('session closed')
     expect(rolled).toBe(1)
   })
 
-  it('附件准备抛错时仍进入模式，并把原因写进任务消息', async () => {
+  it('附件准备抛错时仍进入模式，消息只留任务、返回里提示附件没保存', async () => {
     const seen: string[] = []
     const result = await handlerOf(htmlPlanCommandDefinition({}, {
       buildUserMessage: (text: string) => { seen.push(text); return { text } },
       prepareAttachments: async () => { throw new Error('存储不可用') },
     }))({ rawInput: '加预览', agent: agentOf([]), attachments: [blockOf('file', 'f1', 'a.pdf')] })
     expect(result.kind).toBe('success')
-    expect(seen[0]).toContain('附件读取失败：存储不可用')
-    expect(seen[0]).toContain('加预览')
+    expect(seen[0]).toBe('加预览')
+    expect(String(result.text)).toContain('附件没能保存')
   })
 })
 
@@ -166,7 +177,7 @@ describe('stagePlanFiles', () => {
     for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true })
   })
 
-  it('把图片与文件写进 plans/<slug>/assets/，并给出指令行', async () => {
+  it('把图片与文件写进 plans/<slug>/assets/，并交回可放进消息的块', async () => {
     const workspace = workspaceOf()
     const store = {
       readImage: async () => ({ data: new Uint8Array([1, 2, 3]) }),
@@ -186,24 +197,58 @@ describe('stagePlanFiles', () => {
     expect(prep.count).toBe(2)
     expect(readFileSync(join(workspace, 'plans', 'html-preview', 'assets', 'shot.png'))).toEqual(Buffer.from([1, 2, 3]))
     expect(readFileSync(join(workspace, 'plans', 'html-preview', 'assets', 'notes.txt'))).toEqual(Buffer.from([4, 5]))
-    expect(prep.lines.join('\n')).toContain('plans/html-preview/assets/shot.png')
+    expect(prep.files).toEqual(['plans/html-preview/assets/shot.png', 'plans/html-preview/assets/notes.txt'])
+    expect(prep.blocks).toHaveLength(2)
 
     await prep.rollback()
     expect(existsSync(join(workspace, 'plans', 'html-preview', 'assets'))).toBe(false)
   })
 
-  it('没有工作区或附件存储时降级说明，不抛错', async () => {
+  it('附件存储是 class 实例时也能读到字节', async () => {
+    const workspace = workspaceOf()
+
+    // 真实 LocalAttachmentStore 的方法内部读 this.root，取出方法后不绑定就会抛 reading 'root'。
+    class StoreLike {
+      readonly root = 'v1'
+
+      async readImage(): Promise<{ data: Uint8Array }> {
+        if (!this.root) throw new Error('根目录缺失')
+        return { data: new Uint8Array([7]) }
+      }
+
+      async *readFileStream(): AsyncIterable<Uint8Array> {
+        if (!this.root) throw new Error('根目录缺失')
+        yield new Uint8Array([8])
+      }
+    }
+
+    const store = new StoreLike()
+    const ctx = { get: (name: string) => (name === 'attachments' ? store : undefined) }
+    const prep = await stagePlanFiles(ctx, {
+      agent: { session: { header: { cwd: workspace } } },
+      attachments: [
+        { type: 'image', attachment: { attachmentId: 'i1', name: 'shot.png', mediaType: 'image/png' } },
+        { type: 'file', attachment: { attachmentId: 'f1', name: 'notes.txt' } },
+      ],
+    }, 'attach store binding')
+
+    expect(prep.count).toBe(2)
+    expect(prep.files).toHaveLength(2)
+    expect(readFileSync(join(workspace, 'plans', 'attach-store-binding', 'assets', 'shot.png'))).toEqual(Buffer.from([7]))
+    expect(readFileSync(join(workspace, 'plans', 'attach-store-binding', 'assets', 'notes.txt'))).toEqual(Buffer.from([8]))
+  })
+
+  it('没有工作区或附件存储时按无附件处理，不抛错', async () => {
     const prep = await stagePlanFiles({ get: () => undefined }, {
       agent: { session: { header: {} } },
       attachments: [{ type: 'image', attachment: { attachmentId: 'i1' } }],
     }, 'x')
-    expect(prep).toMatchObject({ slug: null, count: 0 })
-    expect(prep.lines.join('\n')).toContain('附件读取失败')
+    expect(prep).toMatchObject({ slug: null, count: 0, files: [], blocks: [] })
   })
 
   it('没有附件时不落盘', async () => {
     const prep = await stagePlanFiles({ get: () => ({}) }, { agent: {} }, 'x')
-    expect(prep).toMatchObject({ slug: null, count: 0, lines: [] })
+    expect(prep).toMatchObject({ slug: null, count: 0, files: [], blocks: [] })
   })
 })
 
@@ -228,16 +273,16 @@ describe('htmlPlanCommandDefinition 写模式状态', () => {
     const agent = { steer: (_message: unknown) => undefined, session: { id: 'sess-cmd' } }
 
     expect((await handler({ rawInput: '', agent })).kind).toBe('success')
-    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: true, entered: true })
+    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: true, entered: true, files: [] })
 
     expect((await handler({ rawInput: 'off', agent })).kind).toBe('success')
-    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: false, entered: true })
+    expect(htmlPlanStateOf('sess-cmd')).toEqual({ active: false, entered: true, files: [] })
   })
 
   it('失败结算不写状态', async () => {
     const definition = htmlPlanCommandDefinition({}, {
       buildUserMessage: (text: string) => ({ text }),
-      prepareAttachments: async () => ({ slug: null, count: 0, lines: [], rollback: async () => {} }),
+      prepareAttachments: async () => ({ slug: null, count: 0, files: [], blocks: [], rollback: async () => {} }),
     })
     const handler = handlerOf(definition)
     // 没有 steer 能力：进入失败，状态不该变成活跃。

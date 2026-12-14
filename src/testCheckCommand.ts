@@ -140,8 +140,9 @@ export async function stageCheckFiles(hostCtx: unknown, invocation: CheckInvocat
   const ctx = hostCtx as { get?: (name: string) => unknown } | undefined
   const workspace = cwdOf(hostCtx, invocation?.agent?.session)
   const store = ctx && typeof ctx.get === 'function' ? ctx.get('attachments') as AttachmentStoreLike | undefined : undefined
-  const readImage = store?.readImage
-  const readFileStream = store?.readFileStream
+  // 宿主 attachment store 是 class 实例，方法内部读 this.root；取出后必须绑定接收者再调用。
+  const readImage = store?.readImage?.bind(store)
+  const readFileStream = store?.readFileStream?.bind(store)
   if (!workspace || typeof readImage !== 'function' || typeof readFileStream !== 'function') {
     return {
       lines: ['附件读取失败：当前会话没有可用工作区或附件存储；本次按无附件验收。'],

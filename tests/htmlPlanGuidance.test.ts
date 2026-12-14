@@ -65,4 +65,11 @@ describe('htmlPlanStatusText', () => {
     expect(HTML_PLAN_STATUS_ACTIVE).toContain('exit_html_plan_mode')
     expect(HTML_PLAN_STATUS_ACTIVE).toContain('not a submission')
   })
+
+  it('活跃时把附件路径附在状态句后；退出后不再带', () => {
+    const files = ['plans/attach-x/assets/shot.png']
+    expect(htmlPlanStatusText(true, true, files)).toContain('plans/attach-x/assets/shot.png')
+    expect(htmlPlanStatusText(true, false, files)).toBe(HTML_PLAN_STATUS_INACTIVE)
+    expect(htmlPlanStatusText(true, true, [])).toBe(HTML_PLAN_STATUS_ACTIVE)
+  })
 })

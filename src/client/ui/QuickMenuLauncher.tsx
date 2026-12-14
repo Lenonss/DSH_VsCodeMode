@@ -26,6 +26,7 @@ import {
   validateRule,
 } from '../../shared/quickMenu.js'
 import type { QuickMenuItem, QuickRect, ValidateContext } from '../../shared/quickMenu.js'
+import { loadThink, setThinkEnabled, subscribeThink, thinkSnapshot } from '../think/store.js'
 
 /** 悬浮按钮尺寸。 */
 const LAUNCHER_SIZE = { width: 32, height: 32 }
@@ -53,6 +54,8 @@ const COL_BORDER = 2
 const DRAG_SLOP = 3
 /** 悬停展开意图延迟。 */
 const HOVER_DELAY = 120
+/** root 列置顶胶囊行高度（与 CSS 的 .edrv-qm-pin 一致）。 */
+const PIN_HEIGHT = 34
 
 /**
  * 悬浮按钮的鲸鱼标记：取自 DSH 顶栏品牌鲸（同一条可视化轮廓），
@@ -179,6 +182,11 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
   const [rowMenu, setRowMenu] = React.useState<RowMenuState | null>(null)
   const [dialog, setDialog] = React.useState<DialogState>({ kind: 'none' })
   const [active, setActive] = React.useState<{ depth: number; index: number }>({ depth: 0, index: 0 })
+  // 置顶胶囊与设置页共用同一份状态：任一处切换，另一处立即同步
+  const think = React.useSyncExternalStore(subscribeThink, thinkSnapshot)
+  React.useEffect(() => {
+    if (think.status === 'idle') void loadThink(false)
+  }, [think.status])
   const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const sizeWatch = React.useRef<QuickMeasure | null>(null)
 
@@ -254,19 +262,23 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
       // 列高必须把 root 底栏和「新建」行间距算进去，否则滚动区被底栏挤压、行被裁掉；
       // 空列不渲染「＋ 新建」行而是空态卡片，按 EMPTY_HEIGHT 给足高度，避免说明文字被切。
       const foot = depth === 0 ? FOOT_HEIGHT : 0
+      // root 列顶部固定一行「自动思考」胶囊，列高与子列对齐都要把它算进去
+      const pin = depth === 0 ? PIN_HEIGHT + ROW_GAP : 0
       const rowCount = items.length + extra
       const rowHeight = items.length === 0
-        ? EMPTY_HEIGHT
+        ? EMPTY_HEIGHT + pin
         : items.length * ROW_HEIGHT
           + (extra > 0 ? ROW_HEIGHT + ADD_GAP : 0)
           + Math.max(0, rowCount - 1) * ROW_GAP
           + COL_PAD * 2
-      const height = Math.min(COL_MAX_HEIGHT, Math.max(ROW_HEIGHT * 2 + foot, rowHeight + foot + COL_BORDER))
+          + pin
+      const height = Math.min(COL_MAX_HEIGHT, Math.max(ROW_HEIGHT * 2 + foot + pin, rowHeight + foot + COL_BORDER))
       const placed = placeColumn(anchor, { width: COL_WIDTH, height }, layerSize, COL_GAP)
       let rect: QuickRect = { ...placed }
       if (depth > 0) {
         const rowIndex = hoverRow[depth - 1] ?? 0
-        const wantedTop = anchor.top + COL_PAD + rowIndex * ROW_HEIGHT - (scrolls[depth - 1] ?? 0)
+        const pinOffset = depth === 1 ? PIN_HEIGHT + ROW_GAP : 0
+        const wantedTop = anchor.top + COL_PAD + pinOffset + rowIndex * ROW_HEIGHT - (scrolls[depth - 1] ?? 0)
         rect = { ...rect, top: clamp(wantedTop, 8, Math.max(8, layerRect.height - height - 8)) }
       }
       rects.push(rect)
@@ -521,6 +533,25 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
     />
   )
 
+  // root 列置顶行：自动思考强度开关（平面胶囊 + 实心点）。不进键盘导航序列，
+  // 也不参与下标高亮的行序号，避免与用户项的索引算术互相干扰。
+  const thinkPin = (
+    <div
+      className="edrv-qm-pin"
+      role="menuitemcheckbox"
+      aria-checked={think.enabled}
+      tabIndex={-1}
+      title={think.enabled ? '自动思考强度已开启，点击关闭' : '自动思考强度已关闭，点击开启'}
+      data-qm-pin="1"
+      onClick={() => { void setThinkEnabled(!think.enabled) }}
+    >
+      <span className="edrv-qm-pin-label">自动思考</span>
+      <span className={'edrv-qm-pin-switch' + (think.enabled ? ' is-on' : '')} aria-hidden="true">
+        <span className="edrv-qm-pin-dot" />
+      </span>
+    </div>
+  )
+
   const panels = open ? columnRects.map((rect, depth) => {
     const parentId = depth === 0 ? null : openPath[depth - 1]
     return (
@@ -542,6 +573,7 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
         onAdd={() => setDialog({ kind: 'item', parentId })}
         onSettings={depth === 0 ? () => { setOpen(false); setDialog({ kind: 'global' }) } : undefined}
         onRetry={() => { void store.load(true) }}
+        pin={depth === 0 ? thinkPin : undefined}
         onEmptyHint={depth === 0
           ? '把常做的提问连同技能、规则存成一个按钮，点一下就发出去。'
           : '组里还没有内容，新建一个按钮或子组。'}
@@ -606,6 +638,8 @@ interface QuickColumnProps {
   onSettings?: () => void
   onRetry(): void
   onEmptyHint: string
+  /** root 列顶部的置顶行（其余列不传）。 */
+  pin?: React.ReactNode
 }
 
 /**
@@ -664,6 +698,7 @@ function QuickColumn(props: QuickColumnProps): React.ReactElement {
           </div>
         ) : null}
         <div className="edrv-qm-list">
+          {props.pin}
           {props.items.map((item, index) => {
             // 当前行永远满尺寸：悬停/选中的项比「离中心远近」更该被强调
             const scale = index === props.activeIndex ? { scale: 1, opacity: 1 } : centerScale(index, count)

@@ -52,16 +52,16 @@ describe('htmlPlanState 写入与读取', () => {
   it('写入立即可读，entered 一次为真后保持', () => {
     expect(htmlPlanStateOf('s1')).toBeUndefined()
     setHtmlPlanActive('s1', true)
-    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true })
+    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true, files: [] })
     setHtmlPlanActive('s1', false)
-    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true })
+    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true, files: [] })
   })
 
   it('按会话隔离，互不影响', () => {
     setHtmlPlanActive('a', true)
     setHtmlPlanActive('b', false)
-    expect(htmlPlanStateOf('a')).toEqual({ active: true, entered: true })
-    expect(htmlPlanStateOf('b')).toEqual({ active: false, entered: false })
+    expect(htmlPlanStateOf('a')).toEqual({ active: true, entered: true, files: [] })
+    expect(htmlPlanStateOf('b')).toEqual({ active: false, entered: false, files: [] })
     expect(htmlPlanStateOf('')).toBeUndefined()
   })
 
@@ -82,7 +82,7 @@ describe('htmlPlanState 落盘与恢复', () => {
     // 模拟宿主重启：清内存，再从盘上加载。
     resetHtmlPlanState()
     await loadHtmlPlanState()
-    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true })
+    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true, files: [] })
   })
 
   it('状态文件缺失或损坏都按无记录处理，不抛错', async () => {
@@ -115,7 +115,7 @@ describe('htmlPlanState 落盘与恢复', () => {
       sessions: Record<string, { active: boolean; entered: boolean }>
     }
     expect(parsed.version).toBe(1)
-    expect(parsed.sessions.s1).toEqual({ active: true, entered: true })
+    expect(parsed.sessions.s1).toEqual({ active: true, entered: true, files: [] })
   })
 
   it('落盘合并另一进程写的会话记录，不整块覆盖', async () => {
@@ -130,7 +130,7 @@ describe('htmlPlanState 落盘与恢复', () => {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
       sessions: Record<string, { active: boolean; entered: boolean }>
     }
-    expect(parsed.sessions.other).toEqual({ active: true, entered: true })
-    expect(parsed.sessions.mine).toEqual({ active: true, entered: true })
+    expect(parsed.sessions.other).toEqual({ active: true, entered: true, files: [] })
+    expect(parsed.sessions.mine).toEqual({ active: true, entered: true, files: [] })
   })
 })

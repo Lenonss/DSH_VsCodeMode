@@ -22,6 +22,7 @@ import type { QuickMenuDoc } from './quickMenu.js'
 import type { PresetOption } from './presetDefault.js'
 import type { LspCompletionItem, LspCompletionList, LspEnvInstallState, LspExtInfo, LspExtUpdate, LspHover, LspLocation, LspMarketItem, LspPosition, LspSemanticTokens, LspServerStatus, LspSignatureHelp, LspSymbol } from './lsp.js'
 import type { AiConfigPatch, AiConfigView, AiDirectoryView, AiInlineRequest, AiInlineResult } from './ai.js'
+import type { ModelTierMap, ThinkTier } from './thinkingLevel.js'
 import type { SvnAction, SvnAiPlan, SvnChangeEntry, SvnCommitPlan, SvnCommitResult, SvnConflictArtifact, SvnDiffRevResult, SvnIgnoreItem, SvnLogEntry, SvnRemoteOutdatedEntry, SvnStatusPayload, SvnSumEntry, SvnUpdatePoll, SvnUpdateResult, SvnUpdateState } from './svn.js'
 import type { DapAction, DapAdapterInfo, DapBreakpointAck, DapBreakpointInput, DapConfigSnippet, DapConfigSource, DapDebugConfig, DapFrameView, DapPhase, DapPollResult, DapProcessInfo, DapScopeView, DapVariableView } from './dap.js'
 import { DAP_ACTIONS } from './dap.js'
@@ -498,6 +499,10 @@ export interface RpcRequestMap {
   'edrv.ai.models': { force?: boolean }
   'edrv.ai.configGet': {}
   'edrv.ai.configUpdate': AiConfigPatch
+  'edrv.think.configGet': {}
+  'edrv.think.configUpdate': { enabled?: boolean; mapText?: string; scoreText?: string; judge?: boolean; judgeWaitMs?: number }
+  'edrv.think.autoMap': { overwrite?: boolean }
+  'edrv.think.status': {}
   'edrv.perf.inventory': { sessionId?: string }
   'edrv.perf.sessionSize': { sessionId?: string; cwd: string }
   'edrv.perf.movePlan': { workspaceKey?: string; sessionIds?: string[]; minBytes?: number; olderThanDays?: number }
@@ -644,6 +649,61 @@ export interface RpcRequestMap {
 
 export type RpcMethod = keyof RpcRequestMap
 
+/** 自动思考强度设置视图（edrv.think.configGet / configUpdate 载荷）。 */
+export interface ThinkConfigView {
+  enabled: boolean
+  /** 映射表原始 JSON 文本（设置页按行编辑用）。 */
+  mapText: string
+  /** 解析后的映射表。 */
+  map: ModelTierMap
+  /** 评分配置原始 JSON 文本（留空 = 默认权重与阈值）。 */
+  scoreText: string
+  /** 是否用任务模型做首轮 AI 评估。 */
+  judge: boolean
+  /** AI 评估等待预算（毫秒）。 */
+  judgeWaitMs: number
+}
+
+/** 一键自动配置结果（edrv.think.autoMap 载荷）。 */
+export interface ThinkAutoMapView {
+  /** 合并后的映射表文本。 */
+  text: string
+  /** 合并后的映射表。 */
+  map: ModelTierMap
+  /** 本次补上的模型数。 */
+  added: number
+  /** 保留旧配置未覆盖的模型数。 */
+  kept: number
+  /** 目录里没有思考档位、被跳过的模型数。 */
+  skipped: number
+  /** 当前功能总开关（一键配置不改开关）。 */
+  enabled: boolean
+}
+
+/** 最近一次调度判决（设置页预览与验收取证用）。 */
+export interface ThinkTraceView {
+  provider: string
+  model: string
+  tier: ThinkTier
+  floor: ThinkTier
+  wire: string
+  /** 本轮分数（含跨轮继承）。 */
+  score: number
+  /** 分项分数。 */
+  parts: Record<string, number>
+  /** 档位来源：score / judge / floor / failure。 */
+  src: string
+  /** 写入位置：step（本步）/ next（下一步）/ unchanged。 */
+  applied: string
+  at: number
+}
+
+/** 自动思考强度运行态（edrv.think.status 载荷）。 */
+export interface ThinkStatusView {
+  enabled: boolean
+  last: ThinkTraceView | null
+}
+
 /** 每个方法成功（ok:true）时的附加载荷。 */
 export interface RpcOkMap {
   'edrv.univer.capabilities': { capability: UniverCapability }
@@ -756,6 +816,10 @@ export interface RpcOkMap {
   'edrv.ai.models': AiDirectoryView
   'edrv.ai.configGet': AiConfigView
   'edrv.ai.configUpdate': AiConfigView
+  'edrv.think.configGet': ThinkConfigView
+  'edrv.think.configUpdate': ThinkConfigView
+  'edrv.think.autoMap': ThinkAutoMapView
+  'edrv.think.status': ThinkStatusView
   'edrv.perf.inventory': { workspaces: PerfWorkspace[]; sessions: PerfSession[]; totals: PerfTotals; activeIds: string[] }
   'edrv.perf.sessionSize': { bytes: number; exists: boolean }
   'edrv.perf.movePlan': { items: PerfMoveItem[]; reclaimedBytes: number }

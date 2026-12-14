@@ -13,10 +13,11 @@ import { mkdir } from 'node:fs/promises'
 import { writeFile } from './hostWrite.js'
 import { dirname, join } from 'node:path'
 import { cwdOfSession, type Ctx } from './store.js'
-import { attachmentLines, slugFromTask, stageAttachments } from './htmlPlanAttachments.js'
+import { slugFromTask, stageAttachments } from './htmlPlanAttachments.js'
 import { readChunks, rollbackFiles, toBytes } from './attachmentBytes.js'
-import { sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
+import { sessionIdOf, setHtmlPlanActive, setHtmlPlanFiles } from './htmlPlanState.js'
 import { HTML_PLAN_COMMAND } from './shared/htmlPlanMode.js'
+import { log } from './log.js'
 
 //region 命令元信息
 
@@ -61,8 +62,10 @@ export interface AttachmentPrep {
   slug: string | null
   /** 落盘成功的附件数量。 */
   count: number
-  /** 追加到任务消息里的附件段。 */
-  lines: string[]
+  /** 已落盘附件的相对路径（注入给模型，不进用户可见消息）。 */
+  files: string[]
+  /** 已落盘附件的原始内容块（直接放进用户消息，图片因此当场可见）。 */
+  blocks: readonly unknown[]
   /** 命令失败时回滚本次写入的附件。 */
   rollback: () => Promise<void>
 }
@@ -83,8 +86,8 @@ interface AttachmentStoreLike {
 
 /** 安装选项（测试可替换消息构造与附件准备）。 */
 export interface HtmlPlanCommandOptions {
-  /** 把纯文本包成宿主用户消息（由模式装配层注入 createUserMessage）。 */
-  buildUserMessage?: (text: string) => unknown
+  /** 把文本与附件块包成宿主用户消息（由模式装配层注入 createUserMessage）。 */
+  buildUserMessage?: (text: string, blocks?: readonly unknown[]) => unknown
   /** 附件准备（默认落盘到 plans/<slug>/assets/）；测试可替换。 */
   prepareAttachments?: (invocation: HtmlPlanInvocation, task: string) => Promise<AttachmentPrep>
   /** 宿主上下文：取 attachments 服务与会话工作区。 */
@@ -139,7 +142,7 @@ export async function stagePlanFiles(
   invocation: HtmlPlanInvocation,
   task: string,
 ): Promise<AttachmentPrep> {
-  const empty: AttachmentPrep = { slug: null, count: 0, lines: [], rollback: async () => {} }
+  const empty: AttachmentPrep = { slug: null, count: 0, files: [], blocks: [], rollback: async () => {} }
   const blocks = Array.isArray(invocation?.attachments) ? invocation.attachments.filter(Boolean) : []
   if (!blocks.length) return empty
 
@@ -147,13 +150,15 @@ export async function stagePlanFiles(
   const session = (invocation?.agent as { session?: unknown } | undefined)?.session
   const workspace = typeof ctx?.get === 'function' ? cwdOfSession(ctx, session) : null
   const store = typeof ctx?.get === 'function' ? ctx.get('attachments') as AttachmentStoreLike | undefined : undefined
-  const readImage = store?.readImage
-  const readFileStream = store?.readFileStream
+  // 宿主 attachment store 是 class 实例，方法内部读 this.root；取出后必须绑定接收者再调用。
+  const readImage = store?.readImage?.bind(store)
+  const readFileStream = store?.readFileStream?.bind(store)
   if (!workspace || typeof readImage !== 'function' || typeof readFileStream !== 'function') {
     return {
       slug: null,
       count: 0,
-      lines: ['附件读取失败：当前会话没有可用工作区或附件存储；本次按无附件规划。'],
+      files: [],
+      blocks: [],
       rollback: async () => {},
     }
   }
@@ -175,11 +180,13 @@ export async function stagePlanFiles(
     return {
       slug,
       count: stage.files.length,
-      lines: attachmentLines(stage),
+      files: stage.files.map((file) => file.relativePath),
+      blocks: stage.files.flatMap((file) => (file.source ? [file.source] : [])),
       rollback: () => rollbackFiles(workspace, stage),
     }
   } catch (error) {
-    return { slug: null, count: 0, lines: ['附件读取失败：' + messageOf(error) + '；本次按无附件规划。'], rollback: async () => {} }
+    log.warn('/html-plan 附件准备失败：' + messageOf(error))
+    return { slug: null, count: 0, files: [], blocks: [], rollback: async () => {} }
   }
 }
 
@@ -234,18 +241,14 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
       try {
         prep = await prepareAttachments(invocation, parsed.task)
       } catch (error) {
-        prep = { slug: null, count: 0, lines: ['附件读取失败：' + messageOf(error)], rollback: async () => {} }
+        log.warn('/html-plan 附件准备失败：' + messageOf(error))
+        prep = { slug: null, count: 0, files: [], blocks: [], rollback: async () => {} }
       }
 
-      const lines: string[] = []
-      if (parsed.task) lines.push(parsed.task)
-      if (prep?.lines.length) {
-        if (lines.length) lines.push('')
-        lines.push(...prep.lines)
-      }
-
-      const text = lines.join('\n')
-      if (text) {
+      // 附件块直接进用户消息：图当场可见、模型直接看得见，不再往消息里塞一段说明文字。
+      const text = parsed.task
+      const saved = prep?.blocks ?? []
+      if (text || saved.length) {
         const steer = invocation?.agent?.steer
         const build = options.buildUserMessage
         if (typeof steer !== 'function' || typeof build !== 'function') {
@@ -253,19 +256,21 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
           return { kind: 'error', text: '无法把任务送进会话：宿主缺少消息构造或 steer 能力' }
         }
         try {
-          steer.call(invocation.agent, build(text))
+          steer.call(invocation.agent, build(text, saved))
         } catch (error) {
           await rollbackOf(prep)
           return { kind: 'error', text: '无法把任务送进会话：' + messageOf(error) }
         }
       }
 
-      const saved = prep && prep.count > 0 && prep.slug ? '（' + String(prep.count) + ' 个附件在 plans/' + prep.slug + '/assets/）' : ''
       setHtmlPlanActive(sessionId, true)
+      setHtmlPlanFiles(sessionId, prep?.files ?? [])
+
       const opened = parsed.task
         ? 'HTML 计划模式已开启（离开用 /html-plan off）。'
         : 'HTML 计划模式已开启：请描述要规划的任务（离开用 /html-plan off）。'
-      return { kind: 'success', text: opened + saved }
+      const lost = blocks.length > 0 && (prep?.count ?? 0) === 0 ? '（附件没能保存，本次按无附件规划）' : ''
+      return { kind: 'success', text: opened + lost }
     },
   }
 }
