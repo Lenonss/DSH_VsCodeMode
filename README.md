@@ -709,13 +709,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.2
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.53.1
+dsh plugin --profile web add dsh-vscode-mode@0.53.2
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.1/dsh-vscode-mode-0.53.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.2/dsh-vscode-mode-0.53.2.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1105,6 +1105,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.53.2 | 修好「新建会话只报一句 `tool-document (@deepseek-ai/dsh-tool-office): never started`」：本包预设声明本身没问题（用的是改名后的 `dsh-tool-document`），是用户 profile 里一份从旧宿主抄来的 `preset-claude-code` 覆盖块把 office 行写回了旧包名，而覆盖是整段替换 `config`。现在插件装配期会只读自检这份覆盖：引用的 Office 包名与本包随宿主声明的那一代不一致时，用 `ctx.logger.warn` 打一条中文告警，点名「profile 用户层覆盖了 bundle 自带预设」并给出「删掉该 entry 后重启」的修法（绝不改用户配置）；同时验证并排除了「`name: !!js` 探针自适应」这条路——loader 的 `validateOptions` 只允许 `disabled` 写表达式，`name` 必须是字面字符串 |
 | v0.53.1 | 修好「DSH 0.3.0-rc.1 装不上 0.53.0」：`engines.dsh` 原来写着上界 `<0.3.0-0`，框架闸门与插件管理器版本页读同一份声明，于是新宿主被判不兼容、显示「新版本需要更新 DSH」并把安装挡掉。现在只保留下限 `>=0.2.3-alpha.3`，0.3 起的预发布与正式版都放行；`tests/peerDeps.test.ts` 同步断言「不含上限」 |
 | v0.53.0 | 计划模式决策就地完成、可交互原型与交互式流程图（详见 Release 说明） |
 | v0.52.1 | 修好「复制一行粘到下一行，落下来是一句 `@路径 L141`」：编辑器复制以前会把整个剪贴板改写成引用文本，只要选区是整行或跨行就不再是原文，而整行选中恰恰是复制一行的常见操作。现在剪贴板永远写选区原文，引用只记在内存里（60 秒内、文本一致），只有粘进对话输入框才换成引用 chip；多光标、半行、空选区一概不接管，交还原生复制 |

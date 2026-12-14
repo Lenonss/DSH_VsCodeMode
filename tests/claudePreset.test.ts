@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { CLAUDE_CODE_PROMPT } from '../src/claudePresetPrompt.js'
 import { SHADOWED_PROMPT_SECTIONS, TOOL_DESCRIPTION_BUILDERS } from '../src/claudePresetTools.js'
 import { CLAUDE_CODE_COMPACTION_INSTRUCTION } from '../src/claudePresetCompaction.js'
+import { declaredOffices } from '../src/presetAudit.js'
 import * as preset from '../src/claudePreset.js'
 
 /** 本包 bundle patch 原文：声明了预设行与两处子插件引用。 */
@@ -48,6 +49,11 @@ describe('bundle patch 的预设声明', () => {
     expect(PATCH).toContain('- id: tool-document')
     expect(PATCH).toContain("name: '@deepseek-ai/dsh-tool-document'")
     expect(PATCH).not.toContain("name: '@deepseek-ai/dsh-tool-office'")
+  })
+
+  it('Office 行只声明一代包名，自检据此判定覆盖是否过期', () => {
+    // 预设自检拿「随包声明」当基准：这里多写一代会让过期覆盖逃过检测。
+    expect(declaredOffices(PATCH)).toEqual(['@deepseek-ai/dsh-tool-document'])
   })
 
   it('保留 preset id，历史默认值与会话继续有效', () => {

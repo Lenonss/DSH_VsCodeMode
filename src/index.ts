@@ -34,6 +34,7 @@ import { disposeIndex } from './treeIndex.js'
 import { sweepTreeCache } from './paths.js'
 import { bindHostLog, log } from './log.js'
 import { bindHostFs } from './hostWrite.js'
+import { auditPresetUser } from './presetAudit.js'
 import { createLspManager } from './lsp/manager.js'
 import { createLspRpc } from './lsp/rpc.js'
 import { disposeAllServers, hookExitReclaim } from './lsp/transport.js'
@@ -187,6 +188,8 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   bindHostLog(ctx)
   // 写盘统一入口：宿主有 ctx.fs.writeBytes（0.2.3-alpha.3+）就走沙箱/SSH 通道，否则回落 node:fs。
   bindHostFs(ctx.fs)
+  // 过期覆盖自检：用户层抄了旧宿主那一代 Office 包名时提前告警，只读不改配置。
+  auditPresetUser(ctx)
   const runtime = createRuntime(ctx, config)
   const warnings: string[] = []
   attachRuntime(ctx, runtime)

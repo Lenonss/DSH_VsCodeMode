@@ -450,3 +450,37 @@ incompatible 直接跳过，插件管理器版本页同时显示「新版本需�
 `tsc` 0 error；定向 7 个测试文件 183 passed / 2 skipped；`pnpm build` 通过（`check-client-artifacts`
 已无回退断言）。`skills.test.ts` 的旧代际用例换成"目录只剩官方连接器版"，`officialMcp.test.ts`
 只守住"接管恒真 + 版本串"这一条契约。host 代码改动需重启 DSH 生效，手验清单见 `docs/release-0.50.0.md`。
+## 17. 0.53.2 内置预设的宿主改名适配（2026-12-14）
+
+DSH `0.2.3-alpha.2` 把 Office 工具包 `@deepseek-ai/dsh-tool-office` 改名为
+`@deepseek-ai/dsh-tool-document`。本包 `cordis.patch.yml` 里那行 `name:` 是**单值字符串**，
+所以宿主再改名一次就会重演「整条预设 invalid」。本轮把「能不能让这一行自适应」验证到底，
+结论是**不能**，证据如下。
+
+### 17.1 loader 只允许 `disabled` 写表达式
+
+`@deepseek-ai/cordis-plugin-loader` 的 `validateOptions` 逐字段校验条目选项，注释写得很直白：
+
+```ts
+// only `disabled` takes an expression
+check('name', 'a string', value => typeof value === 'string', true)
+check('disabled', 'a boolean', value => typeof value === 'boolean' || isJsExpr(value))
+```
+
+`!!js` 标量解析成 `{ __jsExpr: '...' }` 标记对象，而插值只作用在 `config` 上
+（`index.ts` 里 `interpolate(fiber.ctx, config)`），`disabled` 走的是 `_resolveDisabled` 单独求值。
+所以 `name: !!js ...` 会以「name must be a string」被拒。
+
+三条验证都跑过，结论一致：
+
+| 验证方式 | 结果 |
+| --- | --- |
+| `node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js` 直接调 `validateOptions({ name: { __jsExpr } })` | `[{"message":"name must be a string","path":["name"]}]`；换成字符串返回 `[]` |
+| 桌面端 `0.3.0-rc.1` 的 `app.asar` 内同一函数原文 | 与上面逐字相同（含 `only \`disabled\` takes an expression` 注释） |
+| `dsh --profile web --patch <临时文件> --dump-config` | 退出码 0、原样打印 `name: !!js "..."`——**dump-config 不校验 name 类型**，不能拿它当验收依据 |
+
+因此定案：Office 行继续硬编码改后的包名，改由启动期自检把「用户层抄了旧宿主那一代」变成
+一条中文告警（`src/presetAudit.ts`，判定口径见 `docs/pitfalls.md` §15）。
+另一条候选方案是「两行同声明 + 互补 `disabled` 表达式」（`auditRows` 对 disabled 条目
+`continue` 跳过，因此不会判 never started），但它把「探针解析失败」变成静默丢能力，
+需要先在真宿主上验证 `createRequire(baseUrl)` 能否解析 `@deepseek-ai/*`，本轮未采用。

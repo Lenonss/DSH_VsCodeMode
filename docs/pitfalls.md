@@ -126,3 +126,25 @@
 - **定案**：只有在「唯一候选」或「活动文件所在目录恰好只有一个同名候选」时才自动插入；
   其余情况返回候选让调用方提示、不插（`ambiguityOf`）。
 - **回归**：`tests/refPointer.test.ts` 的五种多义组合 + 真机粘贴同名文件不插 chip。
+
+## 15. 不要把 bundle 自带预设复制进 profile 用户层
+
+- **现象**：新建会话直接失败，只报一句
+  `agent-preset/invalid: tool-document (@deepseek-ai/dsh-tool-office): never started`；
+  预设选择器里 claude-code 也选不了。桌面端 2026-12 实报。
+- **根因**：profile 用户层按 entry id 覆盖 bundle 预设时，`config` 是**整段替换**，不是深合并。
+  用户在旧宿主（只有 `dsh-tool-office`）上手工抄了一份 `preset-claude-code` 覆盖块、把 office 行
+  写回旧包名；宿主把包名改成 `dsh-tool-document` 之后，这份副本就成了过期声明——那一行导入失败，
+  `agent-preset-registry` 的 `auditRows` 判 `never started`，整条预设 invalid。
+  插件自己的条目照常启动，所以「插件没坏、但会话建不出来」，最容易误判成插件更新失败。
+- **定案**：预设只由本包 `cordis.patch.yml` 声明，**不要复制进 profile 用户层**。要改预设行为请提
+  issue，让声明跟着宿主一起走；确需临时覆盖也不要抄整块，出问题第一步是**删掉覆盖**，
+  不是去改覆盖里的包名（改名字只是把过期点往后挪，下一轮宿主变动照样腐化）。
+  插件 `apply()` 里的 `presetAudit.auditPresetUser` 会在装配期做只读自检：用户层覆盖块引用的
+  Office 包名与本包随宿主声明的那一代不一致时，用 `ctx.logger.warn` 打一条中文告警，
+  点名「profile 用户层覆盖了 bundle 自带预设」并给出「删掉该 entry 后重启」的修法。
+- **为什么自检不直接判「宿主有没有装这个包」**：桌面端 profile 的 `node_modules/@deepseek-ai`
+  只有 `cosmokit`、`schemastery`，宿主包在 `app.asar` 里，从插件位置 `createRequire` 必然失败，
+  按「解析不到即过期」判会把正常环境全部误报。所以口径是「与随包声明是否同一代」。
+- **回归**：`tests/presetAudit.test.ts`（旧名命中、新名/无条目/读不到声明不告警、只读不改文件）+
+  `tests/claudePreset.test.ts` 断言随包声明只有一代包名。
