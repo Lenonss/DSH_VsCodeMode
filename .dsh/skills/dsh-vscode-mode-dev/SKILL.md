@@ -5,7 +5,27 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-12-02 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-14 实录（v0.53.1 去掉 `engines.dsh` 上界；基线 v0.53.0 @ `2cc083b`，发布提交 `379abdb`，5 文件 / +111 −17）。
+  **坑（`engines.dsh` 上界是单向门，代价最高）**：0.53.0 带着 `<0.3.0-0` 发布后，DSH `0.3.0-rc.1` 的宿主上
+  框架闸门判 incompatible 直接跳过、插件管理器版本页同时显示「新版本需要更新 DSH」并挡掉安装
+  （用户实报截图：`0.53.0 需要 engines.dsh >=0.2.3-alpha.3 <0.3.0-0，当前 DSH 为 0.3.0-rc.1`）。
+  **声明只写上限的下限那一半就够**：门槛放宽只是允许安装，真差异由能力探测兜底；写窄了没有任何补救路径，
+  只能改声明再发一版。已发布版本不可变，所以修法只能是 `0.53.1` 另发，不能改 0.53.0。
+  **验证口径（比 semver 单测更贴近真实闸门）**：直接用官方导出跑对照——
+  `cd D:/Application/Tools/DeepSeekHarness; node --input-type=module -e "import { evaluatePluginCompatibility as ev } from '@deepseek-ai/dsh-app-boot'; ..."`
+  传 `(manifest, {}, '0.3.0-rc.1')`：旧声明返回 `{"engines.dsh":">=0.2.3-alpha.3 <0.3.0-0"}`（不兼容），
+  新声明返回 `undefined`（兼容），`0.2.3-alpha.2` 两边都被拦——下限没被顺手放开。
+  发布后再对**包内** `package.json` 跑同一函数复核一次，证明上线的那份声明才是生效的那份。
+  **事实（Release 连红两轮、第三次全绿）**：`tests/dapFakeAdapter.test.ts:236` 的 `waitFor 超时`
+  （5s 窗等 `phase==='paused'`，适配器是 spawn 出来的子进程）在 ubuntu runner 上连续两轮 5051/5060ms 复现，
+  本地隔离跑 7/7 绿 947ms、v0.53.0 同用例 CI 绿 → 按抖动处理，第二次 `gh run rerun --failed` 后全绿。
+  该用例自带 15000ms 测试预算，只有 5s 轮询窗是余量；连续红时先怀疑窗口与 runner 负载，别先改逻辑。
+  **本轮闭环**：本地 typecheck 0 / vitest 371 文件（4498 通过 / 15 跳过）30.75s / `node --test` 9/9 /
+  build `index.js` 1,595,553 B、`client.js` 1,132,920 B；Release run `49192083426` **第三次 attempt 全绿**
+  （Test → Build → Pack → GitHub Release → Publish → Verify 全 success）；registry `0.53.1`
+  `gitHead=379abdb`、latest=0.53.1、`engines.dsh=>=0.2.3-alpha.3`、SRI/shasum 与下载实包逐字节一致
+  （17,928,759 B / 855 条、入口齐全、包内 `engines.dsh` 同值）；GH asset `sha256:be421ada…`（17,928,773 B，差 14 B 仍是容器层）。
 - 2026-12-02 实录（v0.52.1 复制被改写成引用；基线 v0.52.0 @ `19a473a`，发布提交 `ef79359`，9 文件 / +430 −73）。
   **坑（复制拦截占用 `text/plain` 就会打断普通编辑动线，代价最高）**：为支持「编辑器选区 → 粘进输入框成引用 chip」，
   `refCopy.ts` 把剪贴板整段改写成 `@相对路径 Lx-Ly`。旧缓解只放行半行选区，但**整行选中恰好是复制一行的常见操作**
