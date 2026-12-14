@@ -390,7 +390,13 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     const hadReview = reviewRef.current
     setCopied(body)
     setBusy(true)
-    const result = await submitPlanResponse(sessionId, body, hadReview)
+    void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: start review=' + String(hadReview) + ' bytes=' + String(body.length) }).catch(() => undefined)
+    // 宿主不确认时不无限占用忙态：页面按钮也会同时超时恢复。
+    const timeout = new Promise<{ ok: boolean; notice?: string; error?: string }>((resolve) => {
+      setTimeout(() => resolve({ ok: false, error: '发送超时：宿主 20 秒内没有确认（答复可能已送达，先刷新页签再操作）' }), 20000)
+    })
+    const result = await Promise.race([submitPlanResponse(sessionId, body, hadReview), timeout])
+    void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: done ok=' + String(result.ok) + (result.ok ? '' : ' err=' + String(result.error ?? '')) }).catch(() => undefined)
     setBusy(false)
     setNotice(result.ok
       ? (result.notice ?? (hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'))
