@@ -8,6 +8,7 @@
  * @author ddj 2026年11月21号
  * @author ddj 2026年11月25号（HTML 计划模式：模式徽标、标准页、页面来源与 Markdown 回落）
  * @author ddj 2026年11月26号（作者页没有计划结构时改用标准页，页签可切回作者页）
+ * @author ddj 2026年12月15号（心跳看门狗：页面或操作无响应时自动刷新，避免回复按钮卡死）
  */
 import React from 'react'
 import { rpc } from '../rpc.js'
@@ -23,6 +24,8 @@ import {
   planPageDecisionOf,
   planPagePathOf,
   planRepairInstruction,
+  planWatchAction,
+  PLAN_WATCH_MAX_RELOADS,
   resolvePlanPagePath,
   unresolvedRuntimeRefs,
   type PendingReview,
@@ -39,6 +42,7 @@ import {
   revealPlanReview,
   submitPlanResponse,
   subscribePlanFaces,
+  type PlanActionResult,
 } from './planActions.js'
 
 /** 面板输入（由 EditorView 从计划页签装配）。 */
@@ -67,6 +71,42 @@ const SOURCE_LABEL: Record<PageSource, string> = {
   authored: '作者页',
   packed: '已打包',
   auto: '标准页',
+}
+
+/** 计划页心跳间隔（毫秒）。 */
+const PLAN_WATCH_INTERVAL_MS = 3000
+/** 单个页签操作的最长等待（毫秒）：超时恢复按钮并自动刷新页面。 */
+const PLAN_ACTION_TIMEOUT_MS = 20000
+/** 自动刷新的最短间隔（毫秒），避免多个看门狗同时触发连续重建。 */
+const PLAN_REFRESH_COOLDOWN_MS = 5000
+
+/**
+ * 给宿主操作加超时，避免宿主不回应时页签按钮永久锁住。
+ * @author ddj 2026年12月15号
+ * @param task 宿主动作 Promise
+ * @param message 超时提示
+ * @returns 动作结果（超时或异常都归一为 ok=false）
+ */
+function raceAction(task: Promise<PlanActionResult>, message: string): Promise<PlanActionResult> {
+  return new Promise<PlanActionResult>((resolve) => {
+    let settled = false
+    const timer = window.setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve({ ok: false, error: message })
+    }, PLAN_ACTION_TIMEOUT_MS)
+    task.then((result) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve(result)
+    }, (error) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve({ ok: false, error: String(error) })
+    })
+  })
 }
 
 /**
@@ -105,6 +145,10 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const aliveRef = React.useRef(true)
   const pageRef = React.useRef({ absPath, declared, sessionId, markdown: props.markdown })
   pageRef.current = { absPath, declared, sessionId, markdown: props.markdown }
+  const lastSeenRef = React.useRef(0)
+  const autoReloadsRef = React.useRef(0)
+  const autoRefreshAtRef = React.useRef(0)
+  const reloadingRef = React.useRef(false)
 
   /** 停掉等待页面出现的轮询（卸载/重读/成功时都调一次）。 */
   function stopPolling(): void {
@@ -170,6 +214,8 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   React.useEffect(() => {
     setAuthored(null)
     setPageMode('auto')
+    autoReloadsRef.current = 0
+    reloadingRef.current = false
   }, [absPath, declared])
 
   // 读取计划页：作者页 → 自动打包 → 备用路径 → 标准页 → 报错/回落。
@@ -355,6 +401,12 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       if (!data || data.source !== 'edrv-htmlplan') return
       if (data.type === 'copy' && typeof data.text === 'string') setCopied(data.text)
       if (data.type === 'respond' && typeof data.text === 'string') respondRef.current?.(data.text)
+      if (data.type === 'pong') {
+        lastSeenRef.current = Date.now()
+        autoReloadsRef.current = 0
+        reloadingRef.current = false
+        return
+      }
       if (data.type === 'diag') {
         // 页面桥接的诊断：弹窗按钮没插上时，这行是唯一能落盘的现场证据。
         void rpc('edrv.debug', {
@@ -362,12 +414,80 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
           level: 'debug',
           text: 'html-plan bridge: ' + String(data.stage ?? '') + ' ' + String(data.detail ?? ''),
         }).catch(() => undefined)
+        if (String(data.stage ?? '') === 'timeout') autoRefreshPage('页面回复超时')
       }
-      if (data.type === 'ready') postPlanState()
+      if (data.type === 'ready') {
+        lastSeenRef.current = Date.now()
+        postPlanState()
+      }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+
+  // 页面心跳看门狗：超过阈值没收到 ready/pong 就自动重建 iframe；连续失败到上限后停止。
+  React.useEffect(() => {
+    if (!html || error) return
+    reloadingRef.current = false
+    lastSeenRef.current = Date.now()
+    if (autoReloadsRef.current > 0) {
+      setNotice('计划页没有响应，已自动刷新（第 ' + autoReloadsRef.current + ' 次）')
+    }
+    let stopped = false
+
+    /**
+     * 发一次心跳并判定页面是否失联。
+     * @author ddj 2026年12月15号
+     */
+    function pingFrame(): void {
+      if (stopped || reloadingRef.current) return
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastSeenRef.current = Date.now()
+        return
+      }
+      const action = planWatchAction({
+        now: Date.now(),
+        lastSeen: lastSeenRef.current,
+        autoReloads: autoReloadsRef.current,
+        maxReloads: PLAN_WATCH_MAX_RELOADS,
+      })
+      if (action === 'reload') {
+        autoRefreshPage('心跳超时')
+        return
+      }
+      if (action === 'give-up') {
+        setNotice('计划页多次自动刷新后仍没有响应，已停止自动刷新；可点 ⟳ 手动重试')
+        return
+      }
+      try {
+        frameRef.current?.contentWindow?.postMessage({
+          source: 'edrv-plan-host',
+          type: 'ping',
+          token: String(Date.now()),
+        }, '*')
+      } catch {
+        /* 页面未加载 */
+      }
+    }
+
+    const timer = window.setInterval(pingFrame, PLAN_WATCH_INTERVAL_MS)
+    pingFrame()
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [html, error])
+
+  // 页签操作看门狗：宿主动作超过 20 秒没返回就恢复按钮，并重建计划页。
+  React.useEffect(() => {
+    if (!busy) return
+    const timer = window.setTimeout(() => {
+      setBusy(false)
+      setNotice('上一步操作超时未返回，已恢复操作')
+      autoRefreshPage('操作超时')
+    }, PLAN_ACTION_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [busy])
 
   React.useEffect(() => { postPlanState() }, [review])
 
@@ -382,22 +502,30 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
    * @author ddj 2026年11月21号
    * @author ddj 2026年11月24号（文案改为「答复与批准同一步送达」）
    * @author ddj 2026年12月2号（没有审批卡片时按普通消息发送，approve 传 false）
+   * @author ddj 2026年12月15号（超时或异常也恢复忙态，无响应时自动刷新计划页）
    * @param text 答复 markdown
    */
   async function sendResponse(text: string): Promise<void> {
-    if (busy) return
+    if (busy) {
+      setNotice('上一步操作还没返回，请稍候；持续无响应会自动刷新计划页')
+      return
+    }
     const body = String(text ?? '')
     const hadReview = reviewRef.current
     setCopied(body)
     setBusy(true)
     void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: start review=' + String(hadReview) + ' bytes=' + String(body.length) }).catch(() => undefined)
-    // 宿主不确认时不无限占用忙态：页面按钮也会同时超时恢复。
-    const timeout = new Promise<{ ok: boolean; notice?: string; error?: string }>((resolve) => {
-      setTimeout(() => resolve({ ok: false, error: '发送超时：宿主 20 秒内没有确认（答复可能已送达，先刷新页签再操作）' }), 20000)
-    })
-    const result = await Promise.race([submitPlanResponse(sessionId, body, hadReview), timeout])
+    let result: PlanActionResult = { ok: false, error: '发送失败' }
+    try {
+      // 宿主不确认时不无限占用忙态：页面按钮也会同时超时恢复。
+      result = await raceAction(
+        submitPlanResponse(sessionId, body, hadReview),
+        '发送超时：宿主 20 秒内没有确认（答复可能已送达，先刷新页签再操作）',
+      )
+    } finally {
+      setBusy(false)
+    }
     void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: done ok=' + String(result.ok) + (result.ok ? '' : ' err=' + String(result.error ?? '')) }).catch(() => undefined)
-    setBusy(false)
     setNotice(result.ok
       ? (result.notice ?? (hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'))
       : String(result.error ?? '发送失败'))
@@ -412,35 +540,43 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       /* 页面已卸载 */
     }
     if (result.ok) setCopied('')
+    if (!result.ok && /超时/.test(String(result.error ?? ''))) autoRefreshPage('发送超时')
     refresh()
   }
 
   /**
    * 执行一条官方动作；忙态防重复，失败原因原样展示。
    * @author ddj 2026年11月21号
+   * @author ddj 2026年12月15号（加超时与异常恢复，避免按钮永久锁住）
    * @param action approve / keep / exit / fill
    */
   async function run(action: PlanAct | 'fill'): Promise<void> {
     if (busy) return
-    if (action === 'fill') {
-      setBusy(true)
-      const result = await fillComposer(sessionId, copied)
-      setBusy(false)
-      setNotice(result.ok ? '已填入对话输入框（未发送）' : String(result.error ?? '填入失败'))
-      return
-    }
     setBusy(true)
-    const result = action === 'exited'
-      ? (htmlPlanMode ? await exitHtmlPlanMode(sessionId) : await exitPlanMode(sessionId))
-      : await answerPlanReview(sessionId, action === 'approved')
-    setBusy(false)
-    if (result.ok) {
+    let result: PlanActionResult = { ok: false, error: '操作失败' }
+    try {
+      if (action === 'fill') {
+        result = await raceAction(fillComposer(sessionId, copied), '填入超时：宿主 20 秒内没有回应')
+      } else if (action === 'exited') {
+        const task = htmlPlanMode ? exitHtmlPlanMode(sessionId) : exitPlanMode(sessionId)
+        result = await raceAction(task, '退出超时：宿主 20 秒内没有回应')
+      } else {
+        result = await raceAction(answerPlanReview(sessionId, action === 'approved'), '提交超时：宿主 20 秒内没有回应')
+      }
+    } finally {
+      setBusy(false)
+    }
+    if (action === 'fill') {
+      setNotice(result.ok ? '已填入对话输入框（未发送）' : String(result.error ?? '填入失败'))
+    } else if (result.ok) {
       setActed(action)
       setNotice(result.notice ?? (action === 'approved' ? '已批准，等待 agent 开始执行' : action === 'revising' ? '已提交「继续规划」，等待 agent 修订' : '已退出计划模式'))
+      refresh()
     } else {
       setNotice(String(result.error ?? '操作失败'))
+      refresh()
     }
-    refresh()
+    if (!result.ok && /超时/.test(String(result.error ?? ''))) autoRefreshPage('操作超时')
   }
 
   /**
@@ -456,6 +592,29 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
    * @author ddj 2026年11月25号
    */
   function reloadPage(): void {
+    stopPolling()
+    autoReloadsRef.current = 0
+    reloadingRef.current = false
+    setReloadToken((value) => value + 1)
+  }
+
+  /**
+   * 自动刷新计划页：重建 iframe 并重新解析，连续次数在收到 pong 后清零。
+   * @author ddj 2026年12月15号
+   * @param reason 触发原因（展示在提示里）
+   */
+  function autoRefreshPage(reason: string): void {
+    if (reloadingRef.current) return
+    if (autoReloadsRef.current >= PLAN_WATCH_MAX_RELOADS) {
+      setNotice('计划页多次自动刷新后仍没有响应，已停止自动刷新；可点 ⟳ 手动重试')
+      return
+    }
+    const now = Date.now()
+    if (now - autoRefreshAtRef.current < PLAN_REFRESH_COOLDOWN_MS) return
+    autoRefreshAtRef.current = now
+    reloadingRef.current = true
+    autoReloadsRef.current += 1
+    setNotice('计划页没有响应（' + reason + '），已自动刷新（第 ' + autoReloadsRef.current + ' 次）')
     stopPolling()
     setReloadToken((value) => value + 1)
   }

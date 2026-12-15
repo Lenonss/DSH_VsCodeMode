@@ -17,6 +17,9 @@ import {
   planPagePathOf,
   planRepairInstruction,
   planSlugOf,
+  planWatchAction,
+  PLAN_WATCH_MAX_RELOADS,
+  PLAN_WATCH_TIMEOUT_MS,
   resolvePlanPagePath,
   reviewAnswerOf,
   unresolvedRuntimeRefs,
@@ -121,6 +124,8 @@ describe('buildPlanSrcDoc', () => {
     expect(once).toContain('hookSheet')
     expect(once).toContain('回复并执行')
     expect(once).toContain('reviewPending')
+    // 心跳应答：父级 ping 过来时回 pong，看门狗据此判断页面是否还活着。
+    expect(once).toContain('type: "pong"')
     expect(buildPlanSrcDoc(once)).toBe(once)
     // 桥接是拼进页面的字符串：用 new Function 做一次语法编译，防止运行期白屏。
     const match = /<script data-edrv-htmlplan-bridge>([\s\S]*?)<\/script>/.exec(once)
@@ -133,6 +138,16 @@ describe('buildPlanSrcDoc', () => {
     expect(doc.startsWith('<p>x</p>')).toBe(true)
     expect(doc).toContain('data-edrv-htmlplan-bridge')
     expect(buildPlanSrcDoc('')).toBe('')
+  })
+})
+
+describe('planWatchAction', () => {
+  it('心跳未超时继续观察，超时后自动刷新，连续失败达到上限停止', () => {
+    expect(planWatchAction({ now: 1000, lastSeen: 1000, autoReloads: 0 })).toBe('ok')
+    expect(planWatchAction({ now: 1000 + PLAN_WATCH_TIMEOUT_MS - 1, lastSeen: 1000, autoReloads: 0 })).toBe('ok')
+    expect(planWatchAction({ now: 1000 + PLAN_WATCH_TIMEOUT_MS, lastSeen: 1000, autoReloads: 0 })).toBe('reload')
+    expect(planWatchAction({ now: 1000 + PLAN_WATCH_TIMEOUT_MS, lastSeen: 1000, autoReloads: PLAN_WATCH_MAX_RELOADS })).toBe('give-up')
+    expect(planWatchAction({ now: 100, lastSeen: 0, autoReloads: 1, timeoutMs: 50, maxReloads: 1 })).toBe('give-up')
   })
 })
 

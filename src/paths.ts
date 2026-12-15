@@ -161,6 +161,17 @@ export function lspSpecCacheFile(home = dshHome(), schema = LSP_SPEC_CACHE_SCHEM
 }
 
 /**
+ * LSP 用户配置（用户数据，不受缓存清理预算约束）。
+ * 存设置页保存的解析方案/路径/参数，重启与缓存清扫后仍保留。
+ * @author ddj 2026年12月15号
+ * @param home DSH home（测试可注入）
+ * @returns 用户配置文件绝对路径
+ */
+export function lspConfigFile(home = dshHome()): string {
+  return join(home, PLUGIN_ID, 'config', 'lsp.json')
+}
+
+/**
  * 用户级 HTML 计划模式状态文件（user/html-plan-mode.v<schema>.json）。
  *
  * 装的是每个会话「模式是否活跃」，宿主重启后必须立刻可信：会话投影在重启时先用

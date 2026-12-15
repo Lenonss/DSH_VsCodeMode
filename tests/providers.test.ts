@@ -7,9 +7,9 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { candidateCSharpServers, candidatesFor, dotnetCandidates, dotnetWithRuntime, findSdkRoot, resolveCSharpProvider, resolveLuaProvider, sdkEnvOf, sdkVersionOf } from '../src/lsp/providers.js'
+import { BUNDLED_EMMYLUA_VERSION, bundledEmmyLua, candidateCSharpServers, candidatesFor, dotnetCandidates, dotnetWithRuntime, findInPath, findSdkRoot, resolveCSharpProvider, resolveLuaProvider, sdkEnvOf, sdkVersionOf } from '../src/lsp/providers.js'
 
 /** 本轮测试创建的临时 home（afterEach 统一清理）。 */
 const homes: string[] = []
@@ -58,6 +58,28 @@ function installSumneko(home: string, version = '3.13.6'): string {
   writeFileSync(join(extDir, 'package.json'), JSON.stringify({ publisher: 'sumneko', name: 'lua', version }))
   writeFileSync(join(binDir, 'lua-language-server' + (process.platform === 'win32' ? '.exe' : '')), 'fake')
   return extDir
+}
+
+/** 在临时 home 安装伪 EmmyLua VS Code 扩展（tangzx.emmylua-* / server/emmylua_ls）。 */
+function installEmmyLua(home: string, version = '0.9.41'): string {
+  const extDir = join(home, 'dsh-vscode-mode', 'extensions', 'tangzx.emmylua-' + version)
+  const serverDir = join(extDir, 'server')
+  mkdirSync(serverDir, { recursive: true })
+  writeFileSync(join(extDir, 'package.json'), JSON.stringify({ publisher: 'tangzx', name: 'emmylua', version }))
+  const exe = join(serverDir, 'emmylua_ls' + (process.platform === 'win32' ? '.exe' : ''))
+  writeFileSync(exe, 'fake')
+  return exe
+}
+
+/** 造临时内置资源目录与 Windows x64 的假服务器文件，返回资源根与可执行路径。 */
+function fakeBundled(): { assetsRoot: string; exe: string } {
+  const assetsRoot = mkdtempSync(join(tmpdir(), 'dsh-lsp-bundled-'))
+  homes.push(assetsRoot)
+  const dir = join(assetsRoot, 'lsp', 'win32-x64')
+  mkdirSync(dir, { recursive: true })
+  const exe = join(dir, 'emmylua_ls.exe')
+  writeFileSync(exe, 'fake')
+  return { assetsRoot, exe }
 }
 
 /** 伪造一个 dotnet 根目录（含指定版本的 shared/Microsoft.NETCore.App），返回 dotnet 可执行路径。 */
@@ -128,6 +150,98 @@ describe('resolveLuaProvider 多版本发现', () => {
       expect(spec.kind).toBe('discover')
       expect(spec.ready).toBe(true)
     }
+  })
+})
+
+describe('resolveLuaProvider 三种显式方案', () => {
+  it('内置方案只认随包二进制：存在时返回 bundled，缺失时不回退本机扩展', () => {
+    const home = makeHome()
+    installEmmyLua(home)
+    const { assetsRoot, exe } = fakeBundled()
+    const found = resolveLuaProvider({ mode: 'bundled' }, home, { assetsRoot, platform: 'win32', arch: 'x64' })
+    expect(found.kind).toBe('bundled')
+    expect(found.ready).toBe(true)
+    expect(found.argv).toEqual([exe])
+    expect(found.version).toBe(BUNDLED_EMMYLUA_VERSION)
+    expect(found.providerName).toBe('EmmyLua（内置）')
+
+    const empty = mkdtempSync(join(tmpdir(), 'dsh-lsp-empty-'))
+    homes.push(empty)
+    const missing = resolveLuaProvider({ mode: 'bundled' }, home, { assetsRoot: empty, platform: 'win32', arch: 'x64' })
+    expect(missing.kind).toBe('none')
+    expect(missing.ready).toBe(false)
+    expect(missing.reason).toContain('内置 EmmyLua 服务器文件缺失')
+  })
+
+  it('非 Windows x64 平台内置方案不可用并说明原因', () => {
+    const { assetsRoot } = fakeBundled()
+    const spec = resolveLuaProvider({ mode: 'bundled' }, makeHome(), { assetsRoot, platform: 'linux', arch: 'x64' })
+    expect(spec.kind).toBe('none')
+    expect(spec.reason).toContain('仅随 Windows x64')
+  })
+
+  it('未指定 mode 且内置可用时默认用内置，旧路径配置仍优先按自定义启动', () => {
+    const home = makeHome()
+    installSumneko(home, '3.13.6')
+    const { assetsRoot, exe } = fakeBundled()
+    const defaults = resolveLuaProvider(undefined, home, { assetsRoot, platform: 'win32', arch: 'x64' })
+    expect(defaults.kind).toBe('bundled')
+    expect(defaults.argv[0]).toBe(exe)
+
+    const legacy = resolveLuaProvider({ path: exe }, home, { assetsRoot, platform: 'win32', arch: 'x64' })
+    expect(legacy.kind).toBe('manual')
+    expect(legacy.argv).toEqual([exe])
+  })
+
+  it('官方方案只选 LuaLS：EmmyLua 与内置同时存在也不回退，找不到时明确提示', () => {
+    const home = makeHome()
+    installEmmyLua(home)
+    const { assetsRoot } = fakeBundled()
+    const options = { assetsRoot, platform: 'win32', arch: 'x64' }
+    if (!findInPath('lua-language-server' + (process.platform === 'win32' ? '.exe' : ''))) {
+      const missing = resolveLuaProvider({ mode: 'official' }, home, options)
+      expect(missing.kind).toBe('none')
+      expect(missing.ready).toBe(false)
+      expect(missing.reason).toContain('未发现官方 Lua LSP')
+    }
+    installSumneko(home, '3.13.6')
+    const spec = resolveLuaProvider({ mode: 'official' }, home, options)
+    expect(spec.kind).toBe('discover')
+    expect(spec.providerName).toBe('LuaLS')
+    expect(spec.argv[0]).toContain('sumneko.lua-3.13.6')
+  })
+
+  it('自定义方案接受路径、PATH 命令与参数，缺配置或路径不存在时不回退', () => {
+    const home = makeHome()
+    const { assetsRoot, exe } = fakeBundled()
+    const options = { assetsRoot, platform: 'win32', arch: 'x64' }
+    const byPath = resolveLuaProvider({ mode: 'custom', path: exe, args: ['--stdio', '--flag'] }, home, options)
+    expect(byPath.kind).toBe('manual')
+    expect(byPath.argv).toEqual([exe, '--stdio', '--flag'])
+
+    const nodeName = basename(process.execPath)
+    if (findInPath(nodeName)) {
+      const byCommand = resolveLuaProvider({ mode: 'custom', command: nodeName, args: ['--version'] }, home, options)
+      expect(byCommand.kind).toBe('manual')
+      expect(byCommand.argv[1]).toBe('--version')
+    }
+
+    const empty = resolveLuaProvider({ mode: 'custom' }, home, options)
+    expect(empty.kind).toBe('none')
+    expect(empty.reason).toContain('未填写可执行文件路径或命令名')
+    const missing = resolveLuaProvider({ mode: 'custom', path: join(home, 'nope.exe') }, home, options)
+    expect(missing.kind).toBe('none')
+    expect(missing.reason).toContain('路径不存在')
+  })
+
+  it('candidatesFor 汇总内置候选并标记当前选用者', () => {
+    const { assetsRoot, exe } = fakeBundled()
+    const spec = resolveLuaProvider({ mode: 'bundled' }, makeHome(), { assetsRoot, platform: 'win32', arch: 'x64' })
+    const list = candidatesFor('lua', spec, makeHome(), { assetsRoot, platform: 'win32', arch: 'x64' })
+    const builtin = list.find((item) => item.name === 'EmmyLua（内置）')
+    expect(builtin?.path).toBe(exe)
+    expect(builtin?.chosen).toBe(true)
+    expect(bundledEmmyLua({ assetsRoot, platform: 'win32', arch: 'x64' })?.version).toBe(BUNDLED_EMMYLUA_VERSION)
   })
 })
 

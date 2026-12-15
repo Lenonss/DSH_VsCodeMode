@@ -254,7 +254,7 @@ export interface LspCandidate {
 /** 单语言服务器状态（edrv.lsp.status 载荷元素）。 */
 export interface LspServerStatus {
   languageId: string
-  source: 'extension' | 'discover' | 'manual' | 'none'
+  source: 'bundled' | 'extension' | 'discover' | 'manual' | 'none'
   phase: LspServerPhase
   version?: string
   reason?: string   // unavailable/不可用原因（缺 dotnet、找不到服务器等）

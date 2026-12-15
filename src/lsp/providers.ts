@@ -11,11 +11,33 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { isAbsolute } from 'node:path'
 import { extensionsRoot } from './extmgr.js'
-import { dshHome, lspSpecCacheFile } from '../paths.js'
+import { assetsDirOf, dshHome, lspSpecCacheFile } from '../paths.js'
 import type { LspCandidate } from '../shared/lsp.js'
 
 /** provider 来源标记（与 shared/lsp.ts 的 status.source 一致）。 */
-export type LspProviderKind = 'extension' | 'discover' | 'manual' | 'none'
+export type LspProviderKind = 'bundled' | 'extension' | 'discover' | 'manual' | 'none'
+
+/** 插件随包的 EmmyLua 版本与目标平台（目前仅 Windows x64 包内置二进制）。 */
+export const BUNDLED_EMMYLUA_VERSION = '0.25.1'
+const BUNDLED_LUA_TARGET = 'win32-x64'
+
+/** Lua 解析方案：内置 EmmyLua、官方 LuaLS、自定义 LSP。 */
+export type LspLuaMode = 'bundled' | 'official' | 'custom'
+
+/** 单语言启动配置（配置清洗后的有效字段）。 */
+export interface LspLaunchConfig {
+  mode?: LspLuaMode
+  command?: string
+  path?: string
+  args?: string[]
+}
+
+/** provider 解析可选环境（测试可注入内置资源根与目标平台）。 */
+export interface LuaResolveOptions {
+  assetsRoot?: string
+  platform?: string
+  arch?: string
+}
 
 export interface LspProviderSpec {
   languageId: string
@@ -225,6 +247,22 @@ export function manifestVersionOf(extDir: string): string | undefined {
   }
 }
 
+/**
+ * 插件随包 EmmyLua 候选（assets/lsp/win32-x64/emmylua_ls.exe）。
+ * 非 Windows x64 或文件缺失时返回 null；内置方案据此给出明确原因而不回退其他服务器。
+ * @author ddj 2026年12月15号
+ * @param options 资源根与平台覆盖（测试注入）
+ * @returns 可执行路径与服务器版本；不可用返回 null
+ */
+export function bundledEmmyLua(options: LuaResolveOptions = {}): { path: string; version: string } | null {
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  if (platform + '-' + arch !== BUNDLED_LUA_TARGET) return null
+  const root = options.assetsRoot ?? assetsDirOf(import.meta.url)
+  const server = join(root, 'lsp', BUNDLED_LUA_TARGET, 'emmylua_ls.exe')
+  return existsSync(server) ? { path: server, version: BUNDLED_EMMYLUA_VERSION } : null
+}
+
 /** EmmyLua 自动发现候选（tangzx.emmylua-* / server/emmylua_ls）。 */
 export function candidateEmmyLua(home = dshHome()): { path: string; version?: string } | null {
   const candidates: { path: string; version?: string }[] = []
@@ -358,42 +396,130 @@ function dotrushLaunch(dll: string): { argv: string[] } | { reason: string } {
  * 未配置时返回空 reason（由各 resolve 兜底输出语言相关安装指引文案）。
  * @author ddj 2026年08月27号
  */
-export function manualSpec(manual: { command?: string; path?: string } | undefined): { argv: string[]; cwd?: string; ready: boolean; reason?: string } {
+export function manualSpec(manual: LspLaunchConfig | undefined): { argv: string[]; cwd?: string; ready: boolean; reason?: string } {
   if (!manual) return { argv: [], ready: false }
   const pathValue = typeof manual.path === 'string' && manual.path.trim() ? manual.path.trim() : ''
   const commandValue = typeof manual.command === 'string' && manual.command.trim() ? manual.command.trim() : ''
   if (!pathValue && !commandValue) return { argv: [], ready: false }
+  const extraArgs = Array.isArray(manual.args)
+    ? manual.args.filter((arg): arg is string => typeof arg === 'string' && arg.length > 0)
+    : []
   if (pathValue) {
     if (!existsSync(pathValue)) return { argv: [], ready: false, reason: '路径不存在：' + pathValue }
-    return { argv: [pathValue], ready: true }
+    return { argv: [pathValue, ...extraArgs], ready: true }
   }
   const found = findInPath(commandValue)
   if (!found) return { argv: [], ready: false, reason: 'PATH 中找不到命令：' + commandValue }
-  return { argv: [found], ready: true }
+  return { argv: [found, ...extraArgs], ready: true }
 }
 
 /**
- * 解析 Lua provider（优先级：手动 > 扩展源 > 自动发现）。
- * @author ddj 2026年08月27号
- * @param manual 手动配置
- * @param home DSH home（缺省真实；测试可注入临时目录）
+ * 内置 EmmyLua 规格：只认随包二进制，缺失时不回退。
+ * @author ddj 2026年12月15号
+ * @param options 资源根与平台覆盖
  * @returns provider 规格
  */
-export function resolveLuaProvider(manual?: { command?: string; path?: string }, home = dshHome()): LspProviderSpec {
+function bundledLuaSpec(options: LuaResolveOptions): LspProviderSpec {
+  const found = bundledEmmyLua(options)
+  if (found) {
+    return {
+      languageId: 'lua',
+      kind: 'bundled',
+      argv: [found.path],
+      ready: true,
+      version: found.version,
+      providerName: 'EmmyLua（内置）',
+    }
+  }
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  const target = platform + '-' + arch
+  const reason = target !== BUNDLED_LUA_TARGET
+    ? '内置 EmmyLua 仅随 Windows x64 包分发；当前平台请选择官方 Lua LSP 或自定义 Lua LSP'
+    : '内置 EmmyLua 服务器文件缺失：' + join(options.assetsRoot ?? assetsDirOf(import.meta.url), 'lsp', BUNDLED_LUA_TARGET, 'emmylua_ls.exe')
+  return { languageId: 'lua', kind: 'none', argv: [], ready: false, reason }
+}
+
+/**
+ * 官方 Lua LSP（LuaLS）规格：只找 LuaLS 扩展与 PATH，不借用 EmmyLua。
+ * @author ddj 2026年12月15号
+ * @param home DSH home
+ * @returns provider 规格
+ */
+function officialLuaSpec(home: string): LspProviderSpec {
   const base = { languageId: 'lua' }
-  const manualResolved = manualSpec(manual)
-  if (manualResolved.ready) return { ...base, kind: 'manual', argv: manualResolved.argv, cwd: manualResolved.cwd, ready: true }
+  const best = candidateLuaServers(home)[0]
+  if (best) return { ...base, kind: 'discover', argv: [best.path], cwd: undefined, ready: true, version: best.version, providerName: 'LuaLS' }
+  const inPath = findInPath('lua-language-server' + exeSuffix())
+  if (inPath) return { ...base, kind: 'discover', argv: [inPath], ready: true, providerName: 'LuaLS' }
+  return {
+    ...base,
+    kind: 'none',
+    argv: [],
+    ready: false,
+    reason: '未发现官方 Lua LSP（LuaLS）；可在“市场”安装 sumneko.lua，或改选“自定义 Lua LSP”填写路径',
+  }
+}
+
+/**
+ * 自定义 Lua LSP 规格：路径优先、命令名走 PATH，启动参数原样追加。
+ * @author ddj 2026年12月15号
+ * @param manual 用户填写字段
+ * @returns provider 规格
+ */
+function customLuaSpec(manual: LspLaunchConfig | undefined): LspProviderSpec {
+  const resolved = manualSpec(manual)
+  if (resolved.ready) {
+    return {
+      languageId: 'lua',
+      kind: 'manual',
+      argv: resolved.argv,
+      cwd: resolved.cwd,
+      ready: true,
+      providerName: '自定义 Lua LSP',
+    }
+  }
+  return {
+    languageId: 'lua',
+    kind: 'none',
+    argv: [],
+    ready: false,
+    reason: resolved.reason ?? '自定义 Lua LSP 未填写可执行文件路径或命令名',
+  }
+}
+
+/**
+ * 解析 Lua provider：选定方案只用自己的来源，不隐式切换。
+ * 未选方案时优先随包内置；内置不可用才回落旧的扩展/自动发现顺序，兼容升级前配置。
+ * @author ddj 2026年08月27号 / 2026年12月15号
+ * @param manual 启动配置（可含 mode/args）
+ * @param home DSH home（缺省真实；测试可注入临时目录）
+ * @param options 内置资源根与平台覆盖（测试注入）
+ * @returns provider 规格
+ */
+export function resolveLuaProvider(
+  manual?: LspLaunchConfig,
+  home = dshHome(),
+  options: LuaResolveOptions = {},
+): LspProviderSpec {
+  const base = { languageId: 'lua' }
+  const mode = manual?.mode
+  if (mode === 'bundled') return bundledLuaSpec(options)
+  if (mode === 'official') return officialLuaSpec(home)
+  if (mode === 'custom') return customLuaSpec(manual)
+  if ((manual?.path && manual.path.trim()) || (manual?.command && manual.command.trim())) return customLuaSpec(manual)
+  const bundled = bundledLuaSpec(options)
+  if (bundled.ready) return bundled
   return resolveCached('lua', manual, home, (h) => {
     const ext = extensionProviderFor('lua')
     if (ext) return ext
     const emmy = candidateEmmyLua(h)
     if (emmy) return { ...base, kind: 'extension', argv: [emmy.path], ready: true, version: emmy.version, providerName: 'EmmyLua' }
-    const candidates = candidateLuaServers(h)
-    const best = candidates[0]
+    const best = candidateLuaServers(h)[0]
     if (best) return { ...base, kind: 'discover', argv: [best.path], cwd: undefined, ready: true, version: best.version, providerName: 'LuaLS' }
     const inPath = findInPath('lua-language-server' + exeSuffix())
     if (inPath) return { ...base, kind: 'discover', argv: [inPath], ready: true }
-    return { ...base, kind: 'none', argv: [], ready: false, reason: manualResolved.reason ?? '未发现 lua-language-server（可安装 LuaLS 或手动指定路径）' }
+    return { ...base, kind: 'none', argv: [], ready: false, reason: '未发现 lua-language-server 或内置 EmmyLua（可安装 LuaLS 或手动指定路径）' }
   })
 }
 
@@ -405,9 +531,9 @@ export function resolveLuaProvider(manual?: { command?: string; path?: string },
  * @param home DSH home（缺省真实；测试可注入临时目录）
  * @returns provider 规格
  */
-export function resolveCSharpProvider(manual?: { command?: string; path?: string }, home = dshHome()): LspProviderSpec {
+export function resolveCSharpProvider(manual?: LspLaunchConfig, home = dshHome()): LspProviderSpec {
   const base = { languageId: 'csharp' }
-  const manualResolved = manualSpec(manual)
+  const manualResolved = manualSpec(manual ? { command: manual.command, path: manual.path } : undefined)
   if (manualResolved.ready) return { ...base, kind: 'manual', argv: manualResolved.argv, cwd: manualResolved.cwd, ready: true }
   return resolveCached('csharp', manual, home, (h) => {
     const ext = extensionProviderFor('csharp')
@@ -449,7 +575,7 @@ export function resolveCSharpProvider(manual?: { command?: string; path?: string
 }
 
 /** 语言 → provider 解析器（可扩展；Phase 2 由 extmgr 注册扩展源 provider）。 */
-export type ProviderResolver = (manual?: { command?: string; path?: string }) => LspProviderSpec
+export type ProviderResolver = (manual?: LspLaunchConfig) => LspProviderSpec
 
 export const PROVIDER_RESOLVERS: Record<string, ProviderResolver> = {
   lua: resolveLuaProvider,
@@ -465,15 +591,17 @@ export const PROVIDER_RESOLVERS: Record<string, ProviderResolver> = {
  * @param home DSH home（缺省真实；测试可注入临时目录）
  * @returns 候选列表（不支持的语言/检测异常返回空）
  */
-export function candidatesFor(languageId: string, spec: LspProviderSpec, home = dshHome()): LspCandidate[] {
+export function candidatesFor(languageId: string, spec: LspProviderSpec, home = dshHome(), options: LuaResolveOptions = {}): LspCandidate[] {
   /** 候选路径命中 spec.argv 时补 chosen 标记。 */
   const markChosen = (candidate: LspCandidate): LspCandidate =>
     spec.ready && candidate.path && spec.argv.includes(candidate.path) ? { ...candidate, chosen: true } : candidate
   try {
     if (languageId === 'lua') {
       const out: LspCandidate[] = []
+      const bundled = bundledEmmyLua(options)
+      if (bundled) out.push(markChosen({ name: 'EmmyLua（内置）', version: bundled.version, path: bundled.path }))
       const emmy = candidateEmmyLua(home)
-      if (emmy) out.push(markChosen({ name: 'EmmyLua', version: emmy.version, path: emmy.path }))
+      if (emmy && emmy.path !== bundled?.path) out.push(markChosen({ name: 'EmmyLua', version: emmy.version, path: emmy.path }))
       const lua = candidateLuaServers(home)[0]
       if (lua) out.push(markChosen({ name: 'LuaLS（sumneko.lua）', version: lua.version, path: lua.path }))
       const inPath = findInPath('lua-language-server' + exeSuffix())
@@ -535,7 +663,7 @@ function cacheEntryKey(home: string, languageId: string): string {
  * @param manual 手动配置
  * @returns 缓存 key（manual 有效时返回空串表示跳过缓存）
  */
-function cacheKeyOf(languageId: string, manual?: { command?: string; path?: string }): string {
+function cacheKeyOf(languageId: string, manual?: LspLaunchConfig): string {
   const pathValue = manual?.path?.trim() ?? ''
   const commandValue = manual?.command?.trim() ?? ''
   if (pathValue || commandValue) return '' // 手动配置：不缓存，立即生效
@@ -606,7 +734,7 @@ function saveDiskCache(home: string): void {
  */
 function resolveCached(
   languageId: string,
-  manual: { command?: string; path?: string } | undefined,
+  manual: LspLaunchConfig | undefined,
   home: string,
   resolve: (h: string) => LspProviderSpec,
 ): LspProviderSpec {

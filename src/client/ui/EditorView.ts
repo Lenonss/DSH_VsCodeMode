@@ -4980,7 +4980,7 @@ export function EditorView(props) {
   const lspLanguage = active ? langOf(active) : ''
   const lspServer = lspServers.find((item) => item.languageId === lspLanguage)
   const lspPhaseText = { idle: '未启动', starting: '启动中', ready: '已就绪', indexing: '解析中', unavailable: '不可用', stopped: '已停止' }
-  const lspSourceText = { extension: '扩展', discover: '自动发现', manual: '手动配置', none: '未配置' }
+  const lspSourceText = { bundled: '内置', extension: '扩展', discover: '自动发现', manual: '手动配置', none: '未配置' }
   const lspLabel = lspServer
     ? 'LSP ' + lspLanguage + ' · ' + (lspPhaseText[lspServer.phase] ?? lspServer.phase) + ' · ' + (lspSourceText[lspServer.source] ?? lspServer.source)
     : 'LSP ' + lspLanguage + ' · 未启动'

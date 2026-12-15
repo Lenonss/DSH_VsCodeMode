@@ -55,3 +55,38 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## EmmyLua Language Server（emmylua-analyzer-rust）
+
+本包内置的 `assets/lsp/win32-x64/emmylua_ls.exe` 来自本机已安装的
+[VSCode-EmmyLua](https://github.com/EmmyLua/VSCode-EmmyLua) `0.9.41` 扩展，服务器自报版本 `0.25.1`，
+未修改二进制。服务器项目为 [emmylua-analyzer-rust](https://github.com/CppCXY/emmylua-analyzer-rust)，采用 MIT 许可，
+许可证原文见 `assets/lsp/LICENSE-emmylua-analyzer-rust.txt`。
+
+- 文件：`assets/lsp/win32-x64/emmylua_ls.exe`
+- 大小：19,508,224 字节
+- SHA-256：`b7ecf06d5d107a35eac413a509fb6a4e13abee4b708ea2620f9b4dc20542e78b`
+
+```
+MIT License
+
+Copyright (c) 2024-2026 CppCXY
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

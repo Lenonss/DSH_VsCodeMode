@@ -8,13 +8,15 @@
 import type { Ctx } from '../store.js'
 import { searchRoot } from '../search/ripgrep.js'
 import { cwdOfSession, sessionOf } from '../registry.js'
-import { resolveProviderSpec, langOfPath, configFromPlugin, mergeConfig, sanitizeLang, LSP_LANGUAGES, type LspConfig, type LspLangConfig } from './config.js'
+import { resolveProviderSpec, langOfPath, configFromPlugin, mergeConfig, sanitizeLang, isLspLuaMode, LSP_LANGUAGES, type LspConfig, type LspLangConfig } from './config.js'
 import { clearProviderCache, candidatesFor } from './providers.js'
+import { lspPrefsStore } from './preferences.js'
+import { log } from '../log.js'
 import { capCompletions } from './completionCap.js'
 import { onRuntimeProvisioned, envInstallStates } from './dotnetProvision.js'
 import { envRequirementsFor, installRequirement } from './envRequirements.js'
 import type { LspManager } from './manager.js'
-import type { RpcHandlerMap } from '../shared/rpc.js'
+import type { RpcHandlerMap, RpcRequestMap, RpcResult } from '../shared/rpc.js'
 import { SESSION_MISSING_ERROR, SESSION_NO_WORKSPACE_ERROR } from '../shared/rpc.js'
 import type { LspLocation, LspServerStatus } from '../shared/lsp.js'
 import { installFromMarket, installVsixFile, listInstalled, marketGet, marketSearch, uninstall, updateExtension, type ExtInfo } from './extmgr.js'
@@ -25,6 +27,8 @@ export interface LspRpcDeps {
   ctx: Ctx
   pluginConfig: unknown
   manager: LspManager
+  /** DSH home 覆盖（测试注入临时目录；缺省真实 home）。 */
+  home?: string
 }
 
 /**
@@ -138,9 +142,11 @@ function createDocTracker() {
  */
 export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMap>; disposeSession: (sessionId: string) => void } {
   const { ctx, pluginConfig, manager } = deps
+  const home = deps.home ?? dshHome()
+  const preferences = lspPrefsStore(home, (line) => log.warn(line))
+  /** 用户覆盖层：启动时从用户配置加载，保存成功才替换内存值（高于插件组合配置）。 */
+  const runtimeConfig: LspConfig = preferences.load()
   const tracker = createDocTracker()
-  /** 运行时覆盖层：设置页保存值（内存态，重启回落组合配置值；每 apply 新建，插件重载自动复位）。 */
-  const runtimeConfig: LspConfig = {}
 
   // 运行时自动配置成功：清 provider 缓存并重置 C# 服务器，下一次文档同步即用新运行时重启。
   // tracker 按语言整体清除（运行时缺失影响该语言所有工作区，与 manager.resetLanguage 同范围）。
@@ -237,8 +243,8 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
   const detectedStatus = (languageId: string, root?: string): LspServerStatus => {
     const spec = resolveProviderSpec(pluginConfig, languageId, runtimeConfig)
     const running = runningStatusOf(languageId, root)
-    const missingEnv = envRequirementsFor(languageId, dshHome())
-    const candidates = candidatesFor(languageId, spec)
+    const missingEnv = envRequirementsFor(languageId, home)
+    const candidates = candidatesFor(languageId, spec, home)
     return {
       languageId,
       source: running?.source ?? spec.kind,
@@ -290,6 +296,52 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
     }
   }
 
+  /** 配置写入串行队列：并发保存按到达顺序执行，避免旧快照覆盖新值。 */
+  let configQueue: Promise<void> = Promise.resolve()
+
+  /**
+   * 保存单语言配置：校验 → 写盘成功 → 替换内存 → 重置该语言服务器并返回最新状态。
+   * @author ddj 2026年12月15号
+   * @param args 配置补丁
+   * @returns RPC 结果
+   */
+  const updateConfig = async (args: RpcRequestMap['edrv.lsp.configUpdate']): Promise<RpcResult<'edrv.lsp.configUpdate'>> => {
+    const lang = args.languageId
+    if (!lang || !(LSP_LANGUAGES as readonly string[]).includes(lang)) {
+      return { ok: false, error: '不支持的语言：' + lang }
+    }
+    if (args.mode !== undefined && lang !== 'lua') return { ok: false, error: '只有 Lua 支持解析方案选择' }
+    if (args.mode !== undefined && !isLspLuaMode(args.mode)) return { ok: false, error: '无效的 Lua 解析方案：' + String(args.mode) }
+    if (args.enabled !== undefined && typeof args.enabled !== 'boolean') return { ok: false, error: 'enabled 必须是布尔值' }
+    if (args.command !== undefined && typeof args.command !== 'string') return { ok: false, error: '命令名必须是字符串' }
+    if (args.path !== undefined && typeof args.path !== 'string') return { ok: false, error: '路径必须是字符串' }
+    if (args.args !== undefined && !Array.isArray(args.args)) return { ok: false, error: '启动参数必须是字符串数组' }
+
+    const target: LspLangConfig = { ...(runtimeConfig[lang] ?? {}) }
+    if (args.enabled !== undefined) target.enabled = args.enabled
+    if (args.command !== undefined) target.command = args.command || undefined
+    if (args.path !== undefined) target.path = args.path || undefined
+    if (lang === 'lua' && args.mode !== undefined) target.mode = args.mode
+    if (args.args !== undefined) target.args = args.args
+
+    const cleaned = sanitizeLang(target) ?? {}
+    const nextRuntime: LspConfig = { ...runtimeConfig, [lang]: cleaned }
+    try {
+      await preferences.save(nextRuntime)
+    } catch (error) {
+      return { ok: false, error: '配置保存失败：' + String(error) }
+    }
+    runtimeConfig[lang] = cleaned
+
+    try {
+      const servers = await redetectLanguage(lang)
+      const merged = mergeConfig(configFromPlugin(pluginConfig), runtimeConfig)
+      return { ok: true, config: merged as unknown as Record<string, unknown>, servers }
+    } catch (error) {
+      return { ok: false, error: '配置已保存，但重新检测失败：' + String(error) }
+    }
+  }
+
   const handlers: Partial<RpcHandlerMap> = {
     'edrv.lsp.status': async (args) => {
       if (!args.sessionId) return { ok: true, servers: manager.statusAll() }
@@ -309,25 +361,11 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
       return { ok: true, config: merged as unknown as Record<string, unknown> }
     },
 
-    'edrv.lsp.configUpdate': async (args) => {
-      const lang = args.languageId
-      if (!lang || !(LSP_LANGUAGES as readonly string[]).includes(lang)) {
-        return { ok: false, error: '不支持的语言：' + lang }
-      }
-      // 覆盖层基于当前运行时值增量修改；清空字段剥离 undefined → 回落组合配置
-      const target: LspLangConfig = { ...(runtimeConfig[lang] ?? {}) }
-      if (args.enabled !== undefined) target.enabled = args.enabled
-      if (args.command !== undefined) target.command = args.command || undefined
-      if (args.path !== undefined) target.path = args.path || undefined
-      runtimeConfig[lang] = sanitizeLang(target) ?? {}
-      try {
-        // 保存/切换后立即重新检测：清缓存 + 重置旧 server，旧状态不残留
-        const servers = await redetectLanguage(lang)
-        const merged = mergeConfig(configFromPlugin(pluginConfig), runtimeConfig)
-        return { ok: true, config: merged as unknown as Record<string, unknown>, servers }
-      } catch (error) {
-        return { ok: false, error: '配置保存失败：' + String(error) }
-      }
+    'edrv.lsp.configUpdate': (args) => {
+      // 串行执行完整保存/重检测流程，避免并发快照互相覆盖
+      const run = configQueue.then(() => updateConfig(args))
+      configQueue = run.then(() => undefined, () => undefined)
+      return run
     },
 
     'edrv.lsp.sync': async (args) => {

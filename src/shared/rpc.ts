@@ -488,7 +488,7 @@ export interface RpcRequestMap {
   'edrv.lsp.envInstall': { languageId: string; id: string }
   'edrv.lsp.envState': {}
   'edrv.lsp.configGet': {}
-  'edrv.lsp.configUpdate': { languageId: string; enabled?: boolean; command?: string; path?: string }
+  'edrv.lsp.configUpdate': { languageId: string; enabled?: boolean; command?: string; path?: string; mode?: 'bundled' | 'official' | 'custom'; args?: string[] }
   'edrv.lsp.ext.list': {}
   'edrv.lsp.ext.install': { vsixPath?: string; namespace?: string; name?: string; version?: string }
   'edrv.lsp.ext.uninstall': { id: string }

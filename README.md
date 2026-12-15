@@ -709,13 +709,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.4
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.6
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.53.4
+dsh plugin --profile web add dsh-vscode-mode@0.53.6
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.4/dsh-vscode-mode-0.53.4.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.6/dsh-vscode-mode-0.53.6.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1105,6 +1105,8 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.53.6 | 内置 EmmyLua 语言服务器（随包分发 `emmylua_ls.exe 0.25.1`，不再依赖 VS Code 扩展），Lua 语言服务器可在设置页明确选择「内置 EmmyLua / 官方 Lua LSP（LuaLS）/ 自定义 Lua LSP」；自定义方案支持可执行文件路径、PATH 命令名与逐行启动参数，配置保存到用户目录并在重启后保留，切换只重启 Lua 服务器；同版纳入计划页心跳看门狗：页面无响应时自动刷新（最多连续两次），宿主动作超时恢复按钮，避免计划页回复入口卡死 |
+| v0.53.5 | 修好计划页「回复」入口的两处断流：页脚没有文案为「复制答复」的按钮时不再整页跳过，改为把「回复」按钮插到页脚末尾；页面发出答复后宿主不确认时，面板与页面按钮都会在 20 秒后恢复可点，并提示答复可能已送达 |
 | v0.53.4 | 修好「日志里只出现一句 `ctx.fs 写入不可用，已回落 node:fs`，而且一次都没真正走宿主通道」：宿主 writeBytes 的首参是 esolve() 产出的目标对象（{ targetKey, displayPath }），插件一直传路径字符串，宿主读到 undefined 的 displayPath 后在 startsWith 上抛 TypeError，又被写盘门面当成「沙箱拒绝」静默回落——这条通道从 0.48.0 起从未生效。现在写入统一改成 writeBytes(await resolve(path), bytes)，缺 esolve 的宿主按「没有这条通道」直接走 
 ode:fs；同版纳入在做的自动思考强度（低/中/高三档逐模型映射 + 评分调度 + 可选任务模型首轮评估，设置页与快捷菜单即时开关）、HTML 计划附件清单写进系统提示且参考图随消息送达、测试验收读附件时先绑定 store 接收者 |
 | v0.53.3 | 修好「点对话里的文件链接，编辑区报『文件已在磁盘删除』」：会话文件链接经官方 `dsh-resource://file/**` 地址解析后可能带着 `/D:/Work/...` 这种拼写（盘符前多一个斜杠），而工作区 cwd 是 `D:/Work/...`，页签归一用字符串前缀比对，拼写对不上就把绝对路径原样写进页签，Host 解析不到该路径，面板落进缺失终态，同一文件还会多出一个页签。现在 `relativeOf` / `absoluteOf` 先做一次拼写归一（反斜杠归正斜杠、折叠重复分隔符、去掉盘符前多余的前导斜杠），UNC 与 POSIX 根不受影响；已存下来的坏页签下次加载会自动归一并与同文件的相对页签合并 |

@@ -105,6 +105,10 @@ const BRIDGE_SCRIPT = [
   '    window.addEventListener("message", (event) => {',
   '      const data = event.data',
   '      if (!data || data.source !== "edrv-plan-host") return',
+  '      if (data.type === "ping") {',
+  '        try { parent.postMessage({ source: "edrv-htmlplan", type: "pong", token: String(data.token || "") }, "*") } catch (error) { /* 父级不可达 */ }',
+  '        return',
+  '      }',
   '      if (data.type === "state") {',
   '        reviewPending = data.reviewPending === true',
   '        diag("state", "reviewPending=" + reviewPending)',
@@ -198,6 +202,42 @@ export function buildPlanSrcDoc(html: unknown): string {
   if (text.includes(BRIDGE_MARK)) return text
   if (/<\/body\s*>/i.test(text)) return text.replace(/<\/body\s*>/i, BRIDGE_SCRIPT + '\n</body>')
   return text + '\n' + BRIDGE_SCRIPT
+}
+
+/** 计划页心跳超时（毫秒）：超过这段时间没有 ready/pong 视为页面失联。 */
+export const PLAN_WATCH_TIMEOUT_MS = 9000
+
+/** 自动刷新连续失败的上限，避免坏页面无限重载。 */
+export const PLAN_WATCH_MAX_RELOADS = 2
+
+/** 计划页看门狗的判定输入。 */
+export interface PlanWatchInput {
+  /** 当前时间戳（毫秒）。 */
+  now: number
+  /** 上次收到 ready/pong 的时间戳（毫秒）。 */
+  lastSeen: number
+  /** 已连续自动刷新的次数。 */
+  autoReloads: number
+  /** 失联判定阈值，缺省用 PLAN_WATCH_TIMEOUT_MS。 */
+  timeoutMs?: number
+  /** 自动刷新次数上限，缺省用 PLAN_WATCH_MAX_RELOADS。 */
+  maxReloads?: number
+}
+
+/** 计划页看门狗动作：继续观察 / 自动刷新 / 达到上限停止。 */
+export type PlanWatchAction = 'ok' | 'reload' | 'give-up'
+
+/**
+ * 判定计划页是否需要自动刷新。
+ * @author ddj 2026年12月15号
+ * @param input 当前时间、上次存活时间与已自动刷新次数
+ * @returns ok=继续观察，reload=自动刷新，give-up=达到上限停止
+ */
+export function planWatchAction(input: PlanWatchInput): PlanWatchAction {
+  const timeoutMs = input.timeoutMs ?? PLAN_WATCH_TIMEOUT_MS
+  const maxReloads = input.maxReloads ?? PLAN_WATCH_MAX_RELOADS
+  if (input.now - input.lastSeen < timeoutMs) return 'ok'
+  return input.autoReloads >= maxReloads ? 'give-up' : 'reload'
 }
 
 /**

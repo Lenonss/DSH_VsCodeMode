@@ -6,14 +6,28 @@
  * 已降级为配置值（插件组合配置 + 会话内运行时覆盖），不再尝试 settings 安装。
  * 作者 ddj 2026-08-27 / 2026-09-02
  */
-import { PROVIDER_RESOLVERS, type LspProviderSpec } from './providers.js'
+import { PROVIDER_RESOLVERS, type LspLaunchConfig, type LspLuaMode, type LspProviderSpec } from './providers.js'
 import { provisionRuntime } from './dotnetProvision.js'
 
-/** 单语言配置。 */
-export interface LspLangConfig {
+export type { LspLuaMode } from './providers.js'
+
+/** 单语言配置（Lua 额外支持 mode/args；旧配置无 mode 时保持原行为）。 */
+export interface LspLangConfig extends LspLaunchConfig {
   enabled?: boolean
-  command?: string
-  path?: string
+}
+
+/** 自定义 LSP 启动参数上限（防止异常输入拖垮子进程启动）。 */
+export const LSP_MAX_ARGS = 64
+export const LSP_MAX_ARG_LEN = 8192
+
+/**
+ * 判断是否为合法的 Lua 解析方案值。
+ * @author ddj 2026年12月15号
+ * @param value 原始输入
+ * @returns 是否为 bundled/official/custom
+ */
+export function isLspLuaMode(value: unknown): value is LspLuaMode {
+  return value === 'bundled' || value === 'official' || value === 'custom'
 }
 
 /** LSP 配置（按语言）。 */
@@ -33,6 +47,13 @@ export function sanitizeLang(raw: unknown): LspLangConfig | undefined {
   if (typeof obj.enabled === 'boolean') out.enabled = obj.enabled
   if (typeof obj.command === 'string') out.command = obj.command
   if (typeof obj.path === 'string') out.path = obj.path
+  if (isLspLuaMode(obj.mode)) out.mode = obj.mode
+  if (Array.isArray(obj.args)) {
+    const args = obj.args
+      .filter((arg): arg is string => typeof arg === 'string' && arg.length > 0 && arg.length <= LSP_MAX_ARG_LEN)
+      .slice(0, LSP_MAX_ARGS)
+    if (args.length) out.args = args
+  }
   return out
 }
 
@@ -76,7 +97,7 @@ export function resolveProviderSpec(pluginConfig: unknown, languageId: string, o
   if (lang && lang.enabled === false) {
     return { languageId, kind: 'none', argv: [], ready: false, reason: '已在设置中禁用' }
   }
-  const spec = resolver({ command: lang?.command, path: lang?.path })
+  const spec = resolver({ command: lang?.command, path: lang?.path, mode: lang?.mode, args: lang?.args })
   // DotRush 缺运行时：后台自动下载官方 .NET runtime（用户零操作），完成后经监听者重载
   if (spec.provisionRuntime) provisionRuntime(spec.provisionRuntime)
   return spec

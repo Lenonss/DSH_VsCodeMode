@@ -11,8 +11,22 @@ import '../styles/mcp.css'
 
 /** 支持语言的展示元数据（卡片显示由检测结果驱动；未知 id 走 langMeta 兜底）。 */
 const LANG_META = {
-  lua: { label: 'Lua（EmmyLua / LuaLS）', hint: '优先使用已安装 EmmyLua；未安装时回退 LuaLS 或 PATH 中的 lua-language-server' },
+  lua: { label: 'Lua（内置 EmmyLua / 官方 LuaLS / 自定义）', hint: '内置 EmmyLua 随插件分发；官方方案只使用 LuaLS；自定义方案只运行你填写的程序。' },
   csharp: { label: 'C#（Roslyn / DotRush / OmniSharp）', hint: '优先自动发现 ms-dotnettools.csharp / DotRush 扩展（DotRush 需 .NET 10 运行时）；也可手动指定' },
+}
+
+/** Lua 三种解析方案（顺序即设置页展示顺序）。 */
+const LUA_MODES = [
+  { id: 'bundled', label: '内置 EmmyLua', hint: '使用插件随包的 EmmyLua 0.25.1，不依赖 VS Code 扩展。' },
+  { id: 'official', label: '官方 Lua LSP（LuaLS）', hint: '只查找本机安装的 LuaLS（sumneko.lua 扩展目录、插件扩展目录或 PATH）；找不到时不会改用 EmmyLua。' },
+  { id: 'custom', label: '自定义 Lua LSP', hint: '只运行下面填写的程序；可执行文件路径优先于 PATH 命令名，启动参数每行一个。' },
+]
+
+/** 旧配置没有 mode 时推导当前方案：填过路径/命令按自定义，否则内置。 @author ddj 2026年12月15号 */
+function initialMode(config) {
+  if (config?.mode === 'bundled' || config?.mode === 'official' || config?.mode === 'custom') return config.mode
+  const hasManual = Boolean((config?.path && String(config.path).trim()) || (config?.command && String(config.command).trim()))
+  return hasManual ? 'custom' : 'bundled'
 }
 
 /** 语言展示元数据（含未知 id 兜底）。 */
@@ -24,12 +38,14 @@ function langMeta(id) {
 function hasStoredConfig(cfg) {
   if (!cfg || typeof cfg !== 'object') return false
   if (cfg.enabled === false) return true
+  if (cfg.mode === 'bundled' || cfg.mode === 'official' || cfg.mode === 'custom') return true
   return Boolean((cfg.command && cfg.command.trim()) || (cfg.path && cfg.path.trim()))
 }
 
-/** 该语言是否显示卡片：检测到可用 LSP、已存配置、或存在待安装的缺失环境。 */
+/** 该语言是否显示卡片：Lua 始终显示三方案入口；其余检测到可用 LSP、已存配置或缺失环境才显示。 */
 function langVisible(status, config) {
   if (!status) return false
+  if (status.languageId === 'lua') return true
   if (status.source && status.source !== 'none') return true
   if (hasStoredConfig(config[status.languageId])) return true
   return Array.isArray(status.missingEnv) && status.missingEnv.length > 0
@@ -38,7 +54,7 @@ function langVisible(status, config) {
 const PHASE_LABEL = {
   idle: '未启动', starting: '启动中', ready: '就绪', indexing: '索引中', unavailable: '不可用', stopped: '已停止',
 }
-const SOURCE_LABEL = { extension: '扩展', discover: '自动发现', manual: '手动配置', none: '未配置' }
+const SOURCE_LABEL = { bundled: '内置', extension: '扩展', discover: '自动发现', manual: '手动配置', none: '未配置' }
 const TABS = [
   { id: 'servers', label: '服务器' },
   { id: 'installed', label: '已安装' },
@@ -56,12 +72,22 @@ function envButtonLabel(req, envStates) {
   return '一键安装'
 }
 
-/** 语言卡片：状态 + 缺失环境提示（一键安装/官网下载） + 启用开关 + 命令/路径配置 + 重新检测。 */
-function LangCard({ lang, config, status, busy, envStates, onInstallEnv, onToggle, onSave, onRedetect }) {
+/** 语言卡片：状态 + 缺失环境提示（一键安装/官网下载） + 启用开关 + Lua 三方案选择 + 命令/路径/参数配置 + 重新检测。 */
+function LangCard({ lang, config, status, busy, envStates, onInstallEnv, onToggle, onSave, onMode, onRedetect, onMarket }) {
+  const isLua = lang.id === 'lua'
   const [pathDraft, setPathDraft] = React.useState(config?.path ?? '')
   const [commandDraft, setCommandDraft] = React.useState(config?.command ?? '')
-  React.useEffect(() => { setPathDraft(config?.path ?? ''); setCommandDraft(config?.command ?? '') }, [config?.path, config?.command])
+  const [argsDraft, setArgsDraft] = React.useState((config?.args ?? []).join('\n'))
+  const [modeDraft, setModeDraft] = React.useState(initialMode(config))
+  React.useEffect(() => {
+    setPathDraft(config?.path ?? '')
+    setCommandDraft(config?.command ?? '')
+    setArgsDraft((config?.args ?? []).join('\n'))
+    setModeDraft(initialMode(config))
+  }, [config?.path, config?.command, config?.args, config?.mode])
   const phase = status?.phase ?? 'idle'
+  const modeInfo = LUA_MODES.find((item) => item.id === modeDraft) ?? LUA_MODES[0]
+  const showManual = !isLua || modeDraft === 'custom'
   return React.createElement('article', { className: 'vsm-mcp-card' },
     React.createElement('div', { className: 'vsm-mcp-card-head' },
       React.createElement('div', { className: 'vsm-mcp-title' },
@@ -95,12 +121,29 @@ function LangCard({ lang, config, status, busy, envStates, onInstallEnv, onToggl
             style: { color: 'inherit', textDecoration: 'underline', alignSelf: 'center' },
           }, req.manualLabel ?? '官网下载') : null)))
       : null,
+    isLua ? React.createElement('div', { className: 'vsm-lsp-form' },
+      React.createElement('span', { className: 'vsm-lsp-field-label' }, '解析方案'),
+      React.createElement('div', { className: 'vsm-lsp-modes' }, LUA_MODES.map((item) => React.createElement('button', {
+        key: item.id, type: 'button',
+        className: modeDraft === item.id ? 'active' : '',
+        disabled: busy === lang.id,
+        'aria-pressed': modeDraft === item.id,
+        onClick: () => { if (item.id !== modeDraft) onMode(lang.id, item.id) },
+      }, item.label))),
+      React.createElement('div', { className: 'vsm-lsp-hint' }, modeInfo.hint),
+      modeDraft === 'official' ? React.createElement('button', {
+        className: 'vsm-primary vsm-small',
+        disabled: busy === '__market',
+        onClick: onMarket,
+      }, '去市场找 LuaLS') : null
+    ) : null,
     React.createElement('div', { className: 'vsm-lsp-form' },
-      React.createElement('label', null, React.createElement('span', null, '可执行文件路径（绝对路径，优先）'), React.createElement('input', { value: pathDraft, placeholder: '如 C:/.../lua-language-server.exe', onChange: (e) => setPathDraft(e.target.value) })),
-      React.createElement('label', null, React.createElement('span', null, '命令名（PATH 内查找）'), React.createElement('input', { value: commandDraft, placeholder: '如 lua-language-server', onChange: (e) => setCommandDraft(e.target.value) })),
-      React.createElement('button', { className: 'vsm-primary', disabled: busy === lang.id, onClick: () => onSave(lang.id, pathDraft, commandDraft) }, busy === lang.id ? '保存中…' : '保存配置'),
-      React.createElement('button', { className: 'vsm-primary vsm-small', disabled: busy === lang.id, onClick: () => onRedetect(lang.id), title: '清缓存并重新选择语言服务器（EmmyLua / LuaLS）' }, busy === lang.id ? '检测中…' : '重新检测')),
-    React.createElement('div', { className: 'vsm-lsp-hint' }, lang.hint))
+      showManual ? React.createElement('label', null, React.createElement('span', null, '可执行文件路径（绝对路径，优先）'), React.createElement('input', { value: pathDraft, placeholder: isLua ? '如 C:/Tools/lua-language-server.exe' : '如 C:/.../lua-language-server.exe', onChange: (e) => setPathDraft(e.target.value) })) : null,
+      showManual ? React.createElement('label', null, React.createElement('span', null, '命令名（PATH 内查找）'), React.createElement('input', { value: commandDraft, placeholder: '如 lua-language-server', onChange: (e) => setCommandDraft(e.target.value) })) : null,
+      isLua && modeDraft === 'custom' ? React.createElement('label', null, React.createElement('span', null, '启动参数（每行一个，原样传给服务器）'), React.createElement('textarea', { rows: 2, value: argsDraft, placeholder: '如\n--stdio', onChange: (e) => setArgsDraft(e.target.value) })) : null,
+      React.createElement('button', { className: 'vsm-primary', disabled: busy === lang.id, onClick: () => onSave(lang.id, pathDraft, commandDraft, modeDraft, argsDraft) }, busy === lang.id ? '保存中…' : '保存配置'),
+      React.createElement('button', { className: 'vsm-primary vsm-small', disabled: busy === lang.id, onClick: () => onRedetect(lang.id), title: isLua ? '按当前选中的方案重新检测' : '清缓存并重新选择语言服务器' }, busy === lang.id ? '检测中…' : '重新检测')),
+    React.createElement('div', { className: 'vsm-lsp-hint' }, isLua ? lang.hint + ' 配置会保存到用户目录，重启后仍生效。' : lang.hint))
 }
 
 /** 已装扩展卡片：清单 + 卸载/更新。 */
@@ -248,32 +291,33 @@ export function LspSettings() {
     }
   }, [envStates, envLang, refreshServers, notifyResync])
 
-  const saveLang = (languageId, path, command) => {
+  /** 保存配置补丁并在成功后重新检测、同步已打开模型。 @author ddj 2026年12月15号 */
+  const applyConfig = (languageId, patch, failure) => {
     setBusy(languageId)
     setError('')
-    rpc('edrv.lsp.configUpdate', { languageId, path, command })
+    rpc('edrv.lsp.configUpdate', { languageId, ...patch })
       .then((res) => {
-        if (!res?.ok) { setError(res?.error ?? '保存失败'); return }
+        if (!res?.ok) { setError(res?.error ?? failure); return }
         setConfig(res.config ?? {})
         mergeServers(languageId, res.servers)
-        notifyResync(languageId) // 保存后自动重新检测 + 同步模型
+        notifyResync(languageId)
       })
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(''))
   }
 
-  const toggleLang = (languageId, enabled) => {
-    setBusy(languageId)
-    rpc('edrv.lsp.configUpdate', { languageId, enabled })
-      .then((res) => {
-        if (!res?.ok) { setError(res?.error ?? '切换失败'); return }
-        setConfig(res.config ?? {})
-        mergeServers(languageId, res.servers)
-        notifyResync(languageId) // 切换启用状态后自动重新检测 + 同步模型
-      })
-      .catch((e) => setError(String(e)))
-      .finally(() => setBusy(''))
+  const saveLang = (languageId, path, command, mode, argsText) => {
+    const patch = { path, command }
+    if (languageId === 'lua') {
+      patch.mode = mode
+      patch.args = String(argsText ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    }
+    applyConfig(languageId, patch, '保存失败')
   }
+
+  const changeMode = (languageId, mode) => applyConfig(languageId, { mode }, '切换方案失败')
+
+  const toggleLang = (languageId, enabled) => applyConfig(languageId, { enabled }, '切换失败')
 
   const redetectLang = (languageId) => {
     setBusy(languageId)
@@ -288,17 +332,29 @@ export function LspSettings() {
       .finally(() => setBusy(''))
   }
 
-  const searchMarket = () => {
-    if (!query.trim()) return
+  /** 按关键词搜索扩展市场。 @author ddj 2026年12月15号 */
+  const runMarketSearch = (keyword) => {
+    const text = String(keyword ?? '').trim()
+    if (!text) return
     setBusy('__market')
     setError('')
-    rpc('edrv.lsp.ext.market', { query: query.trim(), size: 12 })
+    rpc('edrv.lsp.ext.market', { query: text, size: 12 })
       .then((res) => {
         if (res?.ok) setMarket(res.extensions ?? [])
         else setError(res?.error ?? '搜索失败')
       })
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(''))
+  }
+
+  const searchMarket = () => runMarketSearch(query)
+
+  /** 从“官方 Lua LSP”直达市场里的 sumneko.lua。 @author ddj 2026年12月15号 */
+  const openLuaMarket = () => {
+    setTab('market')
+    setQuery('sumneko.lua')
+    setError('')
+    runMarketSearch('sumneko.lua')
   }
 
   const installMarket = (item) => {
@@ -385,7 +441,7 @@ export function LspSettings() {
           key: status.languageId, lang: { id: status.languageId, label: meta.label, hint: meta.hint },
           config: config[status.languageId] ?? {},
           status,
-          busy, envStates, onInstallEnv: installEnv, onToggle: toggleLang, onSave: saveLang, onRedetect: redetectLang,
+          busy, envStates, onInstallEnv: installEnv, onToggle: toggleLang, onSave: saveLang, onMode: changeMode, onRedetect: redetectLang, onMarket: openLuaMarket,
         })
       }) : React.createElement('div', { className: 'vsm-mcp-empty' },
         '未检测到已安装的语言服务器；可切换到「市场」搜索安装（如 sumneko.lua），或安装本地 .vsix 后刷新。'),
