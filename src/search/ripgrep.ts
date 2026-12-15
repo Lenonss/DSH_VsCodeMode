@@ -11,7 +11,7 @@ import { cwdOfSession, policyOf } from '../store.js'
 import { prepareQuery, pathText } from './query.js'
 import type { WorkspaceSearchInput, WorkspaceSearchProvider, WorkspaceSearchResult } from './types.js'
 
-const STDOUT_CAP = 4 << 20
+const STDOUT_CAP = 64 << 20
 const STDERR_CAP = 64 << 10
 const GRACE_MS = 20_000
 
@@ -135,18 +135,22 @@ export async function searchRoot(ctx: Ctx, session: Session): Promise<string> {
 /**
  * 读取收集输出并解析为路径候选。
  * @author ddj 2026年08月24号
+ * @author ddj 2026年08月24号 / 2026年12月15号
  * @param handle subprocess handle
- * @param maxResults 候选上限
+ * @param maxResults 候选上限；缺省表示保留全部命中，由排序层再截断
  * @returns 路径与完整性状态
  */
-export function parseOutput(handle: SearchHandle, maxResults: number): { files: string[]; truncated: boolean; complete: boolean } {
+export function parseOutput(handle: SearchHandle, maxResults?: number): { files: string[]; truncated: boolean; complete: boolean } {
   const reader = handle.collected?.stdout
   if (!reader) return { files: [], truncated: false, complete: false }
   const output = reader.readFrom(0)
+  const lossy = Boolean(output.lossy)
   const values = output.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
   const unique = [...new Set(values)]
-  const truncated = Boolean(output.lossy) || unique.length > maxResults
-  return { files: unique.slice(0, maxResults).map(pathText), truncated, complete: !truncated }
+  const overflow = maxResults !== undefined && unique.length > maxResults
+  const truncated = lossy || overflow
+  const files = maxResults === undefined ? unique : unique.slice(0, maxResults)
+  return { files: files.map(pathText), truncated, complete: !truncated }
 }
 
 /**
@@ -247,10 +251,10 @@ export async function searchRipgrep(input: WorkspaceSearchInput): Promise<Worksp
     const failure = rgExitFailure(code, readStderr(handle).text)
     if (failure.kind !== 'partial') throw new Error(failure.message)
     // 遍历错误：已收集的文件列表仍有效，保留并标记不完整（warning 供上层展示，编排层丢弃不抛错）
-    const parsed = parseOutput(handle, input.maxResults)
+    const parsed = parseOutput(handle)
     return { ...parsed, warning: failure.message, complete: false, source: 'ripgrep' }
   }
-  const parsed = parseOutput(handle, input.maxResults)
+  const parsed = parseOutput(handle)
   if (!handle.collected?.stdout) throw new Error('ripgrep stdout 不可用')
   return { ...parsed, source: 'ripgrep' }
 }

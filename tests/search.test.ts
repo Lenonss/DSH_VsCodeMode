@@ -11,6 +11,7 @@ import { filesArgv, queryGlob, fuzzyGlob, chunkFilesArgv, parseOutput, ripgrepPa
 import { pathText, pathMatch, prepareQuery } from '../src/search/query.js'
 import { searchFallback } from '../src/search/fallback.js'
 import { candidateOf, rankCandidates } from '../src/search/ranker.js'
+import { fileKindTier } from '../src/search/fileKinds.js'
 import { SearchCache, SearchOrchestrator } from '../src/search/orchestrator.js'
 import type { WorkspaceSearchProvider } from '../src/search/types.js'
 
@@ -130,6 +131,31 @@ describe('ranker and cache', () => {
     expect(rankCandidates(candidates, prepareQuery('bn')).map((item) => item.path)).toEqual(['a/BigName.cs', 'z/BigName.cs'])
   })
 
+  it('prefers source files on tied matches and keeps explicit suffix searchable', () => {
+    const paths = [
+      'Tools/SaveData/GuideSystemData.json',
+      'Assets/ThirdParty/GuideSystemData.lua.meta',
+      'Assets/Scripts/Lua/Data/GuideSystemData.lua',
+      'Assets/Scripts/Data/GuideSystemData.cs',
+      'Assets/Scripts/GuideSystem3DObjectNotifyWrap.cs',
+    ]
+    const candidates = paths.map((path) => candidateOf(path, 'workspace'))
+    const ranked = rankCandidates(candidates, prepareQuery('GSD')).map((item) => item.path)
+    expect(ranked.slice(0, 2)).toEqual([paths[3], paths[2]])
+    expect(ranked.indexOf(paths[2])).toBeLessThan(ranked.indexOf(paths[0]))
+    expect(ranked.indexOf(paths[0])).toBeLessThan(ranked.indexOf(paths[1]))
+    expect(rankCandidates(candidates, prepareQuery('GuideSystemData.json'))[0].path).toBe(paths[0])
+    expect(rankCandidates(candidates, prepareQuery('GuideSystemData.lua.meta'))[0].path).toBe(paths[1])
+  })
+
+  it('classifies by final extension only', () => {
+    expect(fileKindTier('Assets/Data/GuideSystemData.lua')).toBe(0)
+    expect(fileKindTier('Assets/Scripts/GuideSystemData.cs')).toBe(0)
+    expect(fileKindTier('Tools/SaveData/GuideSystemData.json')).toBe(1)
+    expect(fileKindTier('Assets/Data/GuideSystemData.lua.meta')).toBe(2)
+    expect(fileKindTier('Assets/UI/GuideSystem.prefab')).toBe(2)
+  })
+
   it('bounds cache entries and expires them', () => {
     const cache = new SearchCache()
     cache.set('root|query', result(['a']), 1)
@@ -170,6 +196,32 @@ describe('fuzzy providers and merge', () => {
     expect(provider.search).toHaveBeenCalledOnce()
   })
 
+  it('ranks over 500 noisy provider matches before truncating the final list', async () => {
+    const noisy = Array.from({ length: 600 }, (_, index) => `aaa/noise-${index}-g-s-d.json`)
+    const source = 'zzz/Assets/Scripts/Lua/Data/GuideSystemData.lua'
+    const provider: WorkspaceSearchProvider = { search: vi.fn(async () => result([...noisy, source])) }
+    const searcher = new SearchOrchestrator(context(fakeFs()), provider, provider)
+    const response = await searcher.search({ session: { header: { cwd: 'ws' } }, cwd: 'ws', query: 'GSD', activePaths: [] })
+    expect(response.files[0]).toBe(source)
+    expect(response.files.length).toBeLessThanOrEqual(50)
+    expect(response.truncated).toBe(true)
+  })
+
+  it('fallback keeps walking past 500 matches for later ranking', async () => {
+    const noisy = Array.from({ length: 600 }, (_, index) => ({ name: `noise-${index}-g-s-d.json`, type: 'file', target: { displayPath: `D:/bn-root/noise-${index}-g-s-d.json` } }))
+    const source = { name: 'GuideSystemData.lua', type: 'file', target: { displayPath: 'D:/bn-root/z/GuideSystemData.lua' } }
+    const fs = {
+      resolve: vi.fn(async () => ({ displayPath: 'D:/bn-root' })),
+      listDir: vi.fn(async () => [...noisy, source]),
+    }
+    const input: any = { ctx: context(fs), session: { header: { cwd: 'ws' } }, cwd: 'ws', query: 'GSD', maxResults: 50 }
+    const found = await searchFallback(input)
+    expect(found.files).toHaveLength(601)
+    expect(found.truncated).toBe(false)
+    const ranked = rankCandidates(found.files.map((path) => candidateOf(path, 'workspace')), prepareQuery('GSD'))
+    expect(ranked[0].path).toBe('D:/bn-root/z/GuideSystemData.lua')
+  })
+
   it('filters fallback relative to the root, including when display paths are absent', async () => {
     const fs = {
       resolve: vi.fn(async () => ({ displayPath: 'D:/bn-root' })),
@@ -184,7 +236,7 @@ describe('fuzzy providers and merge', () => {
     const input: any = { ctx: context(fs), session: { header: { cwd: 'ws' } }, cwd: 'ws', query: 'bn', maxResults: 500 }
     expect((await searchFallback(input)).files).toEqual(['src/BaseNavigationManager.cs', 'D:/bn-root/src/BigName.cs'])
     expect((await searchFallback({ ...input, query: 'src/bas' })).files).toEqual(['src/BaseNavigationManager.cs'])
-    expect((await searchFallback({ ...input, query: 'bn', maxResults: 1 })).truncated).toBe(true)
+    expect((await searchFallback({ ...input, query: 'bn', maxResults: 1 })).truncated).toBe(false)
     const controller = new AbortController()
     controller.abort()
     await expect(searchFallback({ ...input, signal: controller.signal })).rejects.toThrow('搜索已取消')
@@ -220,6 +272,24 @@ describe('ripgrep provider argv', () => {
     expect(calls[0].argv).toContain('--')
     expect(calls[0].argv.at(-1)).toBe('root')
     expect(calls[0].cwd).toBe('root')
+  })
+
+  it('returns all provider matches without slicing before ranking', async () => {
+    const fs = fakeFs()
+    const noisy = Array.from({ length: 600 }, (_, index) => `aaa/noise-${index}-g-s-d.json`)
+    const source = 'zzz/Assets/Scripts/Lua/Data/GuideSystemData.lua'
+    const subprocess = {
+      spawn: vi.fn(() => ({
+        done: Promise.resolve({ exitCode: 0, signal: null }),
+        collected: { stdout: { readFrom: () => ({ text: [...noisy, source].join('\n') }) } },
+      })),
+    }
+    const ctx: any = { get: (name: string) => name === 'fs' ? fs : name === 'subprocess' ? subprocess : undefined }
+    const { searchRipgrep } = await import('../src/search/ripgrep.js')
+    const output = await searchRipgrep({ ctx, session: { header: { cwd: 'ws' } }, cwd: 'ws', query: 'GSD', maxResults: 50, root: 'root' })
+    expect(output.files).toHaveLength(601)
+    expect(output.files).toContain(source)
+    expect(output.truncated).toBe(false)
   })
 
   it('keeps partial results with a warning on traversal errors (exit 2)', async () => {
@@ -305,6 +375,26 @@ describe('ripgrep case sensitivity contract', () => {
     expect(idx).toBeGreaterThan(-1)
     expect(argv[idx - 1]).toBe('--glob')
   })
+
+  it('ranks a deep source file above more than 500 noisy rg matches', () => {
+    const binary = ripgrepPath()
+    if (!binary) return
+    const root = mkdtempSync(join(tmpdir(), 'edrv-gsd-'))
+    try {
+      mkdirSync(join(root, 'aaa'), { recursive: true })
+      for (let index = 0; index < 600; index++) writeFileSync(join(root, 'aaa', `noise-${index}-g-s-d.json`), '{}')
+      const source = 'zzz/Assets/Scripts/Lua/Data/GuideSystemData.lua'
+      mkdirSync(join(root, 'zzz', 'Assets', 'Scripts', 'Lua', 'Data'), { recursive: true })
+      writeFileSync(join(root, source), 'return {}')
+      const found = rgFiles(binary, filesArgv(binary, root, 'GSD')).map(pathText)
+      expect(found.length).toBeGreaterThan(600)
+      const ranked = rankCandidates(found.map((path) => candidateOf(path, 'workspace')), prepareQuery('GSD'))
+      expect(ranked[0].path.endsWith(source)).toBe(true)
+      expect(ranked[0].path.endsWith('.lua')).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 20_000)
 
   it('finds Build/ sources while still excluding build/ and node_modules', () => {
     const binary = ripgrepPath()

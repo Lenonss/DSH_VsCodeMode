@@ -709,13 +709,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.6
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.7
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.53.6
+dsh plugin --profile web add dsh-vscode-mode@0.53.7
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.6/dsh-vscode-mode-0.53.6.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.7/dsh-vscode-mode-0.53.7.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1105,6 +1105,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.53.7 | 修好大工程里搜文件名只出 `.json`、`.meta` 等噪声、`.lua`/`.cs` 源码不显示：文件搜索不再在排序前截断候选，改为先收全命中再排序取前 50 条；匹配质量相同后按最终扩展名分层，`.lua`、`.cs` 等源码优先于 `.json` 等配置，`.meta`、`.prefab` 等元数据和生成物降权但仍可显式搜索；模糊匹配不再消耗扩展名段字符 |
 | v0.53.6 | 内置 EmmyLua 语言服务器（随包分发 `emmylua_ls.exe 0.25.1`，不再依赖 VS Code 扩展），Lua 语言服务器可在设置页明确选择「内置 EmmyLua / 官方 Lua LSP（LuaLS）/ 自定义 Lua LSP」；自定义方案支持可执行文件路径、PATH 命令名与逐行启动参数，配置保存到用户目录并在重启后保留，切换只重启 Lua 服务器；同版纳入计划页心跳看门狗：页面无响应时自动刷新（最多连续两次），宿主动作超时恢复按钮，避免计划页回复入口卡死 |
 | v0.53.5 | 修好计划页「回复」入口的两处断流：页脚没有文案为「复制答复」的按钮时不再整页跳过，改为把「回复」按钮插到页脚末尾；页面发出答复后宿主不确认时，面板与页面按钮都会在 20 秒后恢复可点，并提示答复可能已送达 |
 | v0.53.4 | 修好「日志里只出现一句 `ctx.fs 写入不可用，已回落 node:fs`，而且一次都没真正走宿主通道」：宿主 writeBytes 的首参是 esolve() 产出的目标对象（{ targetKey, displayPath }），插件一直传路径字符串，宿主读到 undefined 的 displayPath 后在 startsWith 上抛 TypeError，又被写盘门面当成「沙箱拒绝」静默回落——这条通道从 0.48.0 起从未生效。现在写入统一改成 writeBytes(await resolve(path), bytes)，缺 esolve 的宿主按「没有这条通道」直接走 

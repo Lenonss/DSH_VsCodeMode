@@ -15,7 +15,7 @@ import type { CandidateRanker, SearchCandidate, WorkspaceSearchProvider, Workspa
 const CACHE_TTL = 60_000
 const CACHE_LIMIT = 100
 const RESULT_LIMIT = 50
-const PROVIDER_VERSION = 'ripgrep-fuzzy-v2'
+const PROVIDER_VERSION = 'ripgrep-fuzzy-v3'
 const POLICY_VERSION = 'search-policy-v1'
 
 type CacheEntry<T> = { at: number; result: T }
@@ -211,8 +211,9 @@ export class SearchOrchestrator {
         }
       }
       if (controller.signal.aborted) return { files: [], truncated: false }
-      if (providerOk) this.cache.set(key, result)
-      return this.finish(result, request.activePaths, root, query)
+      const trimmed = this.trimWorkspace(result, root, query)
+      if (providerOk) this.cache.set(key, trimmed)
+      return this.finish(trimmed, request.activePaths, root, query)
     } finally {
       if (this.inflight.get(root) === controller) this.inflight.delete(root)
     }
@@ -242,6 +243,20 @@ export class SearchOrchestrator {
     this.inflight.clear()
     this.rootsByCwd.clear()
     this.cache.clear()
+  }
+
+  /**
+   * 先对完整工作区命中排序再截断，避免缓存整份候选并保持结果有界。
+   * @author ddj 2026年12月15号
+   * @param result provider 完整结果
+   * @param root 搜索根
+   * @param query 已规范化 query
+   * @returns 仅保留排序后前 RESULT_LIMIT 条的工作区结果
+   */
+  private trimWorkspace(result: WorkspaceSearchResult, root: string, query: ReturnType<typeof prepareQuery>): WorkspaceSearchResult {
+    const ranked = this.ranker.rank(mergeCandidates(result, [], root, query), query)
+    const overflow = ranked.length > RESULT_LIMIT
+    return { ...result, files: ranked.slice(0, RESULT_LIMIT).map((candidate) => candidate.path), truncated: result.truncated || overflow }
   }
 
   /**
