@@ -6,6 +6,20 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
 > updated: 2026-12-16 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-16 实录（v0.53.9 修复计划页骨架注释吞掉真实引用与附件；基线 `23fe0e5`，发布提交 `fba21e6`，6 文件 / +79 −7）。
+  **坑（模板注释里直写未闭合的示例标签会被 pack 当成真实元素，代价最高）**：v0.53.8 在 `templates/plan.html` 注释里写了
+  `<doc-code src="src/file.ts" lines="10-20">`（无闭合），`pack.mjs` 扫描整页未跳过 HTML 注释，从注释示例一路匹配到
+  页面第一个真实 `</doc-code>`，把真实引用和附件一起替换成 `src/file.ts` 错误卡，还留下未闭合 `<!--` 让正文在浏览器里消失。
+  修法 = 读取页面后先把 HTML 注释替换为等长空白（保留换行和行号，`<script>/<style>/<textarea>/<title>` 原始块不动），
+  模板示例 tag 改写成 `&lt;doc-code …&gt;`；回归测试覆盖「真实骨架注释 + 真实引用 + 附件」和「注释示例不吞真实引用块」。
+  以后给模板加带标签示例的注释，务必转义或避开 `<doc-*` 字面量。
+  **本轮闭环**：typecheck 0 / 定向 6 文件 42/42 通过 4.00s / vitest 378 文件通过 + 1 跳过、4607 通过 / 15 跳过、45.67s /
+  `node --test` 9/9 19.56s / build `index.js` 1,682,633 B、`client.js` 1,157,507 B；真实 Chrome 冒烟临时打包页
+  246,106 B：代码/文案引用与文本附件正常显示、错误卡 0、Console 无报错、注释示例不在产物里，临时文件已删；
+  main CI `49752772733` 绿；Release `49752781662` **一次全绿**（Publish 08:26:10Z 完成、Verify 08:33:45Z 通过）；
+  registry `0.53.9` `gitHead=fba21e6`、latest=0.53.9、fileCount=873、SRI/shasum 与下载实包一致；
+  npm 实包与 GH asset 同为 25,065,366 B，873 条文件全部相同，`pack.mjs` 含 `blankComments`、模板含转义示例。
+  另：`23fe0e5`（纯技能文档提交）的 main CI 曾因已知抖动 `tests/dapFakeAdapter.test.ts` waitFor 超时红一次，非本批改动。
 - 2026-12-16 实录（v0.53.8 计划页内容引用与页面子 Agent；基线 v0.53.7 @ `54edb73`，发布提交 `a92efc8`，21 文件 / +1142 −117）。
   **坑（registry 版本地址带 `?ts=` 缓存参数会返回 404，代价最高）**：发布后轮询
   `https://registry.npmjs.org/dsh-vscode-mode/0.53.8?ts=…` 连续 404 约 13 分钟，而 Release Verify 已于 07:15:32Z 全绿；
