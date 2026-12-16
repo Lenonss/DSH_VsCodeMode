@@ -22,6 +22,8 @@ export interface ReviewRegion extends ReviewBlock {
   staleReason?: 'no-content' | 'missing' | 'ambiguous'
   start?: number
   end?: number
+  /** 位置由 AI 确认（仅作导航与展示参考，不改变差异内容）。 */
+  locatedBy?: 'ai'
 }
 
 /** @public @author ddj 2026年10月27号 / 2026年11月25号 @param diff Immutable official patch. @returns Contiguous change runs with content-fingerprint identities. */

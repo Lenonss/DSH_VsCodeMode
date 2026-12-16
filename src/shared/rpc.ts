@@ -30,6 +30,7 @@ import { transportUrl } from './remoteChannel.js'
 import type { LoggerLevel } from './logger.js'
 import type { SvnViewRequest, SvnViewPayload } from './svnExplorer.js'
 import type { DecideReview, KeepAllItem, KeepAllResult, ReviewDetail, ReviewPage, ReviewRequest, UndoAllItem, UndoAllResult } from './review.js'
+import type { RelocateBlock, RelocateOutcome } from './reviewRelocate.js'
 import type {
   PendingDecide, PendingDetail, PendingHistoryMove,
   PendingItem, PendingPage, PendingRemove, PendingRequest,
@@ -499,6 +500,7 @@ export interface RpcRequestMap {
   'edrv.ai.models': { force?: boolean }
   'edrv.ai.configGet': {}
   'edrv.ai.configUpdate': AiConfigPatch
+  'edrv.ai.relocateReview': { sessionId: string; path: string; content: string; blocks: RelocateBlock[] }
   'edrv.think.configGet': {}
   'edrv.think.configUpdate': { enabled?: boolean; mapText?: string; scoreText?: string; judge?: boolean; judgeWaitMs?: number }
   'edrv.think.autoMap': { overwrite?: boolean }
@@ -816,6 +818,7 @@ export interface RpcOkMap {
   'edrv.ai.models': AiDirectoryView
   'edrv.ai.configGet': AiConfigView
   'edrv.ai.configUpdate': AiConfigView
+  'edrv.ai.relocateReview': RelocateOutcome
   'edrv.think.configGet': ThinkConfigView
   'edrv.think.configUpdate': ThinkConfigView
   'edrv.think.autoMap': ThinkAutoMapView

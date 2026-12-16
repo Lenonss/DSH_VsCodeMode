@@ -711,13 +711,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.53.9
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.54.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.53.9
+dsh plugin --profile web add dsh-vscode-mode@0.54.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.53.9/dsh-vscode-mode-0.53.9.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.54.0/dsh-vscode-mode-0.54.0.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1107,6 +1107,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.54.0 | 修好官方差异定位失败后记录被静默自动 Keep：定位失败时新增 AI 重新定位回调 `edrv.ai.relocateReview`，请任务模型确认差异块在当前文件中的位置，校验行号与原文后叠加到行内差异；只有模型逐块确认改动已不存在才允许自动结案，模型不可用、超时或不确定时记录保持待审并提示手动处理 |
 | v0.53.9 | 修好作者计划页骨架打包失败、真实引用和附件不显示：骨架注释里的 `doc-code` / `doc-text` 示例标签被 `pack.mjs` 当成真实元素，匹配到后面真正的闭合标签并把中间内容吞掉。打包现在会先屏蔽 HTML 注释（保留原始代码块与行号），模板示例标签也改为转义写法 |
 | v0.53.8 | HTML 计划页支持内容引用：计划正文用 `ref` 围栏、作者页用 `<doc-code>` / `<doc-text>` 只写工作区路径与行段或小节，打开计划页时由插件读取原文填入，长引用默认折叠，超限、缺失、越界或疑似凭据显示错误卡；所有计划页改由全新的页面子 Agent 生成，主 Agent 只交主张、决策与引用位置并收回短回执，子 Agent 不可用时回落到 Markdown 标准计划页 |
 | v0.53.7 | 修好大工程里搜文件名只出 `.json`、`.meta` 等噪声、`.lua`/`.cs` 源码不显示：文件搜索不再在排序前截断候选，改为先收全命中再排序取前 50 条；匹配质量相同后按最终扩展名分层，`.lua`、`.cs` 等源码优先于 `.json` 等配置，`.meta`、`.prefab` 等元数据和生成物降权但仍可显式搜索；模糊匹配不再消耗扩展名段字符 |

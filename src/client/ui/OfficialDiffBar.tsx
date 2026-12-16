@@ -12,6 +12,8 @@ export interface OfficialBarProps {
   staleMissing?: number
   staleAmbiguous?: number
   noBlocks?: boolean
+  /** AI 重新定位的状态说明（等待/失败/已重新定位） */
+  aiNotice?: string
   diffIdx?: number
   /** 编辑器内容是否就绪；未就绪时不得断言差异失效 */
   contentReady?: boolean
@@ -124,6 +126,7 @@ export function OfficialDiffBar(props: OfficialBarProps): React.ReactElement {
       </div>
     </div>
     {detail && view.notice ? <div className={view.noticeTone === 'warn' ? 'edrv-review-notice edrv-review-notice-warn' : 'edrv-review-notice'} role="status">{view.notice}</div> : null}
+    {props.aiNotice ? <div className="edrv-review-notice" role="status">{props.aiNotice}</div> : null}
     {props.reviewError ? <div className={props.reviewErrorTone === 'info' ? 'edrv-review-notice' : 'edrv-review-notice edrv-review-error'} role={props.reviewErrorTone === 'info' ? 'status' : 'alert'}>{props.reviewError}</div> : null}
   </div>
 }

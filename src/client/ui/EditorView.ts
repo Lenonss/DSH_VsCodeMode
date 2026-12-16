@@ -31,6 +31,7 @@ import { runKeepAll } from '../reviewKeepAll.js'
 import { toastDom } from '../externalOpen.js'
 import { ReviewAllConfirm } from './ReviewAllConfirm.js'
 import { reviewRegions } from '../../shared/reviewRegions.js'
+import { applyPlacements, relocateTargets } from '../../shared/reviewRelocate.js'
 import { PENDING_PREFIX } from '../../shared/pendingReview.js'
 import { coveredPathKeys, diffPathKey, diffSummary, reviewPathOf } from '../state/diffSummary.js'
 import { emitFileChanged, emitRefresh } from '../events.js'
@@ -237,6 +238,22 @@ function snippetLanguageIds(monaco) {
   } catch (error) {
     return undefined
   }
+}
+
+/**
+ * @private
+ * @author ddj 2026年12月16日
+ * @description: 轻量内容指纹：只用于区分同一条记录在不同文件内容下的 AI 定位请求。
+ * @param text 当前文件全文
+ * @returns 长度与 32 位 FNV-1a 指纹
+ */
+function contentStampOf(text) {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return text.length + ':' + (hash >>> 0).toString(36)
 }
 
 /**
@@ -617,6 +634,11 @@ export function EditorView(props) {
   const [officialDetail, setOfficialDetail] = React.useState(null)
   const [officialRecords, setOfficialRecords] = React.useState([])
   const [selectedReview, setSelectedReview] = React.useState(null)
+  // AI 重新定位：确定性定位失败后请任务模型确认差异块位置；结果仅作导航参考，不改差异内容或磁盘
+  const [aiCheck, setAiCheck] = React.useState(null) // { key, placements, missing, unresolved, error }
+  const [aiLocatingKey, setAiLocatingKey] = React.useState('')
+  const aiGateRef = React.useRef('') // 正在等待 AI 的定位键：等待期间禁止自动结案
+  const aiAttemptedRef = React.useRef(new Set()) // 已请求过的定位键：失败不自动重试，避免循环调用
   // Only switching file/session/selection invalidates the visible source immediately.
   // Background metadata refresh must not remove and recreate the current Monaco zones.
   React.useEffect(() => {
@@ -665,6 +687,12 @@ export function EditorView(props) {
   }, [sessionId, active, review.page, selectedReview, sameFile])
 
   const contentReady = content !== null && contentPath === active
+  // AI 定位键：记录身份 + 文件内容指纹；内容一变就是一次新的确认，不复用旧位置
+  const locateKey = React.useMemo(() => {
+    if (!officialDetail || !contentReady || !active || typeof content !== 'string') return ''
+    return [sessionId ?? '', active, officialDetail.item.id, officialDetail.item.revision, contentStampOf(content)].join('|')
+  }, [sessionId, active, officialDetail, contentReady, content])
+  const aiActive = aiCheck && locateKey && aiCheck.key === locateKey ? aiCheck : null
   // 当前 tab 是否处于图片预览模式（与 loadContent 的分派条件同源；SVG 文本模式时为 false）
   const isImageActive = !!active && isImagePath(active) && !svgTextRef.current.has(active)
   // 当前 tab 是否为 PDF 面板（与 loadContent 分派条件同源）
@@ -709,6 +737,7 @@ export function EditorView(props) {
     let next
     if (officialDetail) {
       next = reviewRegions(officialDetail.diff, officialDetail.item.id, officialDetail.blocks ?? [], contentReady ? content : null)
+      if (aiActive && aiActive.placements.length) next = applyPlacements(next, aiActive.placements)
     } else if (missingNow && contentReady) {
       next = missingNow.resolved ? [] : [missingRegion(missingNow)]
     } else {
@@ -720,7 +749,7 @@ export function EditorView(props) {
     }
     // #endregion
     return next
-  }, [currentRecords, content, contentPath, active, officialDetail, missingNow])
+  }, [currentRecords, content, contentPath, active, officialDetail, missingNow, aiActive])
   // useMemo 稳定引用：否则 hover 等重渲染会让 view zone effect 反复重建（- 号闪烁）
   React.useEffect(() => {
     editorRef.current?.updateOptions({ readOnly: !!missingNow })
@@ -732,7 +761,54 @@ export function EditorView(props) {
   const noBlocks = !!officialDetail && (officialDetail.diff.kind !== 'text' || officialDetail.diff.hunks.length === 0)
   // 单文件 Keep/Undo 的作用域：可定位差异 + 无法定位的冲突差异（后者否则永久留在待处理列表）
   const decideRegions = React.useMemo(() => [...pendingRegions, ...staleRegions], [pendingRegions, staleRegions])
+  // 切换文件/会话时丢弃上一次的 AI 定位结果与重试记录
+  React.useEffect(() => {
+    aiAttemptedRef.current.clear()
+    aiGateRef.current = ''
+    setAiCheck(null)
+    setAiLocatingKey('')
+  }, [sessionId, active])
+  // 确定性定位失败的块：请任务模型确认它在当前文件中的位置；等待期间阻塞自动结案
+  React.useEffect(() => {
+    if (!officialDetail || !locateKey) return
+    if (officialDetail.capability?.keep !== true) return
+    if (dirtyRef.current[active]) return
+    if (aiCheck?.key === locateKey || aiAttemptedRef.current.has(locateKey)) return
+    const targets = relocateTargets(staleRegions)
+    if (!targets.length) return
+
+    aiAttemptedRef.current.add(locateKey)
+    aiGateRef.current = locateKey
+    setAiLocatingKey(locateKey)
+    const controller = new AbortController()
+    let cancelled = false
+    void rpc('edrv.ai.relocateReview', { sessionId, path: active, content, blocks: targets }, controller.signal)
+      .then((result) => {
+        if (cancelled) return
+        if (result.ok) {
+          setAiCheck({ key: locateKey, placements: result.placements, missing: result.missing, unresolved: result.unresolved, error: '' })
+        } else {
+          setAiCheck({ key: locateKey, placements: [], missing: [], unresolved: targets.map((target) => target.id), error: result.error })
+        }
+      })
+      .catch((cause) => {
+        if (cancelled || controller.signal.aborted) return
+        setAiCheck({ key: locateKey, placements: [], missing: [], unresolved: targets.map((target) => target.id), error: String(cause) })
+      })
+      .finally(() => {
+        if (cancelled) return
+        if (aiGateRef.current === locateKey) aiGateRef.current = ''
+        setAiLocatingKey((previous) => (previous === locateKey ? '' : previous))
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (aiGateRef.current === locateKey) aiGateRef.current = ''
+      setAiLocatingKey((previous) => (previous === locateKey ? '' : previous))
+    }
+  }, [officialDetail, locateKey, staleRegions, aiCheck, active, sessionId, content])
   // 记录的改动已全部不在当前文件中时没有可见差异可审：自动结案，不再让「改动已失效」占用差异栏。
+  // 非空差异先由 AI 逐块确认「确实不存在」才允许结案；等待中、模型失败或拿不准时保留待审。
   React.useEffect(() => {
     if (!officialDetail || batchBusyRef.current) return
     // 空净差异只依赖权威快照，不依赖编辑器磁盘加载；定位失效仍须等待当前内容就绪。
@@ -740,9 +816,15 @@ export function EditorView(props) {
     if (!emptyText && (contentReady !== true || pendingRegions.length > 0 || staleRegions.length === 0 || noBlocks)) return
     if (officialDetail.capability?.keep !== true) return
     if (dirtyRef.current[active]) return
+    if (!emptyText) {
+      if (!locateKey || aiGateRef.current === locateKey) return
+      if (!aiActive || aiActive.placements.length > 0) return
+      const confirmed = new Set(aiActive.missing)
+      if (!staleRegions.every((region) => confirmed.has(region.id))) return
+    }
 
     void settleInvisibleRecord(officialDetail)
-  }, [officialDetail, contentReady, pendingRegions, staleRegions, noBlocks, active])
+  }, [officialDetail, contentReady, pendingRegions, staleRegions, noBlocks, active, locateKey, aiActive])
   hoverRegionsRef.current = pendingRegions
   // 行 → 差异区域 映射（hover O(1) 命中；每行归属其区域）
   const lineRegionMap = React.useMemo(() => {
@@ -5337,6 +5419,14 @@ export function EditorView(props) {
   // 官方元数据未到位且没有报错 = 首次载入中：此时还不知道哪些历史记录会被官方通道接管，
   // 直接按历史记录报数会在每次重启时闪出几十个「待处理文件」，故先显示占位、批量也先不放开。
   const reviewLoading = review.page === null && !review.error
+  const aiLocating = aiLocatingKey !== '' && aiLocatingKey === locateKey
+  let aiNotice = ''
+  if (aiLocating) aiNotice = 'AI 正在确认无法定位的差异块…'
+  else if (aiActive) {
+    if (aiActive.error) aiNotice = 'AI 定位失败：' + aiActive.error + '（记录已保留，未自动结案）'
+    else if (aiActive.placements.length > 0) aiNotice = `AI 已重新定位 ${aiActive.placements.length} 处差异（仅供参考，请核对后处理）`
+    else if (aiActive.unresolved.length > 0) aiNotice = `AI 无法确认 ${aiActive.unresolved.length} 处差异的位置，记录保持待审，请手动处理`
+  }
   const buildDockSnapshot = () => ({
     mode: editorDockMode(active),
     missingDeletion: !!missingNow,
@@ -5353,6 +5443,7 @@ export function EditorView(props) {
     staleMissing,
     staleAmbiguous,
     noBlocks,
+    aiNotice: aiNotice || undefined,
     onAct: actHunk,
     onAcceptFile: acceptFile,
     onUndoFile: undoFile,

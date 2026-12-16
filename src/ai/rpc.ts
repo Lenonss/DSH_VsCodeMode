@@ -8,6 +8,7 @@ import type { RpcHandlerMap } from '../shared/rpc.js'
 import type { FileOpenSettingsState } from '../fileOpenSettings.js'
 import type { AiConfigView } from '../shared/ai.js'
 import { aiInlineComplete, aiModels, type AiInlineDeps } from './inline.js'
+import { relocateReview } from './reviewRelocate.js'
 
 /** AI RPC 依赖（settings 状态由 index.ts 装配时桥接）。 */
 export interface AiRpcDeps {
@@ -30,6 +31,12 @@ export function createAiRpc(deps: AiRpcDeps): { handlers: Partial<RpcHandlerMap>
     'edrv.ai.models': async (args) => ({ ok: true, ...(await aiModels(deps.ctx, args?.force === true)) }),
     'edrv.ai.configGet': async () => ({ ok: true, ...deps.settings.ai() }),
     'edrv.ai.configUpdate': async (args) => ({ ok: true, ...(await deps.settings.aiUpdate(args)) }),
+    'edrv.ai.relocateReview': async (args) => {
+      const result = await relocateReview(deps.ctx, deps.settings.ai(), {
+        path: args.path, content: args.content, blocks: args.blocks,
+      }, args.sessionId)
+      return result.ok ? { ok: true, ...result.value } : { ok: false, error: result.error }
+    },
   }
   return { handlers }
 }
