@@ -24,7 +24,9 @@ const inPath = resolve(input); const baseDir = dirname(inPath);
 const roots = argv.flatMap((a, i) => a === '--root' ? [resolve(argv[i + 1].replace(/^~(?=\/)/, process.env.HOME))] : []); if (!roots.length) roots.push(baseDir); const root = roots[0];
 const outPath = resolve(opt('-o', opt('--out', inPath.replace(/(\.src)?\.html?$/, '') + (inPath.includes('.src.') ? '.html' : '.packed.html'))));
 
-let html = readFileSync(inPath, 'utf8');
+/** @author ddj 2026年12月16号 @description: Blank HTML comments with spaces while keeping line breaks and raw-text blocks, so example tags in comments are never parsed as real elements. @param {string} text Raw page text. @returns {string} Text safe for tag scanning. */
+const blankComments = (text) => text.replace(/<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, (m, raw) => raw ? m : m.replace(/[^\n]/g, ' '));
+let html = blankComments(readFileSync(inPath, 'utf8'));
 const errors = [], warns = [], info = [];
 const err = (m) => errors.push(m), warn = (m) => warns.push(m);
 const lineOf = (idx) => html.slice(0, idx).split('\n').length;

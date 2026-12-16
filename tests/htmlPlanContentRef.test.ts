@@ -3,10 +3,11 @@
  * @author ddj 2026年12月16号
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BUILTIN_PLAN_SHELL } from '../src/planPageShell.js'
+import { writePlanSkeleton } from '../src/htmlPlanPageTool.js'
 import { renderAutoPlanPage, renderPlanMarkdown } from '../src/planAutoPage.js'
 import { clearPlanPagePackCache, packPlanPage } from '../src/planPagePack.js'
 
@@ -198,6 +199,44 @@ describe('作者页引用打包', () => {
     expect(html).toContain('找不到引用文件')
     expect(html).toContain('疑似包含密钥')
     expect(html).not.toContain('supersecretvalue123')
+  })
+
+  it('骨架模板注释里的示例标签不会被当成引用，真实引用与附件正常打包', async () => {
+    const root = workspaceOf()
+    putFile(root, 'src/order.ts', 'one\ntwo\n')
+    putFile(root, 'plans/ref-skeleton/assets/shot.txt', 'screenshot text')
+    const scaffold = await writePlanSkeleton({ cwd: root, slug: 'ref-skeleton', title: '骨架引用' })
+    expect(scaffold.ok).toBe(true)
+
+    const pagePath = join(root, 'plans', 'ref-skeleton', 'plan.html')
+    const page = readFileSync(pagePath, 'utf8')
+      .replace('把这里换成一句可真可假的主张。', '真实引用能显示。')
+      .replace('依据写在主张下面：清单、表格、代码块、doc-mock 都可以。', [
+        '<doc-code src="src/order.ts" lines="1-2" caption="真实代码"></doc-code>',
+        '<doc-attach label="截图" caption="附件"><doc-file src="assets/shot.txt">截图文本</doc-file></doc-attach>',
+      ].join('\n'))
+    writeFileSync(pagePath, page)
+
+    const html = await packPlanPage(root, 'plans/ref-skeleton/plan.html')
+    expect(html).toContain('one\ntwo')
+    expect(html).toContain('真实代码')
+    expect(html).toContain('<doc-attach')
+    expect(html).toContain('data:text/plain;charset=utf-8;base64,')
+    expect(html).not.toContain('class="doc-ref-error"')
+    expect(html).not.toContain('找不到引用文件')
+  })
+
+  it('注释里的示例标签不会吞掉真实引用块或留下错误卡', async () => {
+    const root = workspaceOf()
+    putFile(root, 'src/a.ts', 'real line\n')
+    writePage(root, [
+      '<!-- <doc-code src="src/none.ts" lines="1"></doc-code> -->',
+      '<doc-code src="src/a.ts" lines="1"></doc-code>',
+    ].join('\n'))
+
+    const html = await packPlanPage(root, 'plans/ref-probe/plan.html')
+    expect(html).toContain('real line')
+    expect(html).not.toContain('class="doc-ref-error"')
   })
 
   it('被引用文件改动后重新打包会拿到新内容', async () => {
