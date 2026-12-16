@@ -20,6 +20,7 @@ import {
   planSkillFile,
   PLAN_SHELL_FILE,
 } from './planPageShell.js'
+import { CONTENT_REF_PAGE_BYTES, resolveContentRef } from '../skills/dsh-vscodemode-html-plan/runtime/content-ref.mjs'
 
 //region 结构面
 
@@ -39,7 +40,14 @@ export interface PlanRuntimeAssets {
  * `proto` 是 ```ui 围栏里的交互原型（HTML 进 doc-mock）；`figure` 是 ```flow / ```machine
  * 围栏里的图示，DSL 原样交给运行时解析。
  */
-export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule' | 'proto' | 'figure'
+export type PlanBlockKind = 'paragraph' | 'list' | 'code' | 'quote' | 'table' | 'rule' | 'proto' | 'figure' | 'ref'
+
+/** 自动页渲染上下文：引用块需要会话工作区才能读取原文。 */
+export interface PlanRenderContext {
+  cwd?: string
+  /** 整页引用正文的累计字节数；同一次渲染内共享。 */
+  refBytes?: { used: number }
+}
 
 /** 计划列表项（可嵌套）。 */
 export interface PlanItem {
@@ -363,6 +371,10 @@ function parseBlocks(lines: string[], start: number, end: number): PlanBlock[] {
         blocks.push({ ...blankBlock('figure'), text: code.join('\n'), lang: lowerLang, attrs: info })
         continue
       }
+      if (lowerLang === 'ref') {
+        blocks.push({ ...blankBlock('ref'), text: code.join('\n'), lang: lowerLang, attrs: info })
+        continue
+      }
       blocks.push({ ...blankBlock('code'), text: code.join('\n'), lang })
       continue
     }
@@ -635,12 +647,104 @@ function renderTableHtml(head: string[], rows: string[][]): string {
 }
 
 /**
- * 渲染一个块。
- * @author ddj 2026年11月26号
- * @param block 块
+ * 渲染引用无法解析时的可见错误卡。
+ * @author ddj 2026年12月16号
+ * @param src 引用路径
+ * @param message 原因
  * @returns HTML
  */
-function renderBlockHtml(block: PlanBlock): string {
+function refErrorBlock(src: string, message: string): string {
+  return '<div class="doc-ref-error"><div class="c-head"><span class="c-file">引用无法读取 · '
+    + escapeHtml(src || '未指定文件') + '</span></div><div class="c-error">' + escapeHtml(message) + '</div></div>'
+}
+
+/**
+ * 读一个布尔开关属性；写了但值为 false/0/no/off 时算关闭。
+ * @author ddj 2026年12月16号
+ * @param attrs 围栏属性
+ * @param key 属性名
+ * @returns 是否开启
+ */
+function refFlagOn(attrs: Record<string, string>, key: string): boolean {
+  if (!(key in attrs)) return false
+  return !/^(?:0|false|no|off)$/i.test(String(attrs[key] ?? '').trim())
+}
+
+/**
+ * 造一个 HTML 属性；空值不输出。
+ * @author ddj 2026年12月16号
+ * @param name 属性名
+ * @param value 属性值
+ * @returns 属性文本
+ */
+function refAttr(name: string, value: string | undefined): string {
+  return value ? ' ' + name + '="' + escapeHtml(value) + '"' : ''
+}
+
+/**
+ * 长引用默认折叠；短引用直接展开，写了 open 则不自动折叠。
+ * @author ddj 2026年12月16号
+ * @param lines 行数
+ * @param chars 字符数
+ * @param attrs 围栏属性
+ * @returns 是否折叠
+ */
+function refCollapsed(lines: number, chars: number, attrs: Record<string, string>): boolean {
+  if (refFlagOn(attrs, 'collapsed')) return true
+  if (refFlagOn(attrs, 'open')) return false
+  return lines > 40 || chars > 1200
+}
+
+/**
+ * 把 ref 围栏渲染成带原文的 doc-code / doc-text，或一张可见错误卡。
+ * @author ddj 2026年12月16号
+ * @param block ref 块
+ * @param context 工作区上下文
+ * @returns HTML
+ */
+function renderRefBlock(block: PlanBlock, context?: PlanRenderContext): string {
+  const attrs = block.attrs ?? {}
+  const src = String(attrs.src ?? '').trim()
+  if (!src) return refErrorBlock('', 'ref 围栏缺少 src="工作区文件路径"')
+  if (block.text.trim()) return refErrorBlock(src, 'ref 围栏只写属性，正文留空；内容由插件读取')
+  if (!context?.cwd) return refErrorBlock(src, '没有会话工作区，无法读取引用')
+
+  const result = resolveContentRef({
+    roots: [context.cwd],
+    src,
+    ...(attrs.lines ? { lines: attrs.lines } : {}),
+    ...(attrs.section ? { section: attrs.section } : {}),
+    ...(attrs.as ? { as: attrs.as } : {}),
+  })
+  if (!result.ok) return refErrorBlock(src, result.error)
+  if (context.refBytes) {
+    if (context.refBytes.used + result.bytes > CONTENT_REF_PAGE_BYTES) {
+      return refErrorBlock(src, '整页引用内容超过 256 KB 上限，请删减或拆页')
+    }
+    context.refBytes.used += result.bytes
+  }
+
+  const collapsed = refCollapsed(result.lineCount, result.content.length, attrs) ? ' collapsed' : ''
+  const content = '<script type="text/plain">' + escapeScriptText(result.content) + '</script>'
+  if (result.kind === 'code') {
+    return '<doc-code' + refAttr('file', src) + refAttr('lang', attrs.lang || result.lang)
+      + refAttr('lines', result.start + '-' + result.end) + refAttr('hl', attrs.hl)
+      + refAttr('caption', attrs.caption) + collapsed + '>' + content + '</doc-code>'
+  }
+  return '<doc-text' + refAttr('file', src) + refAttr('lang', (attrs.section || result.markdown) ? 'md' : result.lang)
+    + refAttr('section', result.section) + refAttr('lines', result.start + '-' + result.end)
+    + refAttr('start', String(result.start)) + refAttr('end', String(result.end))
+    + refAttr('caption', attrs.caption) + collapsed + '>' + content + '</doc-text>'
+}
+
+/**
+ * 渲染一个块。
+ * @author ddj 2026年12月16号（支持 ref 引用块）
+ * @param block 块
+ * @param context 工作区上下文
+ * @returns HTML
+ */
+function renderBlockHtml(block: PlanBlock, context?: PlanRenderContext): string {
   if (block.kind === 'paragraph') return '<p>' + renderInline(block.text) + '</p>'
   if (block.kind === 'quote') return '<blockquote>' + renderInline(block.text) + '</blockquote>'
   if (block.kind === 'table') return renderTableHtml(block.head, block.rows)
@@ -648,6 +752,7 @@ function renderBlockHtml(block: PlanBlock): string {
   if (block.kind === 'list') return renderListHtml(block.items, block.ordered)
   if (block.kind === 'proto') return renderProtoHtml(block)
   if (block.kind === 'figure') return renderFigureHtml(block)
+  if (block.kind === 'ref') return renderRefBlock(block, context)
   // textarea 兜底：代码里可能出现 `</script`，塞进 script 会截断页面。
   const lang = block.lang ? ' lang="' + escapeHtml(block.lang) + '"' : ''
   return '<doc-code' + lang + '><textarea class="src" hidden>' + escapeHtml(block.text) + '</textarea></doc-code>'
@@ -657,10 +762,11 @@ function renderBlockHtml(block: PlanBlock): string {
  * 渲染块序列。
  * @author ddj 2026年11月26号
  * @param blocks 块序列
+ * @param context 工作区上下文
  * @returns HTML
  */
-function renderBlocksHtml(blocks: PlanBlock[]): string {
-  return blocks.map(renderBlockHtml).join('\n')
+function renderBlocksHtml(blocks: PlanBlock[], context?: PlanRenderContext): string {
+  return blocks.map((block) => renderBlockHtml(block, context)).join('\n')
 }
 
 /**
@@ -854,20 +960,21 @@ function renderChoicesHtml(doc: PlanDoc, no: ChoiceNo): string {
  * @param section 小节
  * @param aux 是否「不改什么」（aux="scope"，编号画成破折号）
  * @param no 全页决策编号
+ * @param context 工作区上下文
  * @returns HTML
  */
-function renderClaimHtml(section: PlanSection, aux: boolean, no: ChoiceNo): string {
+function renderClaimHtml(section: PlanSection, aux: boolean, no: ChoiceNo, context?: PlanRenderContext): string {
   const open = aux ? '<doc-claim aux="scope">' : '<doc-claim>'
   const body: string[] = []
-  for (const block of section.blocks) body.push(renderBlockHtml(block))
+  for (const block of section.blocks) body.push(renderBlockHtml(block, context))
 
   for (const sub of section.subs) {
     if (sub.kind !== 'decision') {
-      body.push(renderClaimHtml(sub, false, no))
+      body.push(renderClaimHtml(sub, false, no, context))
       continue
     }
     const choices = choicesOf(sub)
-    body.push(choices.length ? renderChoiceCards(choices, no) : renderClaimHtml({ ...sub, kind: 'claim' }, false, no))
+    body.push(choices.length ? renderChoiceCards(choices, no) : renderClaimHtml({ ...sub, kind: 'claim' }, false, no, context))
   }
 
   return [open, '<p>' + renderInline(section.title) + '</p>', ...body, '</doc-claim>'].filter(Boolean).join('\n')
@@ -893,14 +1000,15 @@ function renderThreadHtml(why: string[]): string {
  * @author ddj 2026年11月26号
  * @author ddj 2026年11月27号（doc-plan 默认展开一层）
  * @param doc 计划结构
+ * @param context 工作区上下文
  * @returns main 内 HTML
  */
-function renderPlanBody(doc: PlanDoc): string {
+function renderPlanBody(doc: PlanDoc, context?: PlanRenderContext): string {
   const no: ChoiceNo = { n: 0 }
-  const parts: string[] = [renderBlocksHtml(doc.intro), '<doc-plan open="1">']
-  for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false, no))
+  const parts: string[] = [renderBlocksHtml(doc.intro, context), '<doc-plan open="1">']
+  for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false, no, context))
   parts.push(renderChoicesHtml(doc, no))
-  if (doc.scope) parts.push(renderClaimHtml(doc.scope, true, no))
+  if (doc.scope) parts.push(renderClaimHtml(doc.scope, true, no, context))
   parts.push('</doc-plan>')
   return parts.filter(Boolean).join('\n')
 }
@@ -908,10 +1016,13 @@ function renderPlanBody(doc: PlanDoc): string {
 /**
  * 把计划 Markdown 渲染成文档式页面主体（结构识别不到时的兜底）。
  * @author ddj 2026年11月25号
+ * @author ddj 2026年12月16号（支持 ref 内容引用）
  * @param markdown 计划正文
+ * @param context 工作区上下文
  * @returns `{ title, body }`
  */
-export function renderPlanMarkdown(markdown: string): { title: string; body: string } {
+export function renderPlanMarkdown(markdown: string, context?: PlanRenderContext): { title: string; body: string } {
+  const pageContext = context && !context.refBytes ? { ...context, refBytes: { used: 0 } } : context
   const lines = String(markdown ?? '').replace(PAGE_MARK_LINE, '').split('\n')
   const out: string[] = []
   let title = ''
@@ -926,7 +1037,7 @@ export function renderPlanMarkdown(markdown: string): { title: string; body: str
       continue
     }
 
-    const fence = /^```([\w-]*)\s*$/.exec(trimmed)
+    const fence = /^```([\w-]*)((?:\s+\S+)*)\s*$/.exec(trimmed)
     if (fence) {
       const code: string[] = []
       index += 1
@@ -935,6 +1046,11 @@ export function renderPlanMarkdown(markdown: string): { title: string; body: str
         index += 1
       }
       index += 1
+      const fenceLang = (fence[1] ?? '').toLowerCase()
+      if (fenceLang === 'ref') {
+        out.push(renderRefBlock({ ...blankBlock('ref'), text: code.join('\n'), lang: fenceLang, attrs: parseFenceAttrs(fence[2] ?? '') }, pageContext))
+        continue
+      }
       const lang = fence[1] ? ' class="language-' + escapeHtml(fence[1]) + '"' : ''
       out.push('<pre><code' + lang + '>' + escapeHtml(code.join('\n')) + '</code></pre>')
       continue
@@ -1015,18 +1131,20 @@ export function renderPlanMarkdown(markdown: string): { title: string; body: str
  * @author ddj 2026年11月27号（外壳改由模板提供）
  * @param markdown 计划正文
  * @param assets 运行时样式、脚本与外壳
+ * @param context 工作区上下文；没有它时引用块显示错误卡
  * @returns 完整 HTML 文本
  */
-export function renderAutoPlanPage(markdown: string, assets: PlanRuntimeAssets): string {
+export function renderAutoPlanPage(markdown: string, assets: PlanRuntimeAssets, context?: PlanRenderContext): string {
   const text = String(markdown ?? '')
   if (text.length > AUTO_PAGE_MARKDOWN_CAP) {
     throw new Error('计划正文过大（上限 ' + String(AUTO_PAGE_MARKDOWN_CAP) + ' 字符）')
   }
 
+  const pageContext = context ? { ...context, refBytes: { used: 0 } } : undefined
   const doc = parsePlanDoc(text)
   const structured = doc.claims.length > 0 || doc.choices.length > 0 || doc.scope !== null
-  const fallback = structured ? null : renderPlanMarkdown(text)
-  const body = structured ? renderPlanBody(doc) : (fallback?.body ?? '')
+  const fallback = structured ? null : renderPlanMarkdown(text, pageContext)
+  const body = structured ? renderPlanBody(doc, pageContext) : (fallback?.body ?? '')
   const title = structured ? doc.title : (fallback?.title ?? '计划')
   const thread = structured ? renderThreadHtml(doc.why) : ''
   const header = ['<h1>' + renderInline(title) + '</h1>', thread].filter(Boolean).join('\n')

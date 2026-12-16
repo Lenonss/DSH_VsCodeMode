@@ -109,8 +109,11 @@ export async function packPlanPage(cwd: string, pagePath: string): Promise<strin
   const info = await stat(absolute).catch(() => null)
   if (!info || !info.isFile()) throw new Error('计划页文件不存在：' + raw)
 
+  // 带内容引用的页面会随被引用文件变化，不能只按 plan.html 的 mtime 命中缓存。
+  const pageText = await readFile(absolute, 'utf8').catch(() => '')
+  const hasRefs = /<doc-(?:code|text|schema)\b[^>]*\bsrc\s*=/i.test(pageText)
   const key = absolute + '|' + String(info.mtimeMs) + '|' + String(info.size)
-  const hit = cache.get(key)
+  const hit = hasRefs ? undefined : cache.get(key)
   if (hit !== undefined) return hit
 
   const packScript = join(skillsDirOf(import.meta.url), 'dsh-vscodemode-html-plan', 'runtime', 'pack.mjs')
@@ -120,10 +123,12 @@ export async function packPlanPage(cwd: string, pagePath: string): Promise<strin
   try {
     await runPack([packScript, absolute, '-o', output, '--root', workspace, '--quiet'], workspace)
     const html = await readFile(output, 'utf8')
-    cache.set(key, html)
-    if (cache.size > CACHE_MAX) {
-      const oldest = cache.keys().next().value
-      if (oldest !== undefined) cache.delete(oldest)
+    if (!hasRefs) {
+      cache.set(key, html)
+      if (cache.size > CACHE_MAX) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) cache.delete(oldest)
+      }
     }
     return html
   } catch (error) {

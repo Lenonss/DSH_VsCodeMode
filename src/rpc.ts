@@ -892,13 +892,16 @@ export function buildHandlers(
     },
     /**
      * HTML 计划模式兜底页：把提交给 exit_html_plan_mode 的计划正文渲染成独立 HTML。
-     * 不读工作区文件，只读随包技能运行时；失败返回可读错误，客户端回落 Markdown。
+     * 引用块按会话工作区读取原文；失败返回可读错误，客户端回落 Markdown。
      * @author ddj 2026年11月25号
+     * @author ddj 2026年12月16号（传入会话工作区，填充 ref 引用块）
      */
     'edrv.planPage.render': async (args) => {
       try {
         const assets = await planRuntimeAssets()
-        return { ok: true, html: renderAutoPlanPage(String(args.markdown ?? ''), assets) }
+        const scoped = args.sessionId ? await resolveScope(ctx, args.sessionId) : null
+        const context = scoped && 'cwd' in scoped ? { cwd: scoped.cwd } : undefined
+        return { ok: true, html: renderAutoPlanPage(String(args.markdown ?? ''), assets, context) }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }

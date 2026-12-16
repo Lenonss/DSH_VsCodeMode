@@ -45,7 +45,7 @@ if (!existsSync(pagePath)) die(`plan.html 不存在：${pagePath}（先写页面
 // 1) 运行时放到页面旁边，pack 才能按相对路径找到 css/js
 const runtimeDir = join(dir, 'runtime')
 mkdirSync(runtimeDir, { recursive: true })
-for (const file of ['htmlplan.css', 'htmlplan.js', 'pack.mjs']) {
+for (const file of ['htmlplan.css', 'htmlplan.js', 'pack.mjs', 'content-ref.mjs']) {
   copyFileSync(join(here, file), join(runtimeDir, file))
 }
 

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve, dirname, extname, basename, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { CONTENT_REF_PAGE_BYTES, resolveContentRef } from './content-ref.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -59,6 +60,38 @@ const gitShow = (ref, p) => { if (!REF_OK.test(ref) || /(^|\/)\.\.(\/|$)/.test(p
   for (const r of roots) { try { return { text: git(r, 'cat-file', 'blob', `${ref}:${p}`), where: `${r}@${ref}` }; } catch {} } return null; };
 const wc = (t) => String(t || '').trim().split(/\s+/).filter(Boolean).length;
 const stripTags = (t) => t.replace(/<[^>]+>/g, ' ');
+let refUsedBytes = 0;
+const attrEsc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const refErrorHtml = (src, message) => `<div class="doc-ref-error"><div class="c-head"><span class="c-file">引用无法读取 · ${attrEsc(src || '未指定文件')}</span></div><div class="c-error">${attrEsc(message)}</div></div>`;
+/** @author ddj 2026年12月16号 @description: Add source metadata for a resolved doc-code/doc-text block. @param {Record<string,string>} a Raw attrs. @param {object} res Resolved content. @param {string} tag Element tag. @returns {string} Attribute text. */
+function sourceAttrs(a, res, tag) {
+  let extra = a.file ? '' : ` file="${attrEsc(a.src)}"`;
+  if (tag !== 'doc-text') {
+    if (!('collapsed' in a) && !('open' in a) && (res.lineCount > 40 || res.content.length > 1200)) extra += ' collapsed';
+    return extra;
+  }
+  if (res.section && !a.section) extra += ` section="${attrEsc(res.section)}"`;
+  extra += ` start="${res.start}" end="${res.end}"`;
+  if (!a.lines) extra += ` lines="${res.start}-${res.end}"`;
+  if ((res.markdown || a.section) && !a.lang) extra += ' lang="md"';
+  return extra;
+}
+/** @author ddj 2026年12月16号 @description: Fill a src-backed doc-code/doc-text block from the workspace; null means keep existing handling. @param {string} tag Element tag. @param {string} rawAttrs Raw attribute text. @param {Record<string,string>} a Parsed attrs. @param {string} inner Inner HTML. @param {string} at Diagnostic position. @returns {string|null} Filled/error block or null. */
+function fillSourceBlock(tag, rawAttrs, a, inner, at) {
+  if (!a.src || /<script\s+type=["']?text\/(plain|source)/i.test(inner)) return null;
+  if (tag === 'doc-code' || tag === 'doc-schema') { if (a.ref) return null; }
+  const kind = tag === 'doc-text' ? 'text' : 'code';
+  if (a.ref) { warn(`${at}: ${tag} src="${a.src}" ref="${a.ref}" is not supported for prose`); return refErrorHtml(a.src, '文案引用不支持 git ref，请改为读取当前工作区文件'); }
+  const res = resolveContentRef({ roots, src: a.src, lines: a.lines, section: a.section, as: kind });
+  if (!res.ok) { warn(`${at}: ${res.error}`); return refErrorHtml(a.src, res.error); }
+  if (refUsedBytes + res.bytes > CONTENT_REF_PAGE_BYTES) { warn(`${at}: 整页引用内容超过 ${CONTENT_REF_PAGE_BYTES / 1024} KB 上限`); return refErrorHtml(a.src, '整页引用内容超过 256 KB 上限，请删减或拆页'); }
+  refUsedBytes += res.bytes;
+  reads.add(a.src);
+  info.push(`filled <${tag} src="${a.src}"${a.lines ? ` lines=${a.lines}` : a.section ? ` section=${a.section}` : ''}> from workspace`);
+  const extra = sourceAttrs(a, res, tag);
+  const body = res.content.replace(/<\/script/gi, '<\\/script');
+  return `<${tag}${rawAttrs}${extra}><script type="text/plain">${body}</script>${tag === 'doc-text' ? '' : inner}</${tag}>`;
+}
 
 /* ── document-level checks ── */
 if (!/<title>[^<]+<\/title>/i.test(html)) err('missing <title> — it names the artifact in tabs and share sheets');
@@ -66,7 +99,7 @@ if (!/<h1[\s>]/i.test(html)) warn('no <h1> — the response header uses it');
 if (!/<meta[^>]+charset/i.test(html)) warn('missing <meta charset="utf-8">');
 if (!/htmlplan\.css/.test(html) && !/<style[^>]*data-htmlplan/.test(html)) err('htmlplan.css is not linked — add <link rel="stylesheet" href="…/htmlplan.css">');
 if (!/htmlplan\.js/.test(html) && !/<script[^>]*data-htmlplan/.test(html)) err('htmlplan.js is not included — add <script src="…/htmlplan.js" defer></script>');
-const KNOWN = new Set(['doc-code', 'doc-pin', 'doc-flow', 'doc-seq', 'doc-schema', 'doc-tree', 'doc-calls', 'doc-machine', 'doc-mock', 'doc-shot', 'doc-attach', 'doc-file', 'doc-quote', 'doc-ask', 'doc-note', 'doc-draft', 'doc-plan', 'doc-claim', 'doc-changes']);
+const KNOWN = new Set(['doc-code', 'doc-text', 'doc-pin', 'doc-flow', 'doc-seq', 'doc-schema', 'doc-tree', 'doc-calls', 'doc-machine', 'doc-mock', 'doc-shot', 'doc-attach', 'doc-file', 'doc-quote', 'doc-ask', 'doc-note', 'doc-draft', 'doc-plan', 'doc-claim', 'doc-changes']);
 for (const m of html.matchAll(/<(doc-[a-z]+)\b/g)) if (!KNOWN.has(m[1])) err(`line ${lineOf(m.index)}: unknown element <${m[1]}> — known: ${[...KNOWN].join(' ')}`);
 const ids = {}; for (const m of html.matchAll(/\sid=["']([^"']+)["']/g)) { if (ids[m[1]]) err(`duplicate id="${m[1]}" (lines ${ids[m[1]]} and ${lineOf(m.index)})`); ids[m[1]] = lineOf(m.index); }
 for (const m of html.matchAll(/href=["']#([^"']+)["']/g)) if (!ids[m[1]] && !/^s\d+/.test(m[1])) warn(`line ${lineOf(m.index)}: href="#${m[1]}" points at no id`);
@@ -125,7 +158,15 @@ html = html.replace(/<(doc-(?!plan\b|claim\b)[a-z]+)\b([^>]*)>([\s\S]*?)<\/\1>/g
       const mname = a.name || m.name; if (mname) names.add(mname); [...html.matchAll(/data-play=["']([^"']+)["']/g)].forEach((x) => { const [mn, tn] = x[1].split(/[.:\/]/); if ((mn === mname || !tn) && !m.traces[tn || mn]) err(`${at}: data-play="${x[1]}" — machine has no trace "${tn || mn}" (traces: ${Object.keys(m.traces).join(', ') || 'none'})`); });
       if (!a.caption) warn(`${at}: no caption="" — say what the reader should try`); }
     else if (tag === 'doc-tree') { const m = NW.parseTree(blockSrc(inner)); if (!m.rows.length) err(`${at}: empty tree`); const longN = m.rows.filter((r) => r.note.length > 60); if (longN.length) warn(`${at}: ${longN.length} comment(s) over 60 chars (${longN.slice(0, 3).map((r) => r.name).join(', ')}…) — tree comments are one short clause; they truncate on phones. Explain below the tree`); m.rows.forEach((r) => { if (/\s[+~-]\s/.test(r.name)) warn(`${at}: row "${r.name.slice(0, 30)}" seems to hold several entries — one path per line`); }); }
+    else if (tag === 'doc-text') {
+      const filled = fillSourceBlock(tag, rawAttrs, a, inner, at); if (filled) return filled;
+      const hasScript = /<script\s+type=["']?text\/(plain|source)/i.test(inner);
+      if (!hasScript && /<(?!\/?doc-pin\b)[a-z]/i.test(inner)) err(`${at}: text contains "<" but isn't wrapped — put the source inside <script type="text/plain">…</script>`);
+      if (!hasScript && !inner.trim() && !a.src) err(`${at}: empty`);
+      const n = blockSrc(inner).split('\n').length; if (n > 120) warn(`${at}: ${n} lines — slice to the section or paragraph group that carries the point`);
+    }
     else if (tag === 'doc-code' || tag === 'doc-schema') {
+      const filled = fillSourceBlock(tag, rawAttrs, a, inner, at); if (filled) return filled;
       const hasScript = /<script\s+type=["']?text\/(plain|source)/i.test(inner);
       if (a.src && !hasScript) {
         let text, where;
@@ -219,7 +260,7 @@ if (/<doc-file\b/.test(html.replace(/<doc-attach\b[\s\S]*?<\/doc-attach>/gi, '')
 if (/<doc-plan\b/.test(html)) {
   const flat = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|template|style)\b[\s\S]*?<\/\1>/gi, '').replace(/(<doc-(machine|ask|calls|mock|note)\b[^>]*>)[\s\S]*?(<\/doc-\2>)/gi, '$1$3');
   const root = { no: '', kids: [], ex: [], l: 0 }; const stack = [root]; let inPlan = 0;
-  for (const t of flat.matchAll(/<(\/?)(doc-plan|doc-claim)\b([^>]*)>|<(doc-(?:mock|shot|attach|machine|calls|schema|code|flow|seq|tree|quote))\b|<(doc-ask)\b|<p\b[^>]*>([\s\S]*?)<\/p>/g)) {
+  for (const t of flat.matchAll(/<(\/?)(doc-plan|doc-claim)\b([^>]*)>|<(doc-(?:mock|shot|attach|machine|calls|schema|code|text|flow|seq|tree|quote))\b|<(doc-ask)\b|<p\b[^>]*>([\s\S]*?)<\/p>/g)) {
     const top = stack[stack.length - 1];
     if (t[2] === 'doc-plan') { inPlan += t[1] ? -1 : 1; continue; }
     if (t[2] === 'doc-claim') { if (t[1]) { if (stack.length > 1) stack.pop(); else err('a </doc-claim> closes nothing'); continue; }
@@ -255,8 +296,8 @@ if (/<doc-plan\b/.test(html)) {   // a plan starts with a title, not a label lin
 
 /* ── words: the blocks are the document; prose only joins them ── */
 { const main = (html.match(/<main[\s\S]*<\/main>/i) || [html])[0];
-  const blocks = (main.match(/<doc-(code|flow|seq|schema|tree|calls|machine|mock|shot|attach|ask|draft)\b/g) || []).length;
-  const bare = main.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<(doc-(?:code|flow|seq|schema|tree|calls|machine|mock|shot|attach|ask|draft|quote))\b[\s\S]*?<\/\1>/gi, ' ');
+  const blocks = (main.match(/<doc-(code|text|flow|seq|schema|tree|calls|machine|mock|shot|attach|ask|draft)\b/g) || []).length;
+  const bare = main.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<(doc-(?:code|text|flow|seq|schema|tree|calls|machine|mock|shot|attach|ask|draft|quote))\b[\s\S]*?<\/\1>/gi, ' ');
   let total = 0, long = 0, longest = 0, slow = 0;
   for (const m of bare.matchAll(/<(p|li|dd|doc-note)\b[^>]*>([\s\S]*?)<\/\1>/gi)) { const t = stripTags(m[2]).replace(/\s+/g, ' ').trim(); const n = wc(t); total += n; if (n > 40) { long++; longest = Math.max(longest, n); } t.split(/(?<=[.!?])\s+/).forEach((sn) => { if (wc(sn) > 25) slow++; }); }
   if (long) warn(`${long} paragraph${long > 1 ? 's' : ''} over 40 words (longest ${longest}) — two short sentences, then a block; move the rest into a caption, a pin or a table`);

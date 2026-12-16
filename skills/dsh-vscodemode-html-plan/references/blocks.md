@@ -193,7 +193,22 @@ export async function assertUnderLimit(userId: string) {
 - **Code that does not exist:** paste a sketch and say “sketch” in `title`. `lang` sets the highlighting. `start="38"` sets the first line number.
 - **A change to code that exists:** add `diff` and `file="path"`, and paste unified-diff lines. `start="N"` or an `@@ -a,b +c,d @@` header numbers the gutter. One file per block. Never cut lines out of the middle of a hunk. A diff is a proposal already, so it needs no “sketch”.
 - `doc-pin line="N"` uses the number shown in the gutter (`old="N"` for a removed line). `tone="info|warn|risk|ok"`. A pin says what the line is, in a clause.
-- 10 to 25 lines. `hl="4-5,9"` highlights. `wrap` soft-wraps long lines. `caption` adds a line under the header. `collapsed` starts it closed.
+- 10 to 25 lines. `hl="4-5,9"` highlights. `wrap` soft-wraps long lines. `caption` adds a line under the header. `collapsed` starts it closed. Src-backed refs longer than 40 lines or 1200 characters start collapsed unless the page writes `open`.
+- Limits: one ref is at most 200 lines or 64 KB; all refs on a page share 256 KB. Over-limit refs show an error card instead of silent truncation.
+
+## `doc-text` — workspace prose, read as prose
+
+```html
+<doc-text src="docs/refund.md" section="退款规则" caption="现有规则原文"></doc-text>
+<doc-text src="docs/notice.txt" lines="1-8" open></doc-text>
+```
+
+- `src` is relative to the workspace. `pack.mjs` fills the text at pack time; do not copy the body into the page.
+- `section="标题"` shows that heading through the next heading of the same or higher level, including nested subsections. The heading must be unique in the file; otherwise use `lines`.
+- `lines="a-b"` or `lines="N"` selects an exact line range. Omit both to show the whole short file.
+- Markdown renders a safe reading subset (headings, paragraphs, lists, quotes, inline emphasis, fenced code); raw HTML and scripts stay text. Plain text keeps paragraphs.
+- Long prose starts collapsed; click the header to open. `collapsed` forces it closed, `open` keeps it open.
+- Missing files, paths outside the workspace, secret-looking files/content, duplicate or missing sections show a visible error card. No source is executed.
 
 ## `doc-ask` — a decision
 

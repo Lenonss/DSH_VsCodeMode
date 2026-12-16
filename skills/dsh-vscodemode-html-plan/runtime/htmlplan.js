@@ -521,7 +521,7 @@ function writeAnswers(ans) {
     else c.value = v ?? '';
   });
 }
-const labelOf = (input) => { const l = input.closest('label'); if (!l) return input.value; const c = l.cloneNode(true); c.querySelectorAll('small, .sug, input, pre, doc-code, code-block').forEach((x) => x.remove()); return c.textContent.trim().replace(/\s+/g, ' '); };
+const labelOf = (input) => { const l = input.closest('label'); if (!l) return input.value; const c = l.cloneNode(true); c.querySelectorAll('small, .sug, input, pre, doc-code, doc-text, code-block').forEach((x) => x.remove()); return c.textContent.trim().replace(/\s+/g, ' '); };
 function optionLabel(name, value) { const i = $(`doc-ask input[name="${CSS.escape(name)}"][value="${CSS.escape(value)}"]`); return i ? labelOf(i) : value; }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -718,6 +718,78 @@ define('doc-code', (el) => {
   $$(':scope > script, :scope > textarea.src', el).forEach((s) => s.remove()); [...el.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
   el.prepend(...[head, cap, h('div', { class: 'c-body' + (el.hasAttribute('wrap') ? ' wrap' : '') }, h('table', null, h('tbody', null, rows)))].filter(Boolean));
   if (el.getAttribute('sha') && head) head.querySelector('.c-lines, .c-file').after(h('span', { class: 'c-lines', title: 'commit' }, '@' + el.getAttribute('sha').slice(0, 8)));
+});
+
+/* ── doc-text (workspace prose) ───────────────────── */
+/** @author ddj 2026年12月16号 @description: Escape prose and apply the small safe inline subset. @param {string} text Inline text. @returns {string} Safe HTML. */
+function proseInlineHtml(text) {
+  return esc(text).replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+}
+/** @author ddj 2026年12月16号 @description: Render plain text paragraphs. @param {string} text Plain text. @returns {string} Safe HTML. */
+function proseParagraphs(text) {
+  return String(text ?? '').split(/\n\s*\n/).filter((part) => part.trim())
+    .map((part) => '<p>' + esc(part).replace(/\n/g, '<br>') + '</p>').join('\n');
+}
+/** @author ddj 2026年12月16号 @description: Consume one fenced code block inside prose. @param {string[]} lines Source lines. @param {number} start Fence line. @returns {{ html: string, next: number }} Rendered block and next index. */
+function proseFenceAt(lines, start) {
+  const head = /^(`{3,}|~{3,})\s*[\w-]*\s*$/.exec((lines[start] ?? '').trim());
+  const marker = head ? head[1] : '```'; const code = []; let i = start + 1;
+  while (i < lines.length) {
+    const close = /^(`{3,}|~{3,})\s*$/.exec((lines[i] ?? '').trim());
+    if (close && close[1][0] === marker[0] && close[1].length >= marker.length) { i++; break; }
+    code.push(lines[i] ?? ''); i++;
+  }
+  return { html: '<pre><code>' + esc(code.join('\n')) + '</code></pre>', next: i };
+}
+/** @author ddj 2026年12月16号 @description: Consume one simple list block inside prose. @param {string[]} lines Source lines. @param {number} start First item line. @returns {{ html: string, next: number }} Rendered list and next index. */
+function proseListAt(lines, start) {
+  const ordered = /^\s*\d+[.)]\s+/.test(lines[start] ?? '');
+  const pattern = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/; const items = []; let i = start;
+  while (i < lines.length && pattern.test(lines[i] ?? '')) {
+    items.push('<li>' + proseInlineHtml((lines[i] ?? '').replace(pattern, '')) + '</li>'); i++;
+  }
+  const tag = ordered ? ['<ol>', '</ol>'] : ['<ul>', '</ul>'];
+  return { html: tag[0] + items.join('') + tag[1], next: i };
+}
+/** @author ddj 2026年12月16号 @description: Render Markdown prose as a safe reading layout, never raw HTML. @param {string} src File text. @param {boolean} markdown Whether the source is Markdown. @returns {string} Safe HTML. */
+function renderProseHtml(src, markdown) {
+  const text = String(src ?? '');
+  if (!markdown) return proseParagraphs(text);
+  const lines = text.split('\n'); const out = []; let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? ''; const trimmed = line.trim();
+    if (!trimmed) { i++; continue; }
+    if (/^(`{3,}|~{3,})/.test(trimmed)) { const part = proseFenceAt(lines, i); out.push(part.html); i = part.next; continue; }
+    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) { const part = proseListAt(lines, i); out.push(part.html); i = part.next; continue; }
+    if (/^#{1,6}\s+/.test(trimmed)) { const match = /^(#{1,6})\s+(.+)$/.exec(trimmed); const level = Math.min(6, (match[1]?.length || 1) + 2); out.push('<h' + level + '>' + proseInlineHtml(match[2] || '') + '</h' + level + '>'); i++; continue; }
+    if (trimmed.startsWith('>')) { const quote = []; while (i < lines.length && (lines[i] ?? '').trim().startsWith('>')) { quote.push((lines[i] ?? '').trim().replace(/^>\s?/, '')); i++; } out.push('<blockquote>' + quote.map(proseInlineHtml).join('<br>') + '</blockquote>'); continue; }
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { out.push('<hr>'); i++; continue; }
+    const para = [trimmed]; i++;
+    while (i < lines.length) { const next = (lines[i] ?? '').trim(); if (!next || /^(?:`{3,}|~{3,}|#{1,6}\s|>|\s*(?:[-*+]|\d+[.)])\s|(?:-{3,}|\*{3,}|_{3,})$)/.test(next)) break; para.push(next); i++; }
+    out.push('<p>' + proseInlineHtml(para.join(' ')) + '</p>');
+  }
+  return out.join('\n');
+}
+define('doc-text', (el) => {
+  const src = srcOf(el); const file = el.getAttribute('file') || ''; const linesAttr = el.getAttribute('lines') || '';
+  const start = +(el.getAttribute('start') || (linesAttr.match(/^\d+/) || [1])[0]);
+  const end = +(el.getAttribute('end') || (linesAttr.match(/-(\d+)/) || [0, start])[1]);
+  const lang = el.getAttribute('lang') || (file.match(/\.(\w+)$/) || [])[1] || 'txt';
+  const markdown = /^(?:md|markdown|mdx)$/i.test(lang);
+  const long = src.split('\n').length > 40 || src.length > 1200;
+  const canFold = el.hasAttribute('collapsed') || (long && !el.hasAttribute('open'));
+  if (long && !el.hasAttribute('open') && !el.hasAttribute('collapsed')) el.setAttribute('collapsed', '');
+  const section = el.getAttribute('section') || '';
+  const range = linesAttr || (start > 1 || end > start ? start + '–' + end : '');
+  const head = h('div', { class: 'c-head' }, h('span', { class: 'c-file' }, h('bdi', null, file || el.getAttribute('title') || '文案')),
+    section ? h('span', { class: 'c-lines' }, section) : (range ? h('span', { class: 'c-lines' }, 'L' + range) : null),
+    h('span', { class: 'c-lang' }, markdown ? '文案 · md' : '文案'));
+  if (canFold) head.addEventListener('click', () => el.toggleAttribute('collapsed'));
+  const cap = el.getAttribute('caption') ? h('div', { class: 'c-cap', html: capHtml(el.getAttribute('caption')) }) : null;
+  $$(':scope > script, :scope > textarea.src', el).forEach((s) => s.remove()); [...el.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
+  el.prepend(...[head, cap, h('div', { class: 'c-body c-prose', html: renderProseHtml(src, markdown) })].filter(Boolean));
 });
 
 /* ── doc-draft (editable text; response carries a diff) ── */
@@ -1514,7 +1586,7 @@ define('doc-ask', (el) => {
 });
 
 /* ── generic: [data-ref] outside mocks, tables ── */
-function upgradeWithin(root) { $$('doc-code, doc-flow, doc-seq, doc-schema, doc-tree, doc-calls, doc-mock, doc-shot, doc-attach, doc-quote', root).forEach((el) => { const d = defs.find(([t]) => t === el.tagName.toLowerCase()); if (d && !el._nw) { el._nw = true; d[1](el); } }); }
+function upgradeWithin(root) { $$('doc-code, doc-text, doc-flow, doc-seq, doc-schema, doc-tree, doc-calls, doc-mock, doc-shot, doc-attach, doc-quote', root).forEach((el) => { const d = defs.find(([t]) => t === el.tagName.toLowerCase()); if (d && !el._nw) { el._nw = true; d[1](el); } }); }
 
 /* ── 页面级 API（作者页写交互原型用） ───────────────── */
 /* 作者页拿到 window.HtmlPlan.ui 就不用自己挂 shadow、换算缩放比例、管 pointer capture。
@@ -1630,7 +1702,7 @@ NW.ui = {
 /* ───────────────────────── boot ───────────────────────── */
 function boot() {
   if (!$('meta[name=viewport]')) document.head.append(h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }));
-  $$('body table').forEach((t) => { if (!t.closest('.table-wrap, doc-code, .sc-ent, doc-mock, template, .nw-sheet, doc-ask')) { const w = h('div', { class: 'table-wrap' }); t.replaceWith(w); w.append(t); } });
+  $$('body table').forEach((t) => { if (!t.closest('.table-wrap, doc-code, doc-text, .sc-ent, doc-mock, template, .nw-sheet, doc-ask')) { const w = h('div', { class: 'table-wrap' }); t.replaceWith(w); w.append(t); } });
   prepPlans();
   const tocMk = buildToc();
   $$('doc-ask').forEach((a, i) => { if (!a.id) a.id = 'ask-n' + (i + 1); });

@@ -117,7 +117,7 @@ export async function writePlanSkeleton(options: PlanPageScaffold): Promise<Plan
       pagePath,
       absolutePath: absolute,
       existing: true,
-      hint: '页面已存在，没有覆盖：' + pagePath + '。直接改 <main> 里的 doc-* 内容；要重建骨架传 overwrite=true。',
+      hint: '页面已存在，没有覆盖：' + pagePath + '。直接改 <main> 里的 doc-* 内容；现有代码用 <doc-code src=… lines=…>，文案用 <doc-text src=… section=…>，只写位置不抄正文；要重建骨架传 overwrite=true。',
     }
   }
 
@@ -131,7 +131,8 @@ export async function writePlanSkeleton(options: PlanPageScaffold): Promise<Plan
     pagePath,
     absolutePath: absolute,
     hint: '骨架已生成：' + pagePath + '。只改 <main> 里的 doc-* 内容（外壳由插件统一套用）；'
-      + '提交时正文单独一行写「HTML 计划页：' + pagePath + '」，再调 exit_html_plan_mode。',
+      + '现有代码用 <doc-code src=… lines=…>，文案用 <doc-text src=… section=…>，只写位置不抄正文。'
+      + '写完后由主 Agent 提交：正文单独一行写「HTML 计划页：' + pagePath + '」，再调 exit_html_plan_mode。',
   }
 }
 
@@ -171,10 +172,10 @@ export function planPageToolOptions(cwdOf: CwdOf) {
 
   return {
     name: PLAN_PAGE_TOOL,
-    description: 'Scaffold the author plan page for HTML plan mode at plans/<slug>/plan.html from the bundled skeleton '
-      + '(runtime links plus the fixed page shell). Use it when the plan needs a mockup, diagram or flow: the plugin already '
-      + 'supplies the shell, so only edit the <main> content afterwards. It never overwrites an existing page unless overwrite '
-      + 'is true, and never modifies other files.',
+    description: 'Scaffold the plan page for HTML plan mode at plans/<slug>/plan.html from the bundled skeleton '
+      + '(runtime links plus the fixed page shell). The fresh page subagent uses it for every plan page: the plugin already '
+      + 'supplies the shell, so only edit the <main> content afterwards. Use doc-code / doc-text refs for existing code or prose; '
+      + 'never copy their bodies. It never overwrites an existing page unless overwrite is true, and never modifies other files.',
     parameters: {
       slug: { type: 'string', required: true, description: 'Lowercase kebab-case plan slug, e.g. dream-duel-offline-tip; decides plans/<slug>/plan.html.' },
       title: { type: 'string', description: 'Optional plan title used in <title> and the h1; defaults to 计划.' },

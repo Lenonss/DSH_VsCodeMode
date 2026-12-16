@@ -43,6 +43,26 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('/html-plan off')
     expect(text).not.toContain('模式会自动退出')
   })
+
+  it('所有计划页都交给全新子 Agent，主 Agent 只交简报并收短回执', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('主 Agent 不手写 HTML')
+    expect(text).toContain('每个计划页都交给一个全新的页面子 Agent')
+    expect(text).toContain('不用 subagent_fork')
+    expect(text).toContain('不回传 HTML、完整日志或正文')
+    expect(text).toContain('不自己补写 HTML')
+    expect(text).not.toContain('默认自己写')
+    expect(text).not.toContain('只有决定写页时')
+  })
+
+  it('要求已有代码和文案只写引用位置，并给出 doc-code / doc-text 写法', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('ref')
+    expect(text).toContain('doc-code')
+    expect(text).toContain('doc-text')
+    expect(text).toContain('不抄正文')
+    expect(text).toContain('按需读目标片段')
+  })
 })
 
 describe('htmlPlanPolicyText', () => {
