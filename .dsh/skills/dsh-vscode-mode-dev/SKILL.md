@@ -5,7 +5,19 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-12-14 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-12-16 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-16 实录（v0.53.8 计划页内容引用与页面子 Agent；基线 v0.53.7 @ `54edb73`，发布提交 `a92efc8`，21 文件 / +1142 −117）。
+  **坑（registry 版本地址带 `?ts=` 缓存参数会返回 404，代价最高）**：发布后轮询
+  `https://registry.npmjs.org/dsh-vscode-mode/0.53.8?ts=…` 连续 404 约 13 分钟，而 Release Verify 已于 07:15:32Z 全绿；
+  去掉查询参数、直接请求 `/dsh-vscode-mode/0.53.8` 立即 200。判就绪只看无查询参数的响应，别把带 `?ts=` 的 404 当成未上架。
+  另：PowerShell 7 的 `Get-FileHash.Hash` 是十六进制字符串，算 SRI 要先 `[Convert]::FromHexString()` 再转 Base64。
+  **本轮闭环**：typecheck 0 / 定向 26/26 2.78s / vitest 378 文件通过 + 1 跳过、4605 通过 / 15 跳过、37.32s /
+  `node --test` 9/9 17.88s / build `index.js` 1,682,633 B、`client.js` 1,157,507 B；真实 Chrome 临时打包页冒烟通过
+  （代码/文案引用、折叠展开、错误卡，Console 无报错，临时文件已删）；main CI `49739675418` 绿；
+  Release `49739692384` **一次全绿**（Publish 07:02:21Z 完成，Verify 约 07:15:32Z 通过）；registry `0.53.8`
+  `gitHead=a92efc8`、latest=0.53.8、fileCount=873、SRI/shasum 与下载实包逐字节一致；npm 实包 25,065,089 B
+  对 GH asset 25,064,918 B，873 条文件仅 `lib/client.js` 不同（仍是 publish 重跑 prepare 的 minify 顺序），
+  `package.json`、`lib/index.js`、`content-ref.mjs`、`htmlplan.js` 逐字节相同且新标记齐全。
 - 2026-12-14 实录（v0.53.5 计划页「回复」按钮插不上、点完卡在「发送中」；基线 v0.53.4 @ `c4fec50`，发布提交 `853031b`，4 文件 / +52 −7）。
   **坑（桥接脚本按文案 `continue` 整页跳过，代价最高）**：计划页 `BRIDGE_SCRIPT` 原本
   `find(/copy response|复制答复/i)` 找不到复制按钮就 `continue` —— 页脚文案一变，「回复」按钮**自己也不会插**，
