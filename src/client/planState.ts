@@ -1,6 +1,5 @@
 /** Plan identities and live-only event reduction. @author ddj 2026年10月08号 */
-import { planPagePathOf } from './htmlPlan/planPage.js'
-import { HTML_PLAN_EXIT_TOOL, OFFICIAL_PLAN_EXIT_TOOL } from '../shared/htmlPlanMode.js'
+import { HTML_PLAN_EXIT_TOOL, OFFICIAL_PLAN_EXIT_TOOL, planPagePathOf } from '../shared/htmlPlanMode.js'
 
 export interface PlanDocument { address: string; markdown: string; title: string; htmlPath?: string; htmlPlanMode?: boolean }
 export interface PlanOpen { path?: string; plan?: PlanDocument }

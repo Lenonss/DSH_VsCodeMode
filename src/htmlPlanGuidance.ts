@@ -30,6 +30,18 @@ export function htmlPlanFilesText(files: readonly string[] | undefined): string 
   return ' Attachments saved for this plan (reference these paths, do not copy the files): ' + files.join(', ') + '.'
 }
 
+/**
+ * 原计划文件提示句：修改计划期间始终告诉模型该沿用哪一页。
+ * @author ddj 2026年12月17号
+ * @param page 原计划文件（相对工作区）
+ * @returns 一行文本；没有登记时为空串
+ */
+export function htmlPlanPageText(page: string | undefined): string {
+  const value = String(page ?? '').trim()
+  if (!value) return ''
+  return ' Original plan page for revisions (edit this file in place while it exists; a new page is allowed only after it is lost): ' + value + '.'
+}
+
 //endregion
 
 //region 规则正文
@@ -40,6 +52,7 @@ export function htmlPlanFilesText(files: readonly string[] | undefined): string 
  * @author ddj 2026年11月26号（默认路径改为「只交 Markdown」，弱模型也能拿到同样的计划页）
  * @author ddj 2026年12月2号（钉死唯一提交方式：写页/交文件不算提交；「要求修改」后模式保持开启）
  * @author ddj 2026年12月16号（所有计划页委派全新子 Agent；已有代码/文案只写引用位置）
+ * @author ddj 2026年12月17号（原计划文件存在时必须原地修改，丢失才允许新建）
  * @returns 多行规则文本
  */
 export function htmlPlanRulesText(): string {
@@ -55,10 +68,12 @@ export function htmlPlanRulesText(): string {
     '  - 简报不附大段源码、文案全文和主 Agent 的探索过程；子 Agent 只写页并做只读校验，不回传 HTML、完整日志或正文。',
     '  - 子 Agent 只回短回执：ok、pagePath、主张数、决策数、未解析引用（路径加一句原因）。主 Agent 只核对回执与页面路径，不读页面全文。',
     '  - 子 Agent 失败或不可用时，不自己补写 HTML：直接提交计划 Markdown，插件会生成标准计划页兜底。',
+    '  - 【修改计划】只要原计划文件还存在（路径见状态段落的 Original plan page），简报必须沿用原页面路径与 slug，让子 Agent 直接改原文件；不得换 slug、不得新建 HTML。只有原计划文件确实丢失，才允许生成新的计划文件。',
     '',
     '【主 Agent 提交】计划正文用 Markdown：第一行「# 计划：<标题>」，紧接着 1~3 行摘要；每条主张一个「## <一句话主张>」，依据写在下面。',
     '  决策挂在它改变的那条主张下：在该主张里写「### 决策：<问题>」，下一行写「问题 | 选项A | 选项B」；只有跨主张的决策才写「## 决策清单」。',
     '  「## 为什么」写用户诉求；「## 不改什么」写这次明确不动的东西。页面生成成功后，另起一行写「HTML 计划页：plans/<slug>/plan.html」。',
+    '  修改计划：原计划文件存在时必须原地修改它，并在正文沿用原来的「HTML 计划页：<原路径>」；原计划文件丢失才允许生成新的计划页。html_plan_page 与 exit_html_plan_mode 会强制检查，指向新路径的提交会被拒绝。',
     '',
     '【引用块】展示工作区已有代码或文案时，只写位置，不抄正文，不把路径当正文。默认 Markdown 写空的 ref 围栏：',
     '  代码用 ```ref src="src/order.ts" lines="42-61" hl="48-50" caption="状态判断改在这里"',
@@ -113,12 +128,13 @@ export function htmlPlanPolicyText(): string {
  * @param entered 是否进入过 HTML 计划模式
  * @param active 当前是否活跃
  * @param files 已落盘附件的相对路径
+ * @param page 本轮已登记的原计划文件（可空）
  * @returns 一行状态文本；未进入时为空串
  */
-export function htmlPlanStatusText(entered: boolean, active: boolean, files?: readonly string[]): string {
+export function htmlPlanStatusText(entered: boolean, active: boolean, files?: readonly string[], page?: string): string {
   if (!entered) return ''
   if (!active) return HTML_PLAN_STATUS_INACTIVE
-  return HTML_PLAN_STATUS_ACTIVE + htmlPlanFilesText(files)
+  return HTML_PLAN_STATUS_ACTIVE + htmlPlanFilesText(files) + htmlPlanPageText(page)
 }
 
 //endregion

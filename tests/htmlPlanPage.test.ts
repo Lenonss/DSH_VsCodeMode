@@ -3,6 +3,7 @@
  * @author ddj 2026年11月21号
  */
 import { describe, expect, it } from 'vitest'
+import { planPagePathOf } from '../src/shared/htmlPlanMode.js'
 import {
   buildPlanSrcDoc,
   deriveHtmlPlanUiState,
@@ -14,7 +15,6 @@ import {
   planAttachInfoOf,
   planPageAltPath,
   planPageDecisionOf,
-  planPagePathOf,
   planRepairInstruction,
   planSlugOf,
   planWatchAction,

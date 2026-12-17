@@ -23,6 +23,7 @@
   "exhibits": ["doc-plan 主张树", "doc-ask 决策", "doc-code / doc-text 引用块"],
   "constraints": [
     "只写 plans/order-refund-rule/plan.html；需要附件时只写同目录 assets/",
+    "修改已有计划且原计划文件还在时：slug 与 pagePath 必须沿用原值，直接编辑原文件，不新建目录或文件，不传 overwrite",
     "用 html_plan_page 取骨架，不改外壳，不自造布局 CSS",
     "正文用 doc-plan / doc-claim，现有代码和文案只用 doc-code / doc-text 引用，不抄正文",
     "写完后运行 pack.mjs --lint-only（--root 为工作区）；不要跑 plan.mjs，不要写 plan.packed.html"
@@ -30,5 +31,7 @@
   "receipt": "只回 JSON：ok、pagePath、claims、decisions、unresolved（路径与一句原因）、warnings。不要回传 HTML、完整日志、源码或文案正文。"
 }
 ```
+
+修改已有计划时，简报里的 `slug` 与 `pagePath` 必须沿用原值（只要原计划文件还在）；原计划文件确实丢失时才允许换新路径。
 
 父级只检查回执与 `pagePath` 是否存在，不读页面全文。子级报失败时父级直接提交 Markdown，由插件渲染标准页兜底，不自己补写 HTML。

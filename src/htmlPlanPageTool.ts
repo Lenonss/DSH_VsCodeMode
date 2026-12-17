@@ -11,6 +11,8 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { loadHostModule } from './hostImport.js'
 import { log } from './log.js'
 import { escapeHtml, planSkillFile, PLAN_SKELETON_FILE } from './planPageShell.js'
+import { existingPlanFile, samePlanPath, workspacePlanPath } from './htmlPlanPageGuard.js'
+import { htmlPlanStateOf, sessionIdOf } from './htmlPlanState.js'
 import type { Ctx } from './store.js'
 
 //region 常量与类型
@@ -47,6 +49,8 @@ export interface PlanPageScaffold {
   title?: string
   /** 已存在时是否覆盖。 */
   overwrite?: boolean
+  /** 本轮已登记的原计划文件（相对工作区）；它还存在时只能原地改，不能换路径新建。 */
+  original?: string
 }
 
 /** 工具回执。 */
@@ -111,6 +115,31 @@ export async function writePlanSkeleton(options: PlanPageScaffold): Promise<Plan
   }
   const pagePath = 'plans/' + slug + '/plan.html'
 
+  // 原计划文件还在：只允许原地改，工具把任何新 slug 都指回原路径，也不允许 overwrite 清空前文。
+  const original = String(options.original ?? '').trim()
+  if (original) {
+    const alive = await existingPlanFile(cwd, original)
+    if (alive) {
+      const keptPath = workspacePlanPath(cwd, alive) ?? original
+      if (!samePlanPath(alive, absolute)) {
+        return {
+          ok: true,
+          pagePath: keptPath,
+          absolutePath: alive,
+          existing: true,
+          hint: '原计划文件仍存在：' + keptPath + '。修改计划必须直接改这份原文件，不得新建页面：请改 <main> 里的 doc-* 内容，之后用原路径「HTML 计划页：' + keptPath + '」提交；只有原计划文件丢失后才允许生成新的计划文件。',
+        }
+      }
+      return {
+        ok: true,
+        pagePath: keptPath,
+        absolutePath: alive,
+        existing: true,
+        hint: '原计划文件已存在且受保护，没有覆盖：' + keptPath + '。直接改 <main> 里的 doc-* 内容（不要传 overwrite 重建）；现有代码用 <doc-code src=… lines=…>，文案用 <doc-text src=… section=…>，只写位置不抄正文。',
+      }
+    }
+  }
+
   if (!options.overwrite && await existsOf(absolute)) {
     return {
       ok: true,
@@ -163,7 +192,14 @@ export function planPageToolOptions(cwdOf: CwdOf) {
     if (!cwd) return { ok: false, error: '计划页需要所属会话的工作区' }
 
     const title = typeof args.title === 'string' && args.title.trim() ? args.title : undefined
-    return writePlanSkeleton({ cwd, slug, ...(title ? { title } : {}), overwrite: args.overwrite === true })
+    const original = htmlPlanStateOf(sessionIdOf(exec.agent?.session))?.page
+    return writePlanSkeleton({
+      cwd,
+      slug,
+      ...(title ? { title } : {}),
+      overwrite: args.overwrite === true,
+      ...(original ? { original } : {}),
+    })
   }
   /** @author ddj 2026年11月27号 @param _args 参数 @param result 回执 @returns 模型可见 JSON 文本 */
   function render(_args: PlanPageArgs, result: PlanPageToolResult) {
@@ -175,7 +211,9 @@ export function planPageToolOptions(cwdOf: CwdOf) {
     description: 'Scaffold the plan page for HTML plan mode at plans/<slug>/plan.html from the bundled skeleton '
       + '(runtime links plus the fixed page shell). The fresh page subagent uses it for every plan page: the plugin already '
       + 'supplies the shell, so only edit the <main> content afterwards. Use doc-code / doc-text refs for existing code or prose; '
-      + 'never copy their bodies. It never overwrites an existing page unless overwrite is true, and never modifies other files.',
+      + 'never copy their bodies. It never overwrites an existing page unless overwrite is true, and never modifies other files. '
+      + 'When this session already has an original plan page and that file still exists, the tool returns that original pagePath '
+      + 'for in-place editing and refuses to scaffold any new page; a new page is allowed only after the original file is lost.',
     parameters: {
       slug: { type: 'string', required: true, description: 'Lowercase kebab-case plan slug, e.g. dream-duel-offline-tip; decides plans/<slug>/plan.html.' },
       title: { type: 'string', description: 'Optional plan title used in <title> and the h1; defaults to 计划.' },

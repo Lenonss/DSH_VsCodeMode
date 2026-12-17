@@ -55,6 +55,14 @@ describe('htmlPlanRulesText', () => {
     expect(text).not.toContain('只有决定写页时')
   })
 
+  it('原计划文件存在时必须原地修改，丢失才允许新建', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('原计划文件')
+    expect(text).toContain('不得换 slug')
+    expect(text).toContain('只有原计划文件确实丢失，才允许生成新的计划文件')
+    expect(text).toContain('exit_html_plan_mode 会强制检查')
+  })
+
   it('要求已有代码和文案只写引用位置，并给出 doc-code / doc-text 写法', () => {
     const text = htmlPlanRulesText()
     expect(text).toContain('ref')
@@ -91,5 +99,13 @@ describe('htmlPlanStatusText', () => {
     expect(htmlPlanStatusText(true, true, files)).toContain('plans/attach-x/assets/shot.png')
     expect(htmlPlanStatusText(true, false, files)).toBe(HTML_PLAN_STATUS_INACTIVE)
     expect(htmlPlanStatusText(true, true, [])).toBe(HTML_PLAN_STATUS_ACTIVE)
+  })
+
+  it('活跃时把原计划文件附在状态句后，提示原地修改', () => {
+    const text = htmlPlanStatusText(true, true, [], 'plans/a/plan.html')
+    expect(text).toContain('Original plan page')
+    expect(text).toContain('plans/a/plan.html')
+    expect(text).toContain('edit this file in place')
+    expect(htmlPlanStatusText(true, false, [], 'plans/a/plan.html')).toBe(HTML_PLAN_STATUS_INACTIVE)
   })
 })

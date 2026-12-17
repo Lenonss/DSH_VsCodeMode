@@ -23,7 +23,8 @@ import { htmlPlanCommandDefinition, type AttachmentPrep, type HtmlPlanInvocation
 import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
 import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
 import { HTML_PLAN_EXIT_TOOL, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from './shared/htmlPlanMode.js'
-import type { Ctx } from './store.js'
+import { claimPlanPage } from './htmlPlanPageGuard.js'
+import { cwdOfSession, type Ctx } from './store.js'
 
 //region 结构面
 
@@ -228,6 +229,8 @@ export interface ExitHtmlPlanToolDeps {
   questions: () => UserQuestionsLike | undefined
   /** 执行 `/html-plan off` 并返回成败。 */
   exitMode: (agent: unknown, signal?: AbortSignal) => Promise<{ ok: boolean; error?: string }>
+  /** 原计划文件守卫：校验并登记本次提交的页面；缺省时不校验（纯单测）。 */
+  guardPage?: (session: unknown, plan: string) => Promise<void> | void
 }
 
 /**
@@ -329,6 +332,7 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
     if (!questions || typeof questions.ask !== 'function') {
       throw new Error('当前宿主没有用户问答通道；请用 /html-plan off 离开模式')
     }
+    if (typeof deps.guardPage === 'function') await deps.guardPage(session, plan)
 
     let answer: { answers?: ReviewItem[] }
     try {
@@ -565,8 +569,8 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
         const session = asm?.agent?.session
         if (!session) return ''
         const state = stateOf(session)
-        const files = htmlPlanStateOf(sessionIdOf(session))?.files
-        return htmlPlanStatusText(state.entered, state.active, files)
+        const stored = htmlPlanStateOf(sessionIdOf(session))
+        return htmlPlanStatusText(state.entered, state.active, stored?.files, stored?.page)
       },
     }
     effectOf(ctx, () => systemPrompt.section!(policy), 'vscode-mode: html plan policy section')
@@ -583,6 +587,11 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
         activeOf,
         questions: () => serviceOf(ctx, 'userQuestions') as UserQuestionsLike | undefined,
         exitMode: (agent, signal) => runExitLine(ctx, agent, signal),
+        guardPage: async (session, plan) => {
+          const cwd = cwdOfSession(ctx as Ctx, session as never)
+          if (!cwd) return
+          await claimPlanPage(cwd, sessionIdOf(session), plan)
+        },
       }))
       effectOf(ctx, () => {
         const tools = serviceOf(ctx, 'tools') as ToolsLike | undefined

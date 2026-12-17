@@ -23,4 +23,26 @@ export const HTML_PLAN_EXIT_TOOL = 'exit_html_plan_mode'
 /** 官方计划模式的退出工具名（保持识别，普通计划不受影响）。 */
 export const OFFICIAL_PLAN_EXIT_TOOL = 'exit_plan_mode'
 
+/** 计划正文里的页面标记行：HTML 计划页：<path>（中英文冒号都接受）。 */
+const PLAN_PAGE_LINE = /^[ \t]*HTML[ \t]*计划页[ \t]*[:：][ \t]*(.+?)[ \t]*$/im
+
+//endregion
+
+//region 页面路径
+
+/**
+ * 从计划正文里取 HTML 计划页路径（去掉包裹的反引号/引号）。
+ * @author ddj 2026年11月21号
+ * @author ddj 2026年12月17号（迁到 shared，宿主校验与客户端解析共用）
+ * @param markdown 计划正文
+ * @returns 相对或绝对路径，未声明时 null
+ */
+export function planPagePathOf(markdown: unknown): string | null {
+  const text = typeof markdown === 'string' ? markdown : ''
+  const match = PLAN_PAGE_LINE.exec(text)
+  if (!match) return null
+  const raw = match[1].trim().replace(/^["'`]+|["'`]+$/g, '').trim()
+  return raw ? raw.replace(/\\/g, '/') : null
+}
+
 //endregion

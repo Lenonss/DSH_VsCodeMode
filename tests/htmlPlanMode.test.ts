@@ -3,9 +3,9 @@
  * @author ddj 2026年11月25号
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   HTML_PLAN_MODE_INITIAL,
   exitHtmlPlanToolOptions,
@@ -15,7 +15,7 @@ import {
   setupHtmlPlanMode,
   type HtmlPlanModeState,
 } from '../src/htmlPlanMode.js'
-import { flushHtmlPlan, setHtmlPlanActive } from '../src/htmlPlanState.js'
+import { flushHtmlPlan, htmlPlanStateOf, setHtmlPlanActive } from '../src/htmlPlanState.js'
 import { HTML_PLAN_COMMAND, HTML_PLAN_EXIT_TOOL } from '../src/shared/htmlPlanMode.js'
 
 // 状态旁车会落盘：测试期间把 DSH home 指到临时目录，别写进用户真实状态文件。
@@ -62,6 +62,7 @@ function fakeCtx(overrides: {
   commands?: Array<{ definition: unknown }>
   answer?: () => Promise<unknown>
   execute?: () => Promise<unknown>
+  cwd?: string
 } = {}) {
   const sections = overrides.sections ?? []
   const tools = overrides.tools ?? []
@@ -98,6 +99,7 @@ function fakeCtx(overrides: {
         }
       }
       if (name === 'userQuestions') return { ask: overrides.answer ?? (async () => ({ answers: [] })) }
+      if (name === 'workingDirectory') return { get: () => overrides.cwd }
       return undefined
     },
     effect: (run: () => unknown) => { run(); return () => {} },
@@ -224,6 +226,20 @@ describe('exitHtmlPlanToolOptions', () => {
     expect(concluded).toBe(1)
   })
 
+  it('提交前先过原计划文件守卫：被拒绝时不弹审批、不执行退出', async () => {
+    const calls: string[] = []
+    let asked = 0
+    const execute = executeOf({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { asked += 1; return { answers: [{ id: 'plan-review', selected: ['Approve'] }] } } }),
+      exitMode: async () => ({ ok: true }),
+      guardPage: async (_session, plan) => { calls.push(plan); throw new Error('原计划文件仍存在：plans/demo/plan.html') },
+    })
+    await expect(execute({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/原计划文件仍存在/)
+    expect(calls).toEqual(['# 计划：x'])
+    expect(asked).toBe(0)
+  })
+
   it('取消审批的回执说明模式仍在，并要求重新提交', () => {
     const options = exitHtmlPlanToolOptions({
       activeOf: () => true,
@@ -333,6 +349,41 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     await expect(failingTool.execute({ plan: '# 计划：x' }, { agent, signal: new AbortController().signal }))
       .rejects.toThrow(/一直失败/)
     expect(alwaysCalls).toBe(2)
+  })
+
+  it('装配后的退出工具接入守卫：首次登记原页，原页还在时拒绝换新页', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'dsh-htmlplan-guard-work-'))
+    try {
+      const pageFile = join(workspace, 'plans', 'demo', 'plan.html')
+      mkdirSync(dirname(pageFile), { recursive: true })
+      writeFileSync(pageFile, '<doc-plan></doc-plan>', 'utf8')
+      const otherFile = join(workspace, 'plans', 'demo-v2', 'plan.html')
+      mkdirSync(dirname(otherFile), { recursive: true })
+      writeFileSync(otherFile, '<doc-plan></doc-plan>', 'utf8')
+
+      let asked = 0
+      const fake = fakeCtx({
+        state: { active: true, entered: true, running: null },
+        cwd: workspace,
+        answer: async () => { asked += 1; return { answers: [{ id: 'plan-review', selected: ['Approve'] }] } },
+      })
+      setHtmlPlanActive('sess-origin', true)
+      await setupHtmlPlanMode(fake.ctx as never, { loadModule: fake.loadModule })
+      const tool = (fake.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
+      const agent = { session: { id: 'sess-origin' } }
+
+      await expect(tool.execute({ plan: '# 计划：第一版\nHTML 计划页：plans/demo/plan.html' }, { agent }))
+        .resolves.toEqual({ approved: true, exited: true })
+      expect(htmlPlanStateOf('sess-origin')?.page).toBe('plans/demo/plan.html')
+      expect(asked).toBe(1)
+
+      await expect(tool.execute({ plan: '# 计划：第二版\nHTML 计划页：plans/demo-v2/plan.html' }, { agent }))
+        .rejects.toThrow(/原计划文件仍存在/)
+      expect(asked).toBe(1)
+      expect(htmlPlanStateOf('sess-origin')?.page).toBe('plans/demo/plan.html')
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
   })
 
   it('旁车有记录时以旁车为准，投影折错也不影响规则与准入', async () => {

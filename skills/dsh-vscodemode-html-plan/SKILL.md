@@ -37,6 +37,8 @@ whenToUse: 用户输入 /html-plan；或处于 HTML 计划模式；或计划里�
 
 子 Agent 失败或不可用时，主 Agent 不补写 HTML，直接提交 Markdown，插件会用正文渲染标准计划页兜底。
 
+**修改已有计划：只要原计划文件还存在，就必须原地修改那一份。** 沿用原 slug 与页面路径，主 Agent 在简报里给出原 `pagePath`，页面子 Agent 直接编辑原文件的 `<main>`；不得换 slug、不得新建目录或文件，也不传 `overwrite` 重建。只有原计划文件确实丢失，才允许生成新的计划页。当前原路径见状态段落的 `Original plan page`；`html_plan_page` 收到新 slug 时只会返回原路径，`exit_html_plan_mode` 会拒绝指向新路径或缺少页面声明的提交。
+
 **页面子 Agent 写页。** 它只写 `plans/<slug>/plan.html`（需要时写同目录 `assets/`），不改其他文件，不调用退出工具。
 
 1. 先调 `html_plan_page(slug)` 拿骨架，只改 `<main>` 里的 doc-\* 内容；外壳由插件统一套用，

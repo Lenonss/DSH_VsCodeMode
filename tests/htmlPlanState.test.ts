@@ -17,6 +17,7 @@ import {
   resetHtmlPlanState,
   sessionIdOf,
   setHtmlPlanActive,
+  setHtmlPlanPage,
 } from '../src/htmlPlanState.js'
 
 const originalHome = process.env.DSH_HOME
@@ -65,6 +66,20 @@ describe('htmlPlanState 写入与读取', () => {
     expect(htmlPlanStateOf('')).toBeUndefined()
   })
 
+  it('原计划文件在同一轮内保留，退出或新开一轮时清空', () => {
+    setHtmlPlanActive('s1', true)
+    setHtmlPlanPage('s1', 'plans\\demo\\plan.html')
+    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true, files: [], page: 'plans/demo/plan.html' })
+    setHtmlPlanActive('s1', true)
+    expect(htmlPlanStateOf('s1')?.page).toBe('plans/demo/plan.html')
+    setHtmlPlanActive('s1', false)
+    expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true, files: [] })
+    setHtmlPlanActive('s1', true)
+    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true, files: [] })
+    setHtmlPlanPage('never-seen', 'plans/x/plan.html')
+    expect(htmlPlanStateOf('never-seen')).toBeUndefined()
+  })
+
   it('sessionIdOf 只认字符串 id', () => {
     expect(sessionIdOf({ id: 'x' })).toBe('x')
     expect(sessionIdOf({})).toBe('')
@@ -83,6 +98,34 @@ describe('htmlPlanState 落盘与恢复', () => {
     resetHtmlPlanState()
     await loadHtmlPlanState()
     expect(htmlPlanStateOf('s1')).toEqual({ active: false, entered: true, files: [] })
+  })
+
+  it('原计划文件落盘后能恢复', async () => {
+    setHtmlPlanActive('s1', true)
+    setHtmlPlanPage('s1', 'plans/demo/plan.html')
+    await flushHtmlPlan()
+
+    resetHtmlPlanState()
+    await loadHtmlPlanState()
+    expect(htmlPlanStateOf('s1')).toEqual({ active: true, entered: true, files: [], page: 'plans/demo/plan.html' })
+  })
+
+  it('合并另一进程记录时保留它们的原计划文件登记', async () => {
+    const file = htmlPlanModeFile()
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({
+      version: 1,
+      sessions: { other: { active: true, entered: true, files: [], page: 'plans/other/plan.html' } },
+    }), 'utf8')
+
+    setHtmlPlanActive('mine', true)
+    await flushHtmlPlan()
+
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+      sessions: Record<string, { page?: string }>
+    }
+    expect(parsed.sessions.other.page).toBe('plans/other/plan.html')
+    expect(parsed.sessions.mine.page).toBeUndefined()
   })
 
   it('状态文件缺失或损坏都按无记录处理，不抛错', async () => {

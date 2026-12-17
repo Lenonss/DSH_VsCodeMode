@@ -12,6 +12,7 @@
  */
 import React from 'react'
 import { rpc } from '../rpc.js'
+import { planPagePathOf } from '../../shared/htmlPlanMode.js'
 import {
   buildPlanSrcDoc,
   deriveHtmlPlanUiState,
@@ -22,7 +23,6 @@ import {
   planAttachInfoOf,
   planPageAltPath,
   planPageDecisionOf,
-  planPagePathOf,
   planRepairInstruction,
   planWatchAction,
   PLAN_WATCH_MAX_RELOADS,

@@ -24,6 +24,8 @@ export interface HtmlPlanRecord {
   entered: boolean
   /** 最近一次进入模式时落盘的附件（注入给模型，不进用户可见消息）。 */
   files?: string[]
+  /** 本轮计划已提交的原作者页（相对工作区）；原文件存在时，后续修改必须沿用。 */
+  page?: string
 }
 
 /** 落盘文件结构。 */
@@ -74,6 +76,19 @@ function filesOf(value: unknown): string[] {
 }
 
 /**
+ * 组装一条会话记录：没有 page 时不写这个键，旧记录的落盘形状保持不变。
+ * @author ddj 2026年12月17号
+ * @param active 模式是否活跃
+ * @param entered 是否进入过模式
+ * @param files 附件路径
+ * @param page 原计划文件（可空）
+ * @returns 会话记录
+ */
+function recordOf(active: boolean, entered: boolean, files: string[], page?: string): HtmlPlanRecord {
+  return page ? { active, entered, files, page } : { active, entered, files }
+}
+
+/**
  * 把文件内容解析成会话表（损坏或版本不符 → 空表）。
  * @author ddj 2026年11月27号
  * @param text 文件文本
@@ -95,7 +110,8 @@ function parseState(text: string): Map<string, HtmlPlanRecord> | null {
     const row = value as Partial<HtmlPlanRecord> | null
     if (!row || typeof row !== 'object') continue
     if (typeof row.active !== 'boolean' || typeof row.entered !== 'boolean') continue
-    parsed.set(id, { active: row.active, entered: row.entered, files: filesOf(row.files) })
+    const page = typeof row.page === 'string' && row.page.trim() ? row.page.trim().replace(/\\/g, '/') : undefined
+    parsed.set(id, recordOf(row.active, row.entered, filesOf(row.files), page))
   }
   return parsed
 }
@@ -142,13 +158,13 @@ async function persistState(): Promise<void> {
     const existing = parseState(await readFile(file, 'utf8'))
     if (existing) {
       for (const [id, row] of existing) {
-        if (!records.has(id)) sessions[id] = { active: row.active, entered: row.entered, files: row.files ?? [] }
+        if (!records.has(id)) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row.page)
       }
     }
   } catch {
     /* 文件还不存在或读不到：只写本进程的记录 */
   }
-  for (const [id, row] of records) sessions[id] = { active: row.active, entered: row.entered, files: row.files ?? [] }
+  for (const [id, row] of records) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row.page)
 
   const body = JSON.stringify({ version: 1, sessions }, null, 2)
   try {
@@ -215,10 +231,12 @@ export function setHtmlPlanActive(sessionId: string, active: boolean): void {
   if (!sessionId) return
   const previous = records.get(sessionId)
   const entered = previous?.entered === true || active
-  if (previous !== undefined && previous.active === active && previous.entered === entered) return
+  // 原计划文件只在一轮规划内有效：仍活跃时保留，退出或新开一轮时清空。
+  const page = active && previous?.active === true ? previous.page : undefined
+  if (previous !== undefined && previous.active === active && previous.entered === entered && previous.page === page) return
 
   records.delete(sessionId)
-  records.set(sessionId, { active, entered, files: previous?.files ?? [] })
+  records.set(sessionId, recordOf(active, entered, previous?.files ?? [], page))
   while (records.size > SESSION_CAP) {
     const oldest = records.keys().next()
     if (oldest.done === true) break
@@ -242,7 +260,27 @@ export function setHtmlPlanFiles(sessionId: string, files: readonly string[]): v
   if (before.length === next.length && before.every((path, index) => path === next[index])) return
 
   records.delete(sessionId)
-  records.set(sessionId, { active: previous?.active === true, entered: previous?.entered === true, files: next })
+  records.set(sessionId, recordOf(previous?.active === true, previous?.entered === true, next, previous?.page))
+  queuePersist()
+}
+
+/**
+ * 记一次本轮的原计划文件：原文件存在期间，修改计划必须继续用它。
+ * @author ddj 2026年12月17号
+ * @param sessionId 会话 id
+ * @param page 相对工作区的页面路径；空值表示清除登记
+ * @returns 无
+ */
+export function setHtmlPlanPage(sessionId: string, page: string | undefined): void {
+  if (!sessionId) return
+  const previous = records.get(sessionId)
+  if (!previous) return
+  const raw = String(page ?? '').trim().replace(/\\/g, '/')
+  const next = raw || undefined
+  if (previous.page === next) return
+
+  records.delete(sessionId)
+  records.set(sessionId, recordOf(previous.active, previous.entered, previous.files ?? [], next))
   queuePersist()
 }
 

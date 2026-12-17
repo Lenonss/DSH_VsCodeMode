@@ -35,9 +35,6 @@ export interface PendingReview {
 /** 插件桥接脚本标记（重复注入的幂等判据）。 */
 const BRIDGE_MARK = 'data-edrv-htmlplan-bridge'
 
-/** 计划页标记行：HTML 计划页：<path>（中英文冒号都接受）。 */
-const PAGE_LINE = /^[ \t]*HTML[ \t]*计划页[ \t]*[:：][ \t]*(.+?)[ \t]*$/im
-
 /** 相对未打包页面的运行时引用（存在即说明还没 pack）；只看 link/script 标签，`.doc-code src=` 这种引用不算。 */
 const RUNTIME_REF = /<(?:link|script)\b[^>]*?\s(?:href|src)\s*=\s*["']([^"']*htmlplan\.(?:css|js))[^>]*>/gi
 
@@ -142,20 +139,6 @@ const BRIDGE_SCRIPT = [
   '})();',
   '</script>',
 ].join('\n')
-
-/**
- * 从计划正文里取 HTML 计划页路径（去掉包裹的反引号/引号）。
- * @author ddj 2026年11月21号
- * @param markdown 计划正文
- * @returns 相对或绝对路径，未声明时 null
- */
-export function planPagePathOf(markdown: unknown): string | null {
-  const text = typeof markdown === 'string' ? markdown : ''
-  const match = PAGE_LINE.exec(text)
-  if (!match) return null
-  const raw = match[1].trim().replace(/^["'\`]+|["'\`]+$/g, '').trim()
-  return raw ? raw.replace(/\\/g, '/') : null
-}
 
 /**
  * 把计划页路径归位到工作区绝对路径（相对路径按 cwd 拼接）。

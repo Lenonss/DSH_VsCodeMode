@@ -63,6 +63,37 @@ describe('writePlanSkeleton', () => {
     expect(readFileSync(join(cwd, 'plans', 'demo', 'plan.html'), 'utf8')).toContain('第二版')
   })
 
+  it('原计划文件存在时，换 slug 只返回原页，不新建文件', async () => {
+    const cwd = workspaceOf()
+    await writePlanSkeleton({ cwd, slug: 'demo', title: '第一版' })
+    const moved = await writePlanSkeleton({ cwd, slug: 'demo-v2', title: '第二版', original: 'plans/demo/plan.html' })
+    expect(moved.ok).toBe(true)
+    expect(moved.existing).toBe(true)
+    expect(moved.pagePath).toBe('plans/demo/plan.html')
+    expect(moved.hint).toContain('不得新建')
+    expect(existsSync(join(cwd, 'plans', 'demo-v2', 'plan.html'))).toBe(false)
+    expect(readFileSync(join(cwd, 'plans', 'demo', 'plan.html'), 'utf8')).toContain('第一版')
+  })
+
+  it('原计划文件存在时，overwrite=true 也不重建原页', async () => {
+    const cwd = workspaceOf()
+    await writePlanSkeleton({ cwd, slug: 'demo', title: '第一版' })
+    const forced = await writePlanSkeleton({ cwd, slug: 'demo', title: '第二版', overwrite: true, original: 'plans/demo/plan.html' })
+    expect(forced.existing).toBe(true)
+    expect(readFileSync(join(cwd, 'plans', 'demo', 'plan.html'), 'utf8')).toContain('第一版')
+  })
+
+  it('原计划文件丢失后才允许生成新的计划页', async () => {
+    const cwd = workspaceOf()
+    await writePlanSkeleton({ cwd, slug: 'demo', title: '第一版' })
+    rmSync(join(cwd, 'plans', 'demo', 'plan.html'))
+    const renewed = await writePlanSkeleton({ cwd, slug: 'demo-v2', title: '第二版', original: 'plans/demo/plan.html' })
+    expect(renewed.ok).toBe(true)
+    expect(renewed.existing).toBeUndefined()
+    expect(renewed.pagePath).toBe('plans/demo-v2/plan.html')
+    expect(existsSync(join(cwd, 'plans', 'demo-v2', 'plan.html'))).toBe(true)
+  })
+
   it('非法 slug 被拒绝，不写任何文件', async () => {
     const cwd = workspaceOf()
     const result = await writePlanSkeleton({ cwd, slug: '../escape', title: 'x' })
