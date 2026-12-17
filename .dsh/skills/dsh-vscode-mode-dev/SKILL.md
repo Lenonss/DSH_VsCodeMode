@@ -5,7 +5,18 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-12-16 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-12-17 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-17 实录（v0.54.1 HTML 计划修改强制原地更新原计划文件；基线 v0.54.0 @ `c522c7e`，发布提交 `ef7161f`，20 文件 / +638 −41）。
+  **事实（npm 与 GH asset 的差异转移到大 chunk）**：两包 876 条文件里只剩 `lib/client.excel.js` 不同，但同为 11,384,075 B、
+  204,857 个差异字节、排序后字节多重集 SHA-256 完全相同；首个差异是 `meta.stylesheets` 键顺序（npm 先 `src/client/excel/panel.css`，
+  GH 先 `vendor/@univerjs/preset-sheets-core/lib/index.css`），仍是 publish 重跑 prepare 时 CSS Map 收集顺序不同。
+  `lib/index.js`、`lib/client.js`、`package.json`、新增 `src/htmlPlanPageGuard.ts` 与技能文档逐字节相同；跨包比较用 digest + 多重集。
+  **本轮闭环**：typecheck 0（10.61s）/ vitest 380 文件通过 +1 跳过（381）、4636 通过 / 15 跳过、41.37s / `node --test` 9/9 19.99s
+  （`npm run test` 总 63.44s）/ build 8.67s，`index.js` 1,700,493 B、`client.js` 1,160,059 B；main CI `49972557978` 绿；
+  Release `49972563398` attempt1 在 Test 挂已知抖动 `treeIndex`（expected null）与 `dapFakeAdapter`（waitFor 超时），Publish 未运行 →
+  `rerun --failed` attempt2 **全绿**（Publish 04:09Z 完成、Verify 04:16:59Z 通过，无剩余红灯）；registry `0.54.1`
+  `gitHead=ef7161f`、latest=0.54.1、fileCount 876、SRI/shasum 与 npm 实包一致（25,093,252 B）；GH asset 25,093,196 B
+  的 sha256 与 API digest 一致；实包含守卫文案、`Original plan page for revisions` 状态提示与技能原地修改规则。
 - 2026-12-16 实录（v0.53.9 修复计划页骨架注释吞掉真实引用与附件；基线 `23fe0e5`，发布提交 `fba21e6`，6 文件 / +79 −7）。
   **坑（模板注释里直写未闭合的示例标签会被 pack 当成真实元素，代价最高）**：v0.53.8 在 `templates/plan.html` 注释里写了
   `<doc-code src="src/file.ts" lines="10-20">`（无闭合），`pack.mjs` 扫描整页未跳过 HTML 注释，从注释示例一路匹配到
