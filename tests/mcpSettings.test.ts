@@ -134,13 +134,38 @@ describe('设置页骨架', () => {
   })
 
   it('keeps all six categories reachable and exposes the current category', () => {
-    for (const label of ['通用', '编辑器', '集成', 'MCP', '语言与 AI', '诊断']) {
+    for (const label of ['通用', '编辑器', '集成', 'Agent 配置', '语言服务', '诊断']) {
       const tree = render(McpSettings)
       tabButton(tree, label).props.onClick()
       const selected = render(McpSettings)
       expect(tabButton(selected, label).props['aria-current']).toBe('page')
       expect(find(selected, (node) => node.props?.id === 'vsm-settings-content')).toBeTruthy()
     }
+  })
+
+  it('Agent 配置内置 MCP、规则、AI 配置二级工具栏，语言服务不再重复放 AI 配置', async () => {
+    let tree = render(McpSettings)
+    tabButton(tree, 'Agent 配置').props.onClick()
+    tree = render(McpSettings)
+    const agent = find(tree, (node) => node.type?.name === 'AgentSettings')
+    expect(agent).toBeTruthy()
+    let agentTree = render(agent.type, agent.props)
+    expect(find(agentTree, (node) => node.props?.role === 'tablist')).toBeTruthy()
+    for (const label of ['MCP', '规则', 'AI 配置']) expect(tabButton(agentTree, label)).toBeTruthy()
+
+    tabButton(agentTree, '规则').props.onClick()
+    agentTree = render(agent.type, agent.props)
+    expect(find(agentTree, (node) => node.type?.name === 'RuleLibrary')).toBeTruthy()
+
+    tabButton(agentTree, 'AI 配置').props.onClick()
+    agentTree = render(agent.type, agent.props)
+    expect(find(agentTree, (node) => node.type?.name === 'AiSettings')).toBeTruthy()
+
+    let shell = render(McpSettings)
+    tabButton(shell, '语言服务').props.onClick()
+    shell = render(McpSettings)
+    expect(find(shell, (node) => node.type?.name === 'LspSettings')).toBeTruthy()
+    expect(find(shell, (node) => node.type?.name === 'AiSettings')).toBeUndefined()
   })
 
   it('思考强度并进通用页签，且不再单立设置段', () => {
@@ -180,8 +205,11 @@ describe('MCP 页签交给官方连接器', () => {
     render(McpSettings, props)
     await settle()
     const tree = render(McpSettings, props)
-    tabButton(tree, 'MCP').props.onClick()
-    return render(McpSettings, props)
+    tabButton(tree, 'Agent 配置').props.onClick()
+    const selected = render(McpSettings, props)
+    const agent = find(selected, (node) => node.type?.name === 'AgentSettings')
+    expect(agent).toBeTruthy()
+    return render(agent.type, agent.props)
   }
 
   it('MCP 页签渲染官方映射面板，不出现插件自己的管理子页签', async () => {

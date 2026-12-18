@@ -1,68 +1,122 @@
 /**
- * dsh-vscode-mode 规则管理共享数据契约（.mdc 规则文件，参考 Codebuddy/Cursor 规则形态）。
- * 纯类型模块：禁 node/react 导入（与 shared/mcp.ts 同约束）。
- * 作者 ddj 2026年09月03号
+ * dsh-vscode-mode 规则管理共享数据契约。
+ * 一条规则只有一个稳定 ID 和一份正文，分发范围决定它在哪些工作区生效。
+ * 纯类型与纯函数模块：禁 node/react 导入。
+ * 作者 ddj 2026年12月18号
  */
 
-/** 用户规则来源：当前 DSH_HOME 或系统用户目录的旧版 .dsh。 */
-export type UserRuleOrigin = 'current' | 'legacy'
-
-/** 规则作用域：用户规则（DSH_HOME/rules + ~/.dsh/rules）或项目规则（<工作区>/.dsh/rules）。 */
+/** 旧版规则作用域（只用于迁移旧绑定与兼容字段）。 */
 export type RuleScope = 'user' | 'project'
 
 /** 规则生效类型（由 frontmatter 推导）：总是 / 自动（globs 命中时）/ 手动（仅索引）。 */
 export type RuleType = 'always' | 'auto' | 'manual'
 
-/** 一条 .mdc 规则的元信息（列表行展示 + 注入语义所需的最小集）。 */
+/** 规则分发范围：全局生效，或只对选定工作区生效。 */
+export type RuleDistribution =
+  | { mode: 'global' }
+  | { mode: 'workspaces'; workspacePaths: string[] }
+
+/** 一条中央规则的元信息。 */
 export interface RuleInfo {
-  scope: RuleScope
-  /** 用户规则的实际来源；项目规则不设置。 */
-  origin?: UserRuleOrigin
-  /** 文件名（含 .mdc 后缀，不含路径）。 */
-  file: string
-  /** 绝对路径（host 解析，供展示与按需读取）。 */
+  id: string
+  /** 展示与导出用的规则名（含 .mdc 后缀）。 */
+  filename: string
+  /** 中央正文文件路径（按需读取用）。 */
   absPath: string
-  /** 相对提示（用户层 rules/ 或项目层 .dsh/rules/）。 */
-  relHint: string
-  /** frontmatter description（缺失为空串）。 */
   description: string
   type: RuleType
-  /** frontmatter globs 归一化列表（类型=auto 时非空）。 */
   globs: string[]
-  /** frontmatter enabled（缺省 true；false 时列表仍显示但不注入）。 */
   enabled: boolean
-  /** 文件字节数（列表排序/超大提示用）。 */
   size: number
-  /** 修改时间毫秒。 */
   mtime: number
-  /** frontmatter 解析失败文案（不注入，仅 UI 提示）。 */
+  distribution: RuleDistribution
+  createdAt: number
+  updatedAt: number
   error?: string
 }
 
-/** 一个工作区的项目规则聚合（rules.list 的 projects 项）。 */
-export interface RuleProject {
-  workspacePath: string
+/** 可用于分发的已注册工作区。 */
+export interface RuleWorkspace {
+  path: string
   title: string
+}
+
+/** 旧规则导入结果（展示给用户，不阻塞规则页）。 */
+export interface RuleMigrationInfo {
+  status: 'done' | 'failed'
+  imported: number
+  skipped: number
+  conflicts: string[]
+  warnings: string[]
+  completedAt?: number
+  error?: string
+}
+
+/** rules.list 载荷。 */
+export interface RuleListPayload {
   rules: RuleInfo[]
-  /** 工作区目录不存在或无规则目录时为 true（UI 显示空态而非报错）。 */
-  missingDir?: boolean
+  workspaces: RuleWorkspace[]
+  /** 旧快捷菜单绑定键 → 新规则 ID。 */
+  aliases: Record<string, string>
+  revision: number
+  migration: RuleMigrationInfo
 }
 
-/** 规则保存入参：content 为完整 .mdc 文本（frontmatter + 正文，host 原样写盘）。 */
+/** 规则保存入参：id 缺省为新建；content 为完整 .mdc 文本。 */
 export interface RuleSaveInput {
-  scope: RuleScope
-  /** project 必填：目标工作区绝对路径（须为 DSH 已注册 workspace）。 */
-  workspacePath?: string
-  /** 缺省 current；仅用户规则可指定 legacy。 */
-  origin?: UserRuleOrigin
-  file: string
+  id?: string
+  filename: string
   content: string
+  distribution: RuleDistribution
 }
 
-/** 规则读取/删除/开关入参公共字段。 */
+/** 规则按 ID 操作的基础入参。 */
 export interface RuleRefInput {
-  scope: RuleScope
-  workspacePath?: string
-  origin?: UserRuleOrigin
-  file: string
+  id: string
+}
+
+/** 单独修改分发范围的入参。 */
+export interface RuleAssignInput {
+  id: string
+  distribution: RuleDistribution
+}
+
+/** 文件名长度上限（含 .mdc）。 */
+export const RULE_FILENAME_MAX = 120
+const RESERVED_RULE_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+/**
+ * 归一化规则名：去首尾空白，缺少 .mdc 后缀时补上。
+ * @author ddj 2026年12月18号
+ * @param raw 用户输入
+ * @returns 归一化后的规则名
+ */
+export function normalizeRuleFilename(raw: string): string {
+  const name = String(raw ?? '').trim()
+  if (name === '') return ''
+  return /\.mdc$/i.test(name) ? name : name + '.mdc'
+}
+
+/**
+ * 校验规则名：允许中文等 Unicode 字符，拒绝路径分隔符、Windows 非法字符与保留设备名。
+ * @author ddj 2026年12月18号
+ * @param raw 用户输入（可不带后缀）
+ * @returns 错误文案；null=合法
+ */
+export function validateRuleFilename(raw: string): string | null {
+  const name = normalizeRuleFilename(raw)
+  if (name === '') return '文件名为空，请填写规则文件名'
+  if (name.length > RULE_FILENAME_MAX) return '文件名不能超过 ' + RULE_FILENAME_MAX + ' 个字符'
+  const stem = name.slice(0, -4)
+  if (stem.trim() === '' || stem === '.' || stem === '..') return '文件名不能为空'
+  if (/[\u0000-\u001f<>:"/\\|?*]/.test(name)) return '文件名不能包含 \\ / : * ? " < > | 等路径或系统保留字符'
+  if (/[. ]$/.test(stem)) return '文件名不能以点或空格结尾'
+  if (RESERVED_RULE_NAME_RE.test(name)) return '文件名是 Windows 保留设备名，请换一个名字'
+  return null
+}
+
+/** 旧绑定键：作用域 + 归一化工作区 + 小写文件名（忽略 origin）。 */
+export function legacyRuleAliasKey(input: { scope: string; workspacePath?: string; file: string }): string {
+  const workspace = (input.workspacePath ?? '').trim().replace(/\//g, '\\').replace(/\\+$/g, '').toLowerCase()
+  return input.scope + '|' + workspace + '|' + input.file.trim().toLowerCase()
 }

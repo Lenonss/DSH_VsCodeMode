@@ -15,7 +15,7 @@ import type {
 } from './types.js'
 import type { DevFormInfo } from './compat.js'
 import type { ShellIntegrationStatus, UnityListPayload, UnityProjectEntry } from './integration.js'
-import type { RuleInfo, RuleProject, RuleRefInput, RuleSaveInput } from './rules.js'
+import type { RuleAssignInput, RuleInfo, RuleListPayload, RuleRefInput, RuleSaveInput } from './rules.js'
 import type { SkillCatalog } from './skillCatalog.js'
 import type { SnippetEntry, SnippetInfo, SnippetProject, SnippetRefInput, SnippetSaveInput } from './snippets.js'
 import type { QuickMenuDoc } from './quickMenu.js'
@@ -518,6 +518,7 @@ export interface RpcRequestMap {
   'rules.list': {}
   'rules.read': RuleRefInput
   'rules.save': RuleSaveInput
+  'rules.assign': RuleAssignInput
   'rules.remove': RuleRefInput
   'rules.toggle': RuleRefInput & { enabled: boolean }
   'skills.list': { cwd?: string }
@@ -833,9 +834,10 @@ export interface RpcOkMap {
   'edrv.perf.configGet': { profileDir?: string; patchPath?: string; applied: boolean; block: string; backup?: string }
   'edrv.perf.configApply': { applied: boolean; backup: string; restart: boolean }
   'edrv.perf.configUndo': { restored: boolean; error?: string; backup?: string }
-  'rules.list': { user: RuleInfo[]; projects: RuleProject[] }
+  'rules.list': RuleListPayload
   'rules.read': { content: string }
   'rules.save': { rule: RuleInfo }
+  'rules.assign': { rule: RuleInfo }
   'rules.remove': object
   'rules.toggle': { rule: RuleInfo }
   'skills.list': SkillCatalog

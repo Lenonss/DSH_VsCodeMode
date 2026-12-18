@@ -23,6 +23,7 @@ import {
   composePrompt,
   itemStatus,
   placeColumn,
+  resolveRuleBinding,
   validateRule,
 } from '../../shared/quickMenu.js'
 import type { QuickMenuItem, QuickRect, ValidateContext } from '../../shared/quickMenu.js'
@@ -431,8 +432,10 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
     if (item.ruleMode === 'inline') {
       for (const binding of item.rules) {
         if (validateRule(binding, ctx).state !== 'ok') continue
+        const resolved = resolveRuleBinding(binding, ctx.rules)
+        if (!resolved) continue
         try {
-          inlineContents[bindingKey(binding)] = await host.readRule(binding)
+          inlineContents[bindingKey(resolved)] = await host.readRule(resolved)
         } catch {
           // 读不到正文时 composePrompt 会给出告警并跳过
         }

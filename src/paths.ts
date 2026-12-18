@@ -246,6 +246,16 @@ export function quickMenuFile(home = dshHome()): string {
   return join(home, PLUGIN_ID, 'data', 'quick-menu.json')
 }
 
+/**
+ * 中央规则库目录（用户数据：唯一正文与索引，不受缓存清理影响）。
+ * @author ddj 2026年12月18号
+ * @param home DSH home（测试可注入）
+ * @returns 中央规则库绝对路径
+ */
+export function ruleLibraryDir(home = dshHome()): string {
+  return join(home, PLUGIN_ID, 'data', 'rules')
+}
+
 /** 插件包 assets 目录（import.meta.url 派生；config.imageDir 可覆盖，见 imageDirOf）。 */
 export function assetsDirOf(moduleUrl: string): string {
   return join(dirname(fileURLToPath(moduleUrl)), '..', 'assets')

@@ -5,7 +5,7 @@
  * 覆盖四块：文档归一（含损坏/越界兜底）、树层级与工作区可见性、绑定校验、消息合成、几何布局。
  * 作者 ddj 2026年10月30号
  */
-import type { RuleInfo, RuleProject, RuleScope } from './rules.js'
+import type { RuleInfo, RuleScope, RuleWorkspace } from './rules.js'
 
 //#region 类型
 
@@ -18,17 +18,16 @@ export type RuleInjectMode = 'reference' | 'inline'
 /** 点击按钮后的动作：直接发送或只填入输入框。 */
 export type ClickAction = 'send' | 'fill'
 
-/** 一条绑定到按钮的规则引用（与 rules.* RPC 的作用域/文件契约对齐）。 */
-export interface RuleBinding {
-  /** 用户规则或项目规则。 */
+/** 旧版按作用域和文件名定位的规则绑定（只用于读取并迁移已保存的菜单）。 */
+export interface LegacyRuleBinding {
   scope: RuleScope
-  /** 项目规则所属工作区绝对路径（用户规则不设置）。 */
   workspacePath?: string
-  /** 用户规则来源（当前 DSH_HOME 或旧版 ~/.dsh），用于同名文件消歧。 */
   origin?: 'current' | 'legacy'
-  /** 规则文件名（含 .mdc 后缀）。 */
   file: string
 }
+
+/** 一条绑定到按钮的规则引用：新绑定用稳定规则 ID，旧绑定保留到迁移解析。 */
+export type RuleBinding = { ruleId: string } | LegacyRuleBinding
 
 /** 组与按钮共有的字段。 */
 export interface QuickItemBase {
@@ -112,8 +111,10 @@ export interface BindingStatus {
 
 /** 规则列表快照（rules.list 的响应子集）。 */
 export interface RuleListSnapshot {
-  user: RuleInfo[]
-  projects: RuleProject[]
+  rules: RuleInfo[]
+  workspaces: RuleWorkspace[]
+  /** 旧绑定键 → 新规则 ID。 */
+  aliases: Record<string, string>
 }
 
 /** 校验上下文：缺字段表示「尚未加载」，一律按未校验处理而非报错。 */
@@ -325,23 +326,50 @@ function normalizeWorkspaces(raw: unknown): string[] | null {
  * @returns 键
  */
 export function bindingKey(binding: RuleBinding): string {
+  if ('ruleId' in binding) return 'rule|' + binding.ruleId
   const workspace = normalizePath(binding.workspacePath ?? '')
-  return binding.scope + '|' + workspace + '|' + binding.file
+  return 'legacy|' + binding.scope + '|' + workspace + '|' + binding.file.trim().toLowerCase()
+}
+
+/** 旧绑定键与服务端迁移索引一致（小写文件名、归一化工作区）。 */
+export function legacyBindingKey(binding: LegacyRuleBinding): string {
+  const workspace = normalizePath(binding.workspacePath ?? '')
+  return binding.scope + '|' + workspace + '|' + binding.file.trim().toLowerCase()
 }
 
 /**
- * 归一化单条规则绑定（scope/file 必填，项目规则必须带工作区）。
- * @author ddj 2026年10月30号
+ * 把旧绑定解析成稳定规则 ID；找不到映射时返回 null。
+ * @author ddj 2026年12月18号
+ * @param binding 新或旧绑定
+ * @param snapshot 规则快照（含服务端迁移别名）
+ * @returns 可按 ID 读取的绑定或 null
+ */
+export function resolveRuleBinding(binding: RuleBinding, snapshot?: RuleListSnapshot): { ruleId: string } | null {
+  if ('ruleId' in binding) return binding.ruleId ? { ruleId: binding.ruleId } : null
+  const id = snapshot?.aliases?.[legacyBindingKey(binding)]
+  return id ? { ruleId: id } : null
+}
+
+/** 规则绑定的可读标签（找不到元数据时用规则名或规则 ID）。 */
+export function ruleBindingLabel(binding: RuleBinding): string {
+  return 'ruleId' in binding ? binding.ruleId : binding.file
+}
+
+/**
+ * 归一化单条规则绑定：新格式保留 ruleId，旧格式保留到迁移解析，不静默丢弃。
+ * @author ddj 2026年10月30号 / 2026年12月18号
  * @param raw 原始值
  * @returns 绑定或 null
  */
 function normalizeRule(raw: unknown): RuleBinding | null {
   const record = asRecord(raw)
   if (!record) return null
+  const ruleId = asString(record.ruleId).trim()
+  if (ruleId !== '') return { ruleId }
   const file = asString(record.file).trim()
   if (file === '') return null
   const scope: RuleScope = record.scope === 'project' ? 'project' : 'user'
-  const binding: RuleBinding = { scope, file }
+  const binding: LegacyRuleBinding = { scope, file }
   if (scope === 'project') {
     const workspacePath = asString(record.workspacePath).trim()
     if (workspacePath === '') return null
@@ -688,26 +716,27 @@ export function descendantIds(doc: QuickMenuDoc, id: string): string[] {
  * @param snapshot 规则列表快照
  * @returns 命中信息：规则元数据 / 工作区目录缺失 / 未找到
  */
-function lookupRule(binding: RuleBinding, snapshot: RuleListSnapshot): { info?: RuleInfo; missingDir?: string } {
-  if (binding.scope === 'user') {
-    const hit = snapshot.user.find((rule) => {
-      if (rule.file !== binding.file) return false
-      if (binding.origin && rule.origin !== binding.origin) return false
-      return true
-    })
-    return hit ? { info: hit } : {}
-  }
-  const wanted = normalizePath(binding.workspacePath ?? '')
-  const project = snapshot.projects.find((entry) => normalizePath(entry.workspacePath) === wanted)
-  if (!project) return {}
-  if (project.missingDir) return { missingDir: project.workspacePath }
-  const hit = project.rules.find((rule) => rule.file === binding.file)
-  return hit ? { info: hit } : {}
+function lookupRule(binding: RuleBinding, snapshot: RuleListSnapshot): { info?: RuleInfo } {
+  const resolved = resolveRuleBinding(binding, snapshot)
+  if (!resolved) return {}
+  const info = snapshot.rules.find((rule) => rule.id === resolved.ruleId)
+  return info ? { info } : {}
+}
+
+/** 规则的分发目标是否覆盖当前 cwd（工作区路径本身或其中的子目录）。 */
+export function ruleCoversCwd(rule: RuleInfo, cwd?: string): boolean {
+  if (rule.distribution.mode === 'global') return true
+  const current = normalizePath(cwd ?? '')
+  if (current === '') return false
+  return rule.distribution.workspacePaths.some((workspace) => {
+    const wanted = normalizePath(workspace)
+    return wanted !== '' && (current === wanted || current.startsWith(wanted + '\\'))
+  })
 }
 
 /**
- * 校验一条规则绑定（文件缺失/停用/自身报错/跨工作区）。
- * @author ddj 2026年10月30号
+ * 校验一条规则绑定（规则缺失/停用/解析失败/不在当前工作区分发范围）。
+ * @author ddj 2026年10月30号 / 2026年12月18号
  * @param binding 规则绑定
  * @param ctx 校验上下文
  * @returns 绑定状态
@@ -715,20 +744,12 @@ function lookupRule(binding: RuleBinding, snapshot: RuleListSnapshot): { info?: 
 export function validateRule(binding: RuleBinding, ctx: ValidateContext): BindingStatus {
   if (!ctx.rules) return { state: 'unknown', reason: '未校验（规则列表未加载）' }
   const found = lookupRule(binding, ctx.rules)
-  if (found.missingDir) {
-    return { state: 'error', reason: '工作区规则目录不存在：' + found.missingDir + '\\.dsh\\rules' }
-  }
-  if (!found.info) {
-    return { state: 'error', reason: '规则文件不存在或已移除：' + binding.file }
-  }
+  const label = found.info?.filename ?? ruleBindingLabel(binding)
+  if (!found.info) return { state: 'error', reason: '规则不存在或已移除：' + label }
   if (found.info.error) return { state: 'error', reason: '规则解析失败：' + found.info.error }
-  if (!found.info.enabled) return { state: 'warn', reason: '规则已停用，不会生效：' + binding.file }
-  if (binding.scope === 'project') {
-    const wanted = normalizePath(binding.workspacePath ?? '')
-    const current = normalizePath(ctx.cwd ?? '')
-    if (current !== '' && wanted !== current) {
-      return { state: 'warn', reason: '规则来自其他工作区，发送时会跳过：' + binding.file }
-    }
+  if (!found.info.enabled) return { state: 'warn', reason: '规则已停用，不会生效：' + label }
+  if (!ruleCoversCwd(found.info, ctx.cwd)) {
+    return { state: 'warn', reason: '规则未分发到当前工作区，发送时会跳过：' + label }
   }
   return { state: 'ok' }
 }
@@ -804,7 +825,11 @@ export function validateItem(draft: QuickMenuItem, doc: QuickMenuDoc): ItemStatu
       if (!QUICK_MENU_SKILL_RE.test(name)) status.errors.push('技能名不合法：' + name)
     }
     for (const binding of draft.rules) {
-      if (binding.scope === 'project' && !binding.workspacePath) status.errors.push('项目规则缺少工作区：' + binding.file)
+      if ('ruleId' in binding) {
+        if (binding.ruleId === '') status.errors.push('规则绑定缺少规则 ID')
+      } else if (binding.scope === 'project' && !binding.workspacePath) {
+        status.errors.push('项目规则缺少工作区：' + binding.file)
+      }
     }
   }
   return status
@@ -848,11 +873,11 @@ function pickRules(item: QuickButton, ctx: ComposeContext, warnings: string[]): 
   for (const binding of item.rules) {
     const result = validateRule(binding, ctx)
     if (result.state !== 'ok') {
-      warnings.push(result.reason ?? ('规则不可用：' + binding.file))
+      warnings.push(result.reason ?? ('规则不可用：' + ruleBindingLabel(binding)))
       continue
     }
     const found = ctx.rules ? lookupRule(binding, ctx.rules) : {}
-    if (found.info) out.push({ info: found.info })
+    if (found.info && !out.some((entry) => entry.info.id === found.info!.id)) out.push({ info: found.info })
   }
   return out
 }
@@ -865,7 +890,7 @@ function pickRules(item: QuickButton, ctx: ComposeContext, warnings: string[]): 
  */
 function buildRuleRefs(rules: Array<{ info: RuleInfo }>): string {
   if (rules.length === 0) return ''
-  const lines = rules.map((rule) => '- ' + rule.info.file + '（绝对路径：' + rule.info.absPath + '）')
+  const lines = rules.map((rule) => '- ' + rule.info.filename + '（绝对路径：' + rule.info.absPath + '）')
   return '---\n引用的规则：\n' + lines.join('\n') + '\n（需要时按需读取上述规则文件）'
 }
 
@@ -883,13 +908,13 @@ function buildInline(item: QuickButton, rules: Array<{ info: RuleInfo }>, ctx: C
   const contents = ctx.inlineContents ?? {}
   const blocks: string[] = []
   for (const rule of rules) {
-    const key = bindingKey({ scope: rule.info.scope, file: rule.info.file, workspacePath: rule.info.scope === 'project' ? ctx.cwd : undefined })
+    const key = bindingKey({ ruleId: rule.info.id })
     const raw = contents[key]
     if (typeof raw !== 'string' || raw.trim() === '') {
-      warnings.push('未能读取规则正文，已跳过内联：' + rule.info.file)
+      warnings.push('未能读取规则正文，已跳过内联：' + rule.info.filename)
       continue
     }
-    blocks.push('### ' + rule.info.file + '\n' + cutText(raw, QUICK_MENU_RULE_CAP))
+    blocks.push('### ' + rule.info.filename + '\n' + cutText(raw, QUICK_MENU_RULE_CAP))
   }
   if (blocks.length === 0) return ''
   return '## 已绑定规则（节选）\n\n' + blocks.join('\n\n')
@@ -926,7 +951,7 @@ export function composePrompt(item: QuickButton, ctx: ComposeContext): { text: s
     workspace: ctx.cwd ?? '',
     selection: ctx.selection ?? '',
     date: ctx.date ?? '',
-    rules: rules.map((rule) => rule.info.file).join('、'),
+    rules: rules.map((rule) => rule.info.filename).join('、'),
     skills: tokens,
   })
   const blocks: string[] = []

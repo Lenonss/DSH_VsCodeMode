@@ -369,7 +369,7 @@ export async function apply(ctx: any): Promise<void> {
   const loadRules = async (): Promise<RuleListSnapshot> => {
     const result = await rpc('rules.list', {})
     if (!result.ok) throw new Error(result.error)
-    return { user: result.user, projects: result.projects }
+    return { rules: result.rules, workspaces: result.workspaces, aliases: result.aliases }
   }
 
   /**
@@ -478,12 +478,8 @@ export async function apply(ctx: any): Promise<void> {
     },
     skillCatalog: loadSkillCatalog,
     readRule: async (binding) => {
-      const result = await rpc('rules.read', {
-        scope: binding.scope,
-        file: binding.file,
-        ...(binding.workspacePath ? { workspacePath: binding.workspacePath } : {}),
-        ...(binding.origin ? { origin: binding.origin } : {}),
-      })
+      if (!('ruleId' in binding)) throw new Error('旧规则绑定尚未解析为规则 ID')
+      const result = await rpc('rules.read', { id: binding.ruleId })
       if (!result.ok) throw new Error(result.error)
       return result.content
     },
@@ -882,8 +878,8 @@ export async function apply(ctx: any): Promise<void> {
   registerSlotSafely(ctx, { name: 'conversation.session.header.utilities', id: 'edrv-perf-size', order: 89, label: () => t('slot.sessionSize') },
     (props: unknown) => React.createElement(PerfSizeBadge, Object.assign({}, props, { sessions })))
 
-  // 设置页中的 VSCodeMode 专属页签，MCP 管理作为该页签的内部子 Tab；
-  // 官方接管后同一个页签渲染映射面板（官方连接器入口 + 只读状态）。
+  // 设置页中的 VSCodeMode 专属页签：Agent 配置内置 MCP / 规则 / AI 配置二级工具栏；
+  // MCP 保留官方连接器入口与只读状态，规则与侧边栏共用中央规则库界面。
   registerSlotSafely(ctx, {
     name: 'settings.section',
     id: 'vscode-mode',
@@ -892,6 +888,7 @@ export async function apply(ctx: any): Promise<void> {
   }, (ownerProps: unknown) => React.createElement(SettingsContext.Provider, { value: bridge.scope() }, React.createElement(McpSettings, {
     openerRegistry: registry,
     getMcpSession: () => readSessionScope(ctx).sessionId,
+    getCurrentWorkspacePath: () => readSessionScope(ctx).cwd,
     // 快捷键统一走 DSH 官方配置：通用页只提供「打开官方快捷键配置」入口。
     // 服务运行时探测（自愈）：旧版 DSH 无该服务时按钮给出手动打开方式。
     getShortcuts: () => detectShortcuts(ctx),

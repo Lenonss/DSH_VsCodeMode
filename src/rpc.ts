@@ -41,7 +41,7 @@ import { newSearcher } from './search/orchestrator.js'
 import type { ContentSearcher } from './search/content.js'
 import { newContentSearcher } from './search/content.js'
 import { restoreFile, revertCall, revertHunk, revertHunks, type Result } from './revert.js'
-import { rulesList, rulesRead, rulesRemove, rulesSave, rulesToggle } from './rules.js'
+import { rulesAssign, rulesList, rulesRead, rulesRemove, rulesSave, rulesToggle } from './rules.js'
 import { listSkillCatalog } from './skillCatalog.js'
 import { isSnippetFilePath, snippetsEntries, snippetsList, snippetsRead, snippetsRemove, snippetsSave } from './snippets.js'
 import { patchLauncher, readQuickMenu, saveQuickMenu } from './quickMenu.js'
@@ -1857,6 +1857,13 @@ export function buildHandlers(
         return { ok: true, ...(await rulesList(ctx)) }
       } catch (error) {
         return { ok: false, error: '读取规则失败：' + String(error) }
+      }
+    },
+    'rules.assign': async (args) => {
+      try {
+        return { ok: true, rule: await rulesAssign(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '修改规则分发范围失败：' + String(error) }
       }
     },
     'rules.read': async (args) => {

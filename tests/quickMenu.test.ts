@@ -22,20 +22,21 @@ import {
   validateRule,
   validateSkill,
 } from '../src/shared/quickMenu.js'
-import type { QuickButton, QuickMenuDoc, RuleInfo, RuleProject } from '../src/shared/quickMenu.js'
+import type { QuickButton, QuickMenuDoc, RuleListSnapshot } from '../src/shared/quickMenu.js'
+import type { RuleDistribution, RuleInfo } from '../src/shared/rules.js'
 
-/** 构造一条规则元信息（只覆盖断言需要的字段）。 */
-function rule(file: string, extra: Partial<RuleInfo> = {}): RuleInfo {
+/** 构造一条中央规则（默认全局生效）。 */
+function rule(id: string, file: string, extra: Partial<RuleInfo> = {}): RuleInfo {
   return {
-    scope: 'user', file, absPath: 'C:\\Users\\1\\.dsh\\rules\\' + file, relHint: 'rules/' + file,
-    description: '', type: 'always', globs: [], enabled: true, size: 10, mtime: 1, ...extra,
+    id, filename: file, absPath: 'C:\\Users\\1\\.dsh\\dsh-vscode-mode\\data\\rules\\files\\' + id + '.mdc',
+    description: '', type: 'always', globs: [], enabled: true, size: 10, mtime: 1,
+    distribution: { mode: 'global' }, createdAt: 1, updatedAt: 1, ...extra,
   }
 }
 
-/** 构造一个项目规则聚合。 */
-function project(path: string, rules: RuleInfo[], missingDir = false): RuleProject {
-  return { workspacePath: path, title: path, rules, missingDir }
-}
+const PROJECT_A = 'D:\\proj\\a'
+const PROJECT_B = 'D:\\proj\\b'
+const scoped = (paths: string[]): RuleDistribution => ({ mode: 'workspaces', workspacePaths: paths })
 
 /** 构造一个按钮项（默认顶层、全部工作区）。 */
 function button(id: string, extra: Partial<QuickButton> = {}): QuickButton {
@@ -193,40 +194,51 @@ describe('tree helpers', () => {
 })
 
 describe('binding validation', () => {
-  const snapshot = {
-    user: [rule('ok.mdc'), rule('off.mdc', { enabled: false }), rule('bad.mdc', { error: 'frontmatter 非法' }), rule('legacy.mdc', { origin: 'legacy' as const })],
-    projects: [
-      project('D:\\proj\\a', [rule('proj.mdc', { scope: 'project' as const })]),
-      project('D:\\proj\\gone', [], true),
+  const snapshot: RuleListSnapshot = {
+    rules: [
+      rule('r-ok', 'ok.mdc'),
+      rule('r-off', 'off.mdc', { enabled: false }),
+      rule('r-bad', 'bad.mdc', { error: 'frontmatter 非法' }),
+      rule('r-proj', 'proj.mdc', { distribution: scoped([PROJECT_A]) }),
     ],
+    workspaces: [{ path: PROJECT_A, title: '项目A' }, { path: PROJECT_B, title: '项目B' }],
+    aliases: {
+      'user||ok.mdc': 'r-ok',
+      'user||off.mdc': 'r-off',
+      'user||bad.mdc': 'r-bad',
+      'project|d:\\proj\\a|proj.mdc': 'r-proj',
+    },
   }
-  const ctx = { rules: snapshot, cwd: 'D:\\proj\\a', skillNames: ['frontend-design'] }
+  const ctx = { rules: snapshot, cwd: PROJECT_A, skillNames: ['frontend-design'] }
 
-  it('passes for an existing enabled rule', () => {
+  it('passes for an existing enabled global rule by ID', () => {
+    expect(validateRule({ ruleId: 'r-ok' }, ctx).state).toBe('ok')
+    expect(validateRule({ ruleId: 'r-ok' }, { ...ctx, cwd: undefined }).state).toBe('ok')
+  })
+  it('resolves a legacy binding through migration aliases', () => {
     expect(validateRule({ scope: 'user', file: 'ok.mdc' }, ctx).state).toBe('ok')
+    expect(validateRule({ scope: 'project', workspacePath: PROJECT_A, file: 'proj.mdc' }, ctx).state).toBe('ok')
   })
   it('reports missing, disabled and broken rules', () => {
-    expect(validateRule({ scope: 'user', file: 'gone.mdc' }, ctx).reason).toContain('不存在或已移除')
-    expect(validateRule({ scope: 'user', file: 'off.mdc' }, ctx).state).toBe('warn')
-    expect(validateRule({ scope: 'user', file: 'bad.mdc' }, ctx).reason).toContain('解析失败')
+    expect(validateRule({ ruleId: 'r-gone' }, ctx).reason).toContain('不存在或已移除')
+    expect(validateRule({ scope: 'user', file: 'gone.mdc' }, ctx).state).toBe('error')
+    expect(validateRule({ ruleId: 'r-off' }, ctx).state).toBe('warn')
+    expect(validateRule({ ruleId: 'r-bad' }, ctx).reason).toContain('解析失败')
   })
-  it('reports missing project rule directory', () => {
-    const status = validateRule({ scope: 'project', workspacePath: 'D:\\proj\\gone', file: 'x.mdc' }, ctx)
-    expect(status.state).toBe('error')
-    expect(status.reason).toContain('目录不存在')
-  })
-  it('warns on rules from another workspace', () => {
-    const status = validateRule({ scope: 'project', workspacePath: 'D:\\proj\\a', file: 'proj.mdc' }, { ...ctx, cwd: 'D:\\proj\\a' })
-    expect(status.state, JSON.stringify(status)).toBe('ok')
-    const other = validateRule({ scope: 'project', workspacePath: 'D:\\proj\\a', file: 'proj.mdc' }, { ...ctx, cwd: 'D:\\proj\\b' })
+  it('warns when a workspace rule is outside the current distribution range', () => {
+    expect(validateRule({ ruleId: 'r-proj' }, ctx).state).toBe('ok')
+    expect(validateRule({ ruleId: 'r-proj' }, { ...ctx, cwd: PROJECT_A + '\\src' }).state).toBe('ok')
+    const other = validateRule({ ruleId: 'r-proj' }, { ...ctx, cwd: PROJECT_B })
     expect(other.state).toBe('warn')
-  })
-  it('reports a project rule that does not exist', () => {
-    const status = validateRule({ scope: 'project', workspacePath: 'D:\\proj\\a', file: 'ghost.mdc' }, ctx)
-    expect(status.state).toBe('error')
+    expect(other.reason).toContain('未分发到当前工作区')
+    expect(validateRule({ ruleId: 'r-proj' }, { ...ctx, cwd: undefined }).state).toBe('warn')
   })
   it('returns unknown when the rule snapshot is absent', () => {
-    expect(validateRule({ scope: 'user', file: 'ok.mdc' }, {}).state).toBe('unknown')
+    expect(validateRule({ ruleId: 'r-ok' }, {}).state).toBe('unknown')
+  })
+  it('keeps new and legacy bindings through normalizeDoc and dedupes by key', () => {
+    const doc = normalizeDoc({ items: [{ id: 'b', type: 'button', name: 'b', rules: [{ ruleId: 'r-ok' }, { ruleId: 'r-ok' }, { scope: 'user', file: 'old.mdc' }] }] })
+    expect((doc.items[0] as QuickButton).rules).toEqual([{ ruleId: 'r-ok' }, { scope: 'user', file: 'old.mdc' }])
   })
   it('validates skills by session visibility', () => {
     expect(validateSkill('frontend-design', ctx).state).toBe('ok')
@@ -234,7 +246,7 @@ describe('binding validation', () => {
     expect(validateSkill('ghost', { skillNames: null }).state).toBe('unknown')
   })
   it('aggregates item status', () => {
-    const status = itemStatus(button('b', { rules: [{ scope: 'user', file: 'gone.mdc' }], skills: ['ghost'] }), ctx)
+    const status = itemStatus(button('b', { rules: [{ ruleId: 'r-gone' }], skills: ['ghost'] }), ctx)
     expect(status.errors.length).toBe(1)
     expect(status.warnings.length).toBe(1)
   })
@@ -262,39 +274,53 @@ describe('validateItem', () => {
 })
 
 describe('composePrompt', () => {
-  const snapshot = {
-    user: [rule('style.mdc')],
-    projects: [project('D:\\proj\\a', [rule('proj.mdc', { scope: 'project' as const })])],
+  const snapshot: RuleListSnapshot = {
+    rules: [
+      rule('r-style', 'style.mdc'),
+      rule('r-proj', 'proj.mdc', { distribution: scoped([PROJECT_A]) }),
+    ],
+    workspaces: [{ path: PROJECT_A, title: '项目A' }],
+    aliases: { 'user||style.mdc': 'r-style', 'project|d:\\proj\\a|proj.mdc': 'r-proj' },
   }
-  const ctx = { rules: snapshot, cwd: 'D:\\proj\\a', skillNames: ['frontend-design'], date: '2026-10-30' }
+  const ctx = { rules: snapshot, cwd: PROJECT_A, skillNames: ['frontend-design'], date: '2026-10-30' }
 
   it('appends skill tokens on their own line', () => {
     const { text } = composePrompt(button('b', { prompt: '审查 {{workspace}}', skills: ['frontend-design'] }), ctx)
     expect(text).toContain('审查 D:\\proj\\a')
     expect(text.split('\n').some((line) => line === '/frontend-design')).toBe(true)
   })
-  it('adds rule references with absolute paths', () => {
-    const { text } = composePrompt(button('b', { rules: [{ scope: 'user', file: 'style.mdc' }] }), ctx)
+  it('adds rule references with absolute paths and dedupes repeated IDs', () => {
+    const { text } = composePrompt(button('b', { rules: [{ ruleId: 'r-style' }, { ruleId: 'r-style' }] }), ctx)
     expect(text).toContain('引用的规则')
-    expect(text).toContain('C:\\Users\\1\\.dsh\\rules\\style.mdc')
+    expect(text).toContain('style.mdc')
+    expect(text.match(/^- style\.mdc/gm)).toHaveLength(1)
+  })
+  it('accepts an old binding when migration alias maps it and filters by distribution', () => {
+    const { text, warnings } = composePrompt(button('b', { rules: [{ scope: 'user', file: 'style.mdc' }, { ruleId: 'r-proj' }] }), ctx)
+    expect(warnings).toEqual([])
+    expect(text).toContain('style.mdc')
+    expect(text).toContain('proj.mdc')
+    const other = composePrompt(button('b', { rules: [{ ruleId: 'r-proj' }] }), { ...ctx, cwd: PROJECT_B })
+    expect(other.text).not.toContain('proj.mdc')
+    expect(other.warnings.join()).toContain('未分发到当前工作区')
   })
   it('skips invalid bindings and collects warnings', () => {
-    const { text, warnings } = composePrompt(button('b', { rules: [{ scope: 'user', file: 'gone.mdc' }], skills: ['ghost'] }), ctx)
+    const { text, warnings } = composePrompt(button('b', { rules: [{ ruleId: 'r-gone' }], skills: ['ghost'] }), ctx)
     expect(warnings.length).toBe(2)
-    expect(text).not.toContain('gone.mdc')
+    expect(text).not.toContain('r-gone')
   })
-  it('inlines rule bodies and truncates them', () => {
-    const key = bindingKey({ scope: 'user', file: 'style.mdc' })
+  it('inlines rule bodies by ID and truncates them', () => {
+    const key = bindingKey({ ruleId: 'r-style' })
     const long = 'A'.repeat(9000)
     const { text } = composePrompt(
-      button('b', { rules: [{ scope: 'user', file: 'style.mdc' }], ruleMode: 'inline' }),
+      button('b', { rules: [{ ruleId: 'r-style' }], ruleMode: 'inline' }),
       { ...ctx, inlineContents: { [key]: long } },
     )
     expect(text).toContain('已绑定规则（节选）')
     expect(text).toContain('…')
   })
   it('warns when inline body is unavailable', () => {
-    const { warnings } = composePrompt(button('b', { rules: [{ scope: 'user', file: 'style.mdc' }], ruleMode: 'inline' }), ctx)
+    const { warnings } = composePrompt(button('b', { rules: [{ ruleId: 'r-style' }], ruleMode: 'inline' }), ctx)
     expect(warnings.join()).toContain('未能读取规则正文')
   })
 })

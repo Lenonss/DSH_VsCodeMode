@@ -1,9 +1,9 @@
 // @ts-nocheck
 /**
- * dsh-vscode-mode client — VSCodeMode 设置区：通用 / 编辑器 / 集成 / MCP / 语言与 AI / 诊断。
+ * dsh-vscode-mode client — VSCodeMode 设置区：通用 / 编辑器 / 集成 / Agent 配置 / 语言服务 / 诊断。
  * （快捷键统一由 DSH 官方快捷键机制管理：通用页只提供「打开官方快捷键配置」跳转入口。）
- * MCP 页签自 0.2.3-alpha.3 起只渲染官方连接器映射：插件不再自建 MCP 配置界面。
- * 作者 ddj 2026年08月22号 / 2026年08月26号 / 2026年08月27号 / 2026年11月30号
+ * 「Agent 配置」内置 MCP / 规则 / AI 配置二级工具栏；MCP 只渲染官方连接器映射。
+ * 作者 ddj 2026年08月22号 / 2026年08月26号 / 2026年08月27号 / 2026年11月30号 / 2026年12月18号
  */
 import React from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -20,12 +20,12 @@ import { DEFAULT_NATIVE_CSV } from '../../shared/nativeOpen.js'
 import { LspSettings } from './LspSettings.js'
 import { PerfSettings } from './PerfSettings.js'
 import { IntegrationSettings } from './IntegrationSettings.js'
-import { AiSettings } from './AiSettings.js'
 import { ModeSettings } from './ModeSettings.js'
 import { ThinkingLevelSettings } from './ThinkingLevelSettings.js'
 import { IconTabGeneral, IconTabEditor, IconTabIntegration, IconTabMcp, IconTabLanguage, IconTabDiag } from './icons.js'
 import { UniverCacheSettings } from '../univer/UniverCacheSettings.js'
 import { OfficialMcpPanel } from './OfficialMcpPanel.js'
+import { AgentSettings } from './AgentSettings.js'
 
 
 /** 通用设置的分组 id（页面按页签只渲染自己那几组）。 */
@@ -36,8 +36,8 @@ const SETTINGS_TABS = [
   { id: 'general', label: '通用', icon: IconTabGeneral },
   { id: 'editor', label: '编辑器', icon: IconTabEditor },
   { id: 'integrations', label: '集成', icon: IconTabIntegration },
-  { id: 'mcp', label: 'MCP', icon: IconTabMcp },
-  { id: 'language', label: '语言与 AI', icon: IconTabLanguage },
+  { id: 'agent', label: 'Agent 配置', icon: IconTabMcp },
+  { id: 'language', label: '语言服务', icon: IconTabLanguage },
   { id: 'diag', label: '诊断', icon: IconTabDiag },
 ]
 
@@ -476,7 +476,7 @@ function SvnSettingsSection() {
   )
 }
 
-/** @public @author ddj 2026年10月08号 / 2026年11月30号 @param props Settings integrations. @returns 设置页六个页签；MCP 页签渲染官方连接器映射。 */
+/** @public @author ddj 2026年10月08号 / 2026年11月30号 / 2026年12月18号 @param props Settings integrations. @returns 设置页六个页签；Agent 配置内分 MCP、规则与 AI 配置。 */
 export function McpSettings(props) {
   const openerRegistry = props?.openerRegistry ?? { list: () => [] }
   const getShortcuts = props?.getShortcuts ?? (() => null)
@@ -499,15 +499,16 @@ export function McpSettings(props) {
     React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['fileopen', 'shortcuts'] }))
   else if (tab === 'editor') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['editor', 'native', 'interaction', 'capture'] })
   else if (tab === 'integrations') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install', 'svn', 'integration'] })
-  else if (tab === 'mcp') body = officialBody(props, official)
-  else if (tab === 'language') body = React.createElement(React.Fragment, null,
-    React.createElement(LspSettings, null),
-    React.createElement(AiSettings, null))
+  else if (tab === 'agent') body = React.createElement(AgentSettings, {
+    mcp: officialBody(props, official),
+    currentWorkspacePath: props?.getCurrentWorkspacePath?.() ?? null,
+  })
+  else if (tab === 'language') body = React.createElement(LspSettings, null)
   else body = React.createElement(React.Fragment, null,
     React.createElement(PerfSettings, null),
     React.createElement(UniverCacheSettings, { getSession: props?.getMcpSession ?? (() => undefined) }))
-  return React.createElement('section', { className: 'vsm-mcp-page' },
-    React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、新对话模式与系统集成。'))),
+  return React.createElement('section', { className: 'vsm-mcp-page' + (tab === 'agent' ? ' is-agent' : '') },
+    React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、Agent 能力与系统集成。'))),
     React.createElement('nav', { className: 'vsm-mcp-tabs', 'aria-label': 'VSCodeMode 设置分类' },
       SETTINGS_TABS.map((item) => React.createElement('button', {
         key: item.id,

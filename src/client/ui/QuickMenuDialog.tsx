@@ -26,6 +26,9 @@ import {
   itemStatus,
   normalizePath,
   parseDoc,
+  resolveRuleBinding,
+  ruleBindingLabel,
+  ruleCoversCwd,
   serializeDoc,
   validateItem,
   validateRule,
@@ -45,12 +48,14 @@ import type {
 } from '../../shared/quickMenu.js'
 import { groupSkills } from '../../shared/skillCatalog.js'
 import type { SkillCatalog, SkillInfo } from '../../shared/skillCatalog.js'
+import type { RuleInfo } from '../../shared/rules.js'
 
 /** 表单项候选（规则下拉的展示与状态）。 */
 interface RuleChoice {
   binding: RuleBinding
   label: string
   hint: string
+  group: 'global' | 'workspace'
 }
 
 /** 类型分段的可选值。 */
@@ -176,28 +181,30 @@ function ruleOption(choice: RuleChoice, ctx: ValidateContext): PickOption {
  */
 function ruleGroups(choices: RuleChoice[], selected: RuleBinding[], ctx: ValidateContext): PickGroup[] {
   const known = new Set(choices.map((choice) => bindingKey(choice.binding)))
-  const user = choices.filter((choice) => choice.binding.scope === 'user')
-  const project = choices.filter((choice) => choice.binding.scope === 'project')
+  const global = choices.filter((choice) => choice.group === 'global')
+  const workspace = choices.filter((choice) => choice.group === 'workspace')
   const groups: PickGroup[] = []
 
-  if (user.length > 0) {
-    groups.push({ key: 'user', label: '用户规则', options: user.map((choice) => ruleOption(choice, ctx)) })
+  if (global.length > 0) {
+    groups.push({ key: 'global', label: '全局规则', options: global.map((choice) => ruleOption(choice, ctx)) })
   }
-  if (project.length > 0) {
-    groups.push({ key: 'project', label: '当前工作区规则', options: project.map((choice) => ruleOption(choice, ctx)) })
+  if (workspace.length > 0) {
+    groups.push({ key: 'workspace', label: '当前工作区规则', options: workspace.map((choice) => ruleOption(choice, ctx)) })
   }
 
-  const extra = selected.filter((binding) => !known.has(bindingKey(binding)))
-  if (extra.length > 0) {
+  const extras = selected.map((binding) => ({ binding, effective: resolveRuleBinding(binding, ctx.rules) ?? binding }))
+    .filter((entry) => !known.has(bindingKey(entry.effective)))
+  if (extras.length > 0) {
     groups.push({
       key: 'bound',
-      label: '已绑定（规则已不存在）',
-      options: extra.map((binding) => {
+      label: '已绑定（当前不可用）',
+      options: extras.map(({ binding, effective }) => {
         const status = validateRule(binding, ctx)
+        const info = ctx.rules?.rules.find((rule) => 'ruleId' in effective && rule.id === effective.ruleId)
         return {
-          key: bindingKey(binding),
-          label: binding.file,
-          hint: binding.scope === 'user' ? '用户规则' : '项目规则',
+          key: bindingKey(effective),
+          label: info?.filename ?? ruleBindingLabel(binding),
+          hint: info ? (info.distribution.mode === 'global' ? '全局规则' : '工作区规则') : '规则不存在',
           state: status.state === 'warn' ? 'warn' : 'error',
           reason: status.reason ?? '候选里没有该规则，可取消绑定',
         }
@@ -275,24 +282,15 @@ function groupChoices(doc: QuickMenuDoc, selfId: string): Array<{ id: string; la
  */
 function ruleChoices(snapshot: RuleListSnapshot | null, cwd?: string): RuleChoice[] {
   if (!snapshot) return []
-  const out: RuleChoice[] = []
-  for (const info of snapshot.user) {
-    const binding: RuleBinding = { scope: 'user', file: info.file }
-    if (info.origin) binding.origin = info.origin
-    out.push({ binding, label: info.file, hint: '用户规则 · ' + (info.type === 'always' ? '总是生效' : info.type === 'auto' ? '按 globs' : '手动') })
-  }
-  const wanted = normalizePath(cwd ?? '')
-  for (const project of snapshot.projects) {
-    if (wanted !== '' && normalizePath(project.workspacePath) !== wanted) continue
-    for (const info of project.rules) {
-      out.push({
-        binding: { scope: 'project', workspacePath: project.workspacePath, file: info.file },
-        label: info.file,
-        hint: '项目规则 · ' + project.title,
-      })
-    }
-  }
-  return out
+  const typeText = (type: RuleInfo['type']): string => type === 'always' ? '总是生效' : type === 'auto' ? '按 globs' : '手动'
+  return snapshot.rules
+    .filter((info) => ruleCoversCwd(info, cwd))
+    .map((info) => ({
+      binding: { ruleId: info.id } as RuleBinding,
+      label: info.filename,
+      hint: (info.distribution.mode === 'global' ? '全局规则 · ' : '工作区规则 · ') + typeText(info.type),
+      group: info.distribution.mode === 'global' ? 'global' as const : 'workspace' as const,
+    }))
 }
 
 /** 分组区块的属性。 */
@@ -369,6 +367,18 @@ export function QuickItemDialog(props: QuickItemDialogProps) {
       ])
       if (!alive) return
       setSnapshot(loadedRules)
+      if (loadedRules) {
+        setRules((current) => {
+          const migrated = current.map((binding) => resolveRuleBinding(binding, loadedRules) ?? binding)
+          const seen = new Set<string>()
+          return migrated.filter((binding) => {
+            const key = bindingKey(binding)
+            if (seen.has(key)) return false
+            seen.add(key)
+            return true
+          })
+        })
+      }
       setSkillNames(loadedSkills)
       setCatalog(loadedCatalog)
     })()
@@ -389,6 +399,7 @@ export function QuickItemDialog(props: QuickItemDialogProps) {
   const skillPick = skillGroups(catalog, skillNames, skills, ctx)
   const rulePick = ruleGroups(choices, rules, ctx)
   const ruleByKey = new Map(choices.map((choice) => [bindingKey(choice.binding), choice.binding]))
+  const effectiveRuleKey = (binding: RuleBinding): string => bindingKey(resolveRuleBinding(binding, snapshot ?? undefined) ?? binding)
 
   /**
    * 切换技能绑定。
@@ -407,8 +418,8 @@ export function QuickItemDialog(props: QuickItemDialogProps) {
   function toggleRuleKey(key: string): void {
     const binding = ruleByKey.get(key)
     setRules((current) => {
-      if (current.some((entry) => bindingKey(entry) === key)) {
-        return current.filter((entry) => bindingKey(entry) !== key)
+      if (current.some((entry) => effectiveRuleKey(entry) === key)) {
+        return current.filter((entry) => effectiveRuleKey(entry) !== key)
       }
       return binding ? current.concat(binding) : current
     })
@@ -577,9 +588,9 @@ export function QuickItemDialog(props: QuickItemDialogProps) {
       React.createElement(PickMulti, {
         buttonId: 'edrv-qm-pick-rules',
         groups: rulePick,
-        selected: rules.map((binding) => bindingKey(binding)),
+        selected: rules.map((binding) => effectiveRuleKey(binding)),
         unit: '条规则',
-        emptyText: '没有可选规则（可在规则面板新建 .mdc 规则）',
+        emptyText: '没有适用当前工作区的规则（可在 Agent 配置 → 规则中新建）',
         onToggle: toggleRuleKey,
       }))
   }
