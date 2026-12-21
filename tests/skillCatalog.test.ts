@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { groupSkills, SKILL_SOURCE_LABEL } from '../src/shared/skillCatalog.js'
 import { listSkillCatalog, projectRootOf, skillRootsOf } from '../src/skillCatalog.js'
-import type { SkillInfo } from '../src/shared/skillCatalog.js'
+import type { SkillInfo, SkillSource } from '../src/shared/skillCatalog.js'
 
 /** 归一化路径分隔符（CI 在 ubuntu 跑，禁止硬编码 Windows 反斜杠）。 */
 const norm = (value: string): string => value.replace(/\\/g, '/')
@@ -52,7 +52,7 @@ async function makeTree(files: Record<string, string>): Promise<{ dir: string; c
  * @param source 来源
  * @returns 技能元信息
  */
-function info(name: string, source: 'user' | 'project'): SkillInfo {
+function info(name: string, source: SkillSource = 'user'): SkillInfo {
   return { name, description: '描述 ' + name, path: '/x/' + name, source }
 }
 
@@ -74,6 +74,17 @@ describe('groupSkills', () => {
     const groups = groupSkills({ user: [info('alpha', 'user')], project: [info('gamma', 'project')] })
     expect(groups.map((group) => group.key)).toEqual(['user', 'project'])
     expect(groups.map((group) => group.label)).toEqual(['全局技能', '当前工作区技能'])
+  })
+
+  it('托管技能作为独立分组排在最前，旧快照缺 managed 字段仍可用', () => {
+    const groups = groupSkills({
+      managed: [info('managed-one', 'managed')],
+      user: [info('alpha', 'user')],
+      project: [info('gamma', 'project')],
+    })
+    expect(groups.map((group) => group.key)).toEqual(['managed', 'user', 'project'])
+    expect(groups[0].label).toBe(SKILL_SOURCE_LABEL.managed)
+    expect(groups[0].skills[0].source).toBe('managed')
   })
 })
 

@@ -1,0 +1,29 @@
+/* dsh-vscode-mode — 托管技能库在规则库样式上的差异项。 */
+.vsm-skills-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.vsm-skills-actions .vsm-rule-btn{height:30px;padding:0 10px}
+.vsm-skill-kind-pill{flex:0 0 auto;display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:10px;font-weight:500;line-height:1;white-space:nowrap;color:var(--dsw-alias-link,#3367c9);background:rgba(79,140,255,.12)}
+.vsm-rule-row.is-off .vsm-skill-kind-pill{color:var(--dsw-alias-label-secondary,#5f6875);background:var(--dsw-alias-bg-mask-1,#eef0f4)}
+.vsm-skill-meta-preview{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-mask-1,#f6f7f9);font-size:11px;line-height:1.6;color:var(--dsw-alias-label-secondary,#636b78)}
+.vsm-skill-meta-preview b{font-weight:600;color:var(--dsw-alias-label-primary,#20242c)}
+.vsm-skill-source{min-height:280px}
+.vsm-rule-content.is-invalid{border-color:var(--dsw-alias-state-error-primary,#cf4444);box-shadow:0 0 0 3px rgba(207,68,68,.09)}
+
+.vsm-skills-import{margin:0 12px 8px;border:1px solid var(--dsw-alias-border-l1,#e2e6ec);border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);overflow:hidden;flex:0 0 auto}
+.vsm-skills-import-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:9px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,#eceef2);background:var(--dsw-alias-bg-mask-1,#f7f8fa)}
+.vsm-skills-import-head strong{display:block;font-size:12px;font-weight:600;line-height:1.5;color:var(--dsw-alias-label-primary,#20242c)}
+.vsm-skills-import-head span{display:block;margin-top:2px;font-size:10.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,#636b78)}
+.vsm-skills-import-list{max-height:230px;overflow:auto;scrollbar-width:thin}
+.vsm-skills-import-row{display:flex;align-items:center;gap:8px;padding:8px 9px;border-bottom:1px solid var(--dsw-alias-border-l1,#f0f2f5)}
+.vsm-skills-import-row:last-child{border-bottom:0}
+.vsm-skills-import-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:0 0 auto;border-radius:7px;background:var(--dsw-alias-bg-mask-1,#f1f3f6);color:var(--dsw-alias-brand-primary,#6d55ff)}
+.vsm-skills-import-copy{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.vsm-skills-import-copy strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:600;line-height:1.45;color:var(--dsw-alias-label-primary,#20242c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vsm-skills-import-copy em{flex:0 0 auto;font-style:normal;font-size:9.5px;font-weight:500;line-height:1;padding:3px 5px;border-radius:4px;background:var(--dsw-alias-bg-mask-1,#eef0f4);color:var(--dsw-alias-label-secondary,#5f6875)}
+.vsm-skills-import-copy small{font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#636b78);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vsm-skills-import .vsm-rule-btn{height:28px;padding:0 10px}
+.vsm-skills-import-empty{padding:14px 10px;text-align:center;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a93a0)}
+.vsm-skills-import .vsm-rule-inline-note{margin:0;border-radius:0;border-top:1px solid var(--dsw-alias-border-l1,#eceef2)}
+
+@media (prefers-reduced-motion:reduce){
+  .vsm-skills *{transition:none!important;animation:none!important}
+}

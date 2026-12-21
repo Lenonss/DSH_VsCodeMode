@@ -9,8 +9,8 @@
  * 作者 ddj 2026年10月30号
  */
 
-/** 技能来源：用户全局技能（DSH_HOME/skills）或当前工作区技能（<projectRoot>/.dsh/skills）。 */
-export type SkillSource = 'user' | 'project'
+/** 技能来源：托管分发、用户全局技能（DSH_HOME/skills）或当前工作区技能（<projectRoot>/.dsh/skills）。 */
+export type SkillSource = 'managed' | 'user' | 'project'
 
 /** 一条可绑定技能的元信息（下拉选项展示所需的最小集）。 */
 export interface SkillInfo {
@@ -25,6 +25,8 @@ export interface SkillInfo {
 
 /** 技能候选快照（skills.list 的返回，只读、不落缓存、不写盘）。 */
 export interface SkillCatalog {
+  /** 中央技能库中已启用且分发到当前工作区的技能（source=managed）。 */
+  managed?: SkillInfo[]
   user: SkillInfo[]
   /** 未识别到工作区根或工作区无技能目录时为空数组（非错误）。 */
   project: SkillInfo[]
@@ -41,6 +43,7 @@ export interface SkillGroup {
 
 /** 来源分组标题文案。 */
 export const SKILL_SOURCE_LABEL: Record<SkillSource, string> = {
+  managed: '托管技能',
   user: '全局技能',
   project: '当前工作区技能',
 }
@@ -54,6 +57,7 @@ export const SKILL_SOURCE_LABEL: Record<SkillSource, string> = {
 export function groupSkills(input: SkillCatalog | null | undefined): SkillGroup[] {
   if (!input) return []
   const groups: SkillGroup[] = []
+  if ((input.managed ?? []).length > 0) groups.push({ key: 'managed', label: SKILL_SOURCE_LABEL.managed, skills: input.managed ?? [] })
   if (input.user.length > 0) groups.push({ key: 'user', label: SKILL_SOURCE_LABEL.user, skills: input.user })
   if (input.project.length > 0) groups.push({ key: 'project', label: SKILL_SOURCE_LABEL.project, skills: input.project })
   return groups

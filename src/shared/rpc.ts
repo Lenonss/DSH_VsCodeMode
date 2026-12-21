@@ -17,6 +17,10 @@ import type { DevFormInfo } from './compat.js'
 import type { ShellIntegrationStatus, UnityListPayload, UnityProjectEntry } from './integration.js'
 import type { RuleAssignInput, RuleInfo, RuleListPayload, RuleRefInput, RuleSaveInput } from './rules.js'
 import type { SkillCatalog } from './skillCatalog.js'
+import type {
+  ManagedSkillInfo, SkillAssignInput, SkillImportCandidate, SkillImportCandidatesInput, SkillImportInput,
+  SkillImportResult, SkillListPayload, SkillRefInput, SkillSaveInput,
+} from './skillLibrary.js'
 import type { SnippetEntry, SnippetInfo, SnippetProject, SnippetRefInput, SnippetSaveInput } from './snippets.js'
 import type { QuickMenuDoc } from './quickMenu.js'
 import type { PresetOption } from './presetDefault.js'
@@ -520,8 +524,18 @@ export interface RpcRequestMap {
   'rules.save': RuleSaveInput
   'rules.assign': RuleAssignInput
   'rules.remove': RuleRefInput
+  'rules.reveal': RuleRefInput
   'rules.toggle': RuleRefInput & { enabled: boolean }
   'skills.list': { cwd?: string }
+  'skillLibrary.list': {}
+  'skillLibrary.read': SkillRefInput
+  'skillLibrary.save': SkillSaveInput
+  'skillLibrary.assign': SkillAssignInput
+  'skillLibrary.remove': SkillRefInput
+  'skillLibrary.reveal': SkillRefInput
+  'skillLibrary.toggle': SkillRefInput & { enabled: boolean }
+  'skillLibrary.importCandidates': SkillImportCandidatesInput
+  'skillLibrary.import': SkillImportInput
   'snippets.list': {}
   'snippets.read': SnippetRefInput
   'snippets.save': SnippetSaveInput
@@ -839,8 +853,18 @@ export interface RpcOkMap {
   'rules.save': { rule: RuleInfo }
   'rules.assign': { rule: RuleInfo }
   'rules.remove': object
+  'rules.reveal': { revealed: string }
   'rules.toggle': { rule: RuleInfo }
   'skills.list': SkillCatalog
+  'skillLibrary.list': SkillListPayload
+  'skillLibrary.read': { content: string }
+  'skillLibrary.save': { skill: ManagedSkillInfo }
+  'skillLibrary.assign': { skill: ManagedSkillInfo }
+  'skillLibrary.remove': object
+  'skillLibrary.reveal': { revealed: string }
+  'skillLibrary.toggle': { skill: ManagedSkillInfo }
+  'skillLibrary.importCandidates': { candidates: SkillImportCandidate[] }
+  'skillLibrary.import': SkillImportResult
   'snippets.list': { user: SnippetInfo[]; projects: SnippetProject[] }
   'snippets.read': { content: string }
   'snippets.save': { file: SnippetInfo }

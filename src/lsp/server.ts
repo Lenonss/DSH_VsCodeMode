@@ -7,7 +7,18 @@
 import { spawnServer, type Transport } from './transport.js'
 import { createLspClient, type LspClient } from './client.js'
 import { pathToFileUri, toWorkspacePath, isAbsolutePath, fileUriToPath } from './uri.js'
-import { deriveDefinitionFromLocations, deriveCrossFileDeclaration, isMisresolvedSameFileUsage } from './derive.js'
+import {
+  deriveDefinitionFromLocations,
+  deriveCrossFileDeclaration,
+  isMisresolvedSameFileUsage,
+  luaFieldDeclAt,
+  isOnlySelfRefs,
+  includesDeclRef,
+  mergeRefLocations,
+  dropDeclRefs,
+  wordPositionsIn,
+} from './derive.js'
+import { findLuaFiles } from './luaRefs.js'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LspProviderSpec } from './providers.js'
@@ -61,6 +72,9 @@ interface OpenDoc {
 
 const RESTARTABLE = true
 const MAX_DOC_VERSION = 2147483647
+const MAX_REF_FILES = 12
+const MAX_POS_PER_FILE = 4
+const MAX_REF_CANDS = 16
 
 /**
  * 找工作区根目录下的第一个 .sln（字典序）。
@@ -279,6 +293,67 @@ export function createLspServer(spec: LspProviderSpec, root: string, languageId:
     return client
   }
 
+  /**
+   * Lua 表字段声明的引用兜底。
+   *
+   * 内置 EmmyLua 0.25.1 在嵌套表字面量字段声明处（EventId.Common = { Key = 1 }）
+   * 查询 references 只返回声明自身，从使用点查询才返回完整结果。这里在工作区找
+   * 同名标识符候选，再对候选调用 EmmyLua references；结果包含目标声明才合并，
+   * 文本同名但属于别的表/注释的候选会被过滤掉。
+   * @author ddj 2026年12月17号
+   * @param doc 当前打开文档
+   * @param position 查询位置（已挪到 Lua 标识符词尾）
+   * @param includeDeclaration 是否在结果中保留声明
+   * @param initial 原始 references 结果
+   * @returns 合并后的引用结果；不满足兜底条件时原样返回 initial
+   */
+  async function luaRefFallback(doc: OpenDoc, position: LspPosition, includeDeclaration: boolean, initial: LspLocation[]): Promise<LspLocation[]> {
+    if (languageId !== 'lua' || !isOnlySelfRefs(initial, doc.uri, position)) return initial
+    const decl = luaFieldDeclAt(doc.text, position)
+    if (!decl) return initial
+
+    const docAbs = fileUriToPath(doc.uri).replace(/\\/g, '/').toLowerCase()
+    const files = await findLuaFiles(root, decl.name, MAX_REF_FILES)
+    const candidates: Array<{ uri: string; position: LspPosition }> = []
+    for (const rel of files) {
+      const uri = docUriOf(rel)
+      const text = await readTextByUri(uri)
+      if (!text) continue
+      const sameFile = fileUriToPath(uri).replace(/\\/g, '/').toLowerCase() === docAbs
+      for (const candPos of wordPositionsIn(text, decl.name, MAX_POS_PER_FILE)) {
+        if (sameFile && candPos.line === decl.line && candPos.character >= decl.start && candPos.character < decl.end) continue
+        candidates.push({ uri, position: candPos })
+        if (candidates.length >= MAX_REF_CANDS) break
+      }
+      if (candidates.length >= MAX_REF_CANDS) break
+    }
+
+    const client = ensureClient()
+    const groups: LspLocation[][] = [initial]
+    for (const candidate of candidates) {
+      try {
+        const refs = normalizeLocations(
+          await client.request<unknown>(
+            'textDocument/references',
+            {
+              textDocument: { uri: candidate.uri },
+              position: candidate.position,
+              context: { includeDeclaration: true },
+            },
+            4000,
+          ),
+        )
+        if (includesDeclRef(refs, doc.uri, decl)) groups.push(refs)
+      } catch { /* 单个候选查询失败不影响其余候选 */ }
+    }
+    if (groups.length === 1) return initial
+
+    let merged = mergeRefLocations(groups)
+    if (!includeDeclaration) merged = dropDeclRefs(merged, doc.uri, decl)
+    log('references fallback → lua field declaration (' + doc.path + ':' + (position.line + 1) + ':' + (position.character + 1) + ', groups=' + (groups.length - 1) + ')')
+    return merged
+  }
+
   const server: LspServer = {
     languageId,
     root,
@@ -493,15 +568,22 @@ export function createLspServer(spec: LspProviderSpec, root: string, languageId:
       const doc = docs.get(path)
       if (!doc || !(await readyWait)) return []
       const position = nudgeToWordEnd(doc.text, { line, character })
-      const result = await ensureClient().request<unknown>(
-        'textDocument/references',
-        {
-          textDocument: { uri: doc.uri },
-          position,
-          context: { includeDeclaration },
-        },
+      const result = normalizeLocations(
+        await ensureClient().request<unknown>(
+          'textDocument/references',
+          {
+            textDocument: { uri: doc.uri },
+            position,
+            context: { includeDeclaration },
+          },
+        ),
       )
-      return normalizeLocations(result)
+      try {
+        return await luaRefFallback(doc, position, includeDeclaration, result)
+      } catch (error) {
+        log('reference fallback failed: ' + String(error))
+        return result
+      }
     },
 
     async documentSymbol(path: string): Promise<LspSymbol[]> {

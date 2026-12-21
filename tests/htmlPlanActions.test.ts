@@ -101,6 +101,46 @@ describe('状态读取与订阅', () => {
     dispose()
   })
 
+  it('会话状态表变化会回调：页签停留期间新到的待审批也能刷新', () => {
+    let snapshot = new Map<string, unknown>()
+    const listeners: Array<() => void> = []
+    const statusService = {
+      getSnapshot: () => snapshot,
+      subscribe: (fn: () => void) => {
+        listeners.push(fn)
+        return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1) }
+      },
+    }
+    const { ctx } = fakeCtx({ questions: [], statusService })
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    expect(readPendingReview('s1')).toBeNull()
+    let fired = 0
+    const off = subscribePlanFaces('s1', () => { fired += 1 })
+    snapshot = new Map([['s1', { pendingInteraction: livePending([]) }]])
+    for (const fn of [...listeners]) fn()
+    expect(fired).toBe(1)
+    expect(readPendingReview('s1')?.callId).toBe('c1')
+    off()
+    for (const fn of [...listeners]) fn()
+    expect(fired).toBe(1)
+    dispose()
+  })
+
+  it('会话状态表订阅抛错时不影响其他 face 订阅', () => {
+    const statusService = {
+      getSnapshot: () => new Map(),
+      subscribe: () => { throw new Error('subscribe boom') },
+    }
+    const { ctx, plan } = fakeCtx({ statusService })
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    let fired = 0
+    const off = subscribePlanFaces('s1', () => { fired += 1 })
+    plan.emit()
+    expect(fired).toBe(1)
+    off()
+    dispose()
+  })
+
   it('未安装动作桥时一律不可用，不抛错', () => {
     expect(readPlanProjection('s1')).toBeUndefined()
     expect(readPendingReview('s1')).toBeNull()

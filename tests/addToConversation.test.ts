@@ -665,3 +665,40 @@ describe('Session Controller ownership', () => {
     expect(host.remote.create).not.toHaveBeenCalled()
   })
 })
+
+describe('createAddToConversation.insertSkill', () => {
+  it('空草稿只通过官方 insertText 写入 /名称 并带尾随空格，不发送也不重建草稿', async () => {
+    const { shell } = makeShell({ draft: '', draftRev: 3 })
+    const add = createAddToConversation(makeCtx(shell))
+    expect(await add.insertSkill('s1', 'demo-skill')).toBe('ok')
+    expect(shell.insertText).toHaveBeenCalledWith('/demo-skill ', { start: 0, end: 0, draftRev: 3 })
+    expect(shell.setDraft).not.toHaveBeenCalled()
+    expect(shell.insertReference).not.toHaveBeenCalled()
+    expect(shell.submit).toBeUndefined()
+  })
+
+  it('插在非空白文字之前时自动补前导空格与尾随空格，保留原文', async () => {
+    const { shell } = makeShell({ draft: '帮我检查', draftRev: 5 }, { start: 2, end: 2 })
+    const add = createAddToConversation(makeCtx(shell))
+    expect(await add.insertSkill('s1', 'code-review')).toBe('ok')
+    expect(shell.insertText).toHaveBeenCalledWith(' /code-review ', { start: 2, end: 2, draftRev: 5 })
+    expect(shell.setDraft).not.toHaveBeenCalled()
+  })
+
+  it('非法名称不写入，无会话时返回 unavailable', async () => {
+    const { shell } = makeShell({ draft: '', draftRev: 1 })
+    const add = createAddToConversation(makeCtx(shell))
+    expect(await add.insertSkill('s1', 'bad_name')).toBe('failed')
+    expect(shell.insertText).not.toHaveBeenCalled()
+    expect(await add.insertSkill(undefined, 'demo-skill')).toBe('unavailable')
+    expect(shell.insertText).not.toHaveBeenCalled()
+  })
+
+  it('底层写入被拒时如实返回 failed，不假装成功', async () => {
+    const { shell } = makeShell({ draft: 'hello', draftRev: 2 })
+    shell.insertText.mockReturnValue(false)
+    const add = createAddToConversation(makeCtx(shell))
+    expect(await add.insertSkill('s1', 'demo-skill')).toBe('failed')
+    expect(shell.setDraft).not.toHaveBeenCalled()
+  })
+})

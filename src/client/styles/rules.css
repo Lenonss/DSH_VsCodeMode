@@ -104,8 +104,12 @@
 .vsm-rule-target-pill.stale{color:var(--dsw-alias-state-error-primary,#c63c3c);background:rgba(220,70,70,.09)}
 .vsm-rule-mini-flag{font-size:10px;line-height:1.3;color:var(--dsw-alias-label-tertiary,#8a93a0);white-space:nowrap}
 .vsm-rule-mini-flag.stale{color:var(--dsw-alias-state-error-primary,#c63c3c)}
-.vsm-rule-row-arrow{position:absolute;right:48px;top:50%;transform:translateY(-50%);color:var(--dsw-alias-label-tertiary,#8a93a0);opacity:0;transition:opacity .15s,transform .15s;pointer-events:none}
-.vsm-rule-row:hover .vsm-rule-row-arrow,.vsm-rule-row.is-active .vsm-rule-row-arrow{opacity:.8}
+.vsm-rule-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:0 0 auto;width:54px;height:26px}
+.vsm-rule-row-action{opacity:0;transform:translateX(4px);pointer-events:none;transition:opacity .14s ease,transform .14s ease,background .15s,color .15s}
+.vsm-rule-row:hover .vsm-rule-row-action,.vsm-rule-row:focus-within .vsm-rule-row-action,.vsm-rule-row.is-active .vsm-rule-row-action{opacity:1;transform:none;pointer-events:auto}
+.vsm-rule-row-action.open:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(109,85,255,.1));color:var(--dsw-alias-brand-primary,#6d55ff)}
+.vsm-rule-row-action.remove:hover:not(:disabled){background:rgba(220,70,70,.1);color:var(--dsw-alias-state-error-primary,#c63c3c)}
+.vsm-rule-row-action:disabled:hover{background:transparent;color:var(--dsw-alias-label-tertiary,#8a93a0)}
 .vsm-rule-switch{position:relative;flex:0 0 auto;width:32px;height:18px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l2,#c2c8d1);cursor:pointer;transition:background .18s;margin-right:2px}
 .vsm-rule-switch.on{background:var(--dsw-alias-brand-primary,#6d55ff)}
 .vsm-rule-switch:disabled{opacity:.55;cursor:not-allowed}
@@ -254,6 +258,9 @@
 @container (max-width:640px){
   .vsm-agent-toolbar-hint{display:none}
   .vsm-agent-toolbar-wrap{justify-content:flex-start}
+}
+@media (hover:none){
+  .vsm-rule-row-action{opacity:1;transform:none;pointer-events:auto}
 }
 @media (prefers-reduced-motion:reduce){
   .vsm-rules *,.vsm-agent-toolbar *{transition:none!important;animation:none!important}

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import {
   parseRuleMdc, ruleTypeOf, normalizeRuleFilename, validateRuleFilename, toggleEnabledLine,
   renderRulesSection, ruleAppliesTo, ruleAppliesToCwd, rulesList, rulesRead, rulesSave, rulesAssign,
-  rulesRemove, rulesToggle, installRulesSection, userRuleDirs, projectRulesDir,
+  rulesRemove, rulesReveal, rulesToggle, installRulesSection, userRuleDirs, projectRulesDir,
   type LoadedRule, type RuleHostOptions,
 } from '../src/rules.js'
 import { ruleLibraryDir } from '../src/paths.js'
@@ -198,6 +198,14 @@ describe('中央规则库 IO', () => {
     await rulesRemove(ctx, { id: saved.id }, options)
     expect(existsSync(renamed.absPath)).toBe(false)
     expect((await rulesList(ctx, options)).rules).toEqual([])
+  })
+
+  it('定位规则正文：ID 不存在或正文文件缺失时返回明确错误', async () => {
+    const saved = await rulesSave(ctx, { filename: '待定位.mdc', content: always('LOCATE'), distribution: { mode: 'global' } }, options)
+    await expect(rulesReveal(ctx, { id: 'r-missing-id' }, options)).rejects.toThrow('不存在')
+    rmSync(saved.absPath, { force: true })
+    await expect(rulesReveal(ctx, { id: saved.id }, options)).rejects.toThrow('规则正文文件缺失')
+    await rulesRemove(ctx, { id: saved.id }, options)
   })
 
   it('拒绝空名、路径穿越、重名（忽略大小写）；自动规则正文与开关可往返', async () => {

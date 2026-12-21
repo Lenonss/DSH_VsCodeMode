@@ -124,6 +124,8 @@ describe('buildPlanSrcDoc', () => {
     expect(once).toContain('hookSheet')
     expect(once).toContain('回复并执行')
     expect(once).toContain('reviewPending')
+    // 发送失败恢复按钮时也按是否仍待审批选择文案，不能硬写回「回复」。
+    expect(once).toMatch(/reply\.disabled = false\s+reply\.textContent = reviewPending \? "回复并执行" : "回复"/)
     // 心跳应答：父级 ping 过来时回 pong，看门狗据此判断页面是否还活着。
     expect(once).toContain('type: "pong"')
     expect(buildPlanSrcDoc(once)).toBe(once)

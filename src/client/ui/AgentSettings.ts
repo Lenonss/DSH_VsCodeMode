@@ -1,14 +1,16 @@
 /**
- * dsh-vscode-mode client — 「Agent 配置」页：MCP / 规则 / AI 配置二级工具栏。
- * MCP 沿用官方连接器只读映射；规则挂载中央规则库；AI 配置复用现有补全与任务模型字段。
+ * dsh-vscode-mode client — 「Agent 配置」页：MCP / 规则 / Skill / AI 配置二级工具栏。
+ * MCP 沿用官方连接器只读映射；规则与 Skill 分别挂载各自中央库；AI 配置复用现有补全与任务模型字段。
  * 作者 ddj 2026年12月18号
  */
 import React from 'react'
 import { AiSettings } from './AiSettings.js'
 import { RuleLibrary } from '../rules/RuleLibrary.js'
+import { SkillLibrary } from '../skills/SkillLibrary.js'
+import { IconRuleFile } from '../rules/icons.js'
 import { IconTabMcp, IconListPenOutline16, IconTabLanguage } from './icons.js'
 
-type AgentTabId = 'mcp' | 'rules' | 'ai'
+type AgentTabId = 'mcp' | 'rules' | 'skill' | 'ai'
 
 interface AgentTabDef {
   id: AgentTabId
@@ -20,6 +22,7 @@ interface AgentTabDef {
 const AGENT_TABS: AgentTabDef[] = [
   { id: 'mcp', label: 'MCP', hint: '官方连接器入口与状态', icon: IconTabMcp as AgentTabDef['icon'] },
   { id: 'rules', label: '规则', hint: '集中管理规则与分发范围', icon: IconListPenOutline16 as AgentTabDef['icon'] },
+  { id: 'skill', label: 'Skill', hint: '中央维护技能，按工作区复制分发', icon: IconRuleFile as AgentTabDef['icon'] },
   { id: 'ai', label: 'AI 配置', hint: '补全与任务模型', icon: IconTabLanguage as AgentTabDef['icon'] },
 ]
 
@@ -28,7 +31,7 @@ const AGENT_TAB_KEY = 'edrv.agent.settings.tab.v1'
 function readTab(): AgentTabId {
   try {
     const saved = localStorage.getItem(AGENT_TAB_KEY)
-    if (saved === 'mcp' || saved === 'rules' || saved === 'ai') return saved
+    if (saved === 'mcp' || saved === 'rules' || saved === 'skill' || saved === 'ai') return saved
   } catch {
     // localStorage 不可用时退回默认页签
   }
@@ -82,6 +85,7 @@ export function AgentSettings(props: AgentSettingsProps): React.ReactElement {
   let body: React.ReactNode
   if (active === 'mcp') body = props.mcp
   else if (active === 'rules') body = React.createElement(RuleLibrary, { variant: 'settings', currentWorkspacePath: props.currentWorkspacePath })
+  else if (active === 'skill') body = React.createElement(SkillLibrary, { variant: 'settings', currentWorkspacePath: props.currentWorkspacePath })
   else body = React.createElement('div', { className: 'vsm-agent-ai' }, React.createElement(AiSettings, null))
 
   return React.createElement('div', { className: 'vsm-agent' },
@@ -95,7 +99,7 @@ export function AgentSettings(props: AgentSettingsProps): React.ReactElement {
         }, React.createElement(item.icon, { size: 14 }), React.createElement('span', null, item.label)))),
       React.createElement('span', { className: 'vsm-agent-toolbar-hint' }, activeDef.hint)),
     React.createElement('div', {
-      className: 'vsm-agent-panel' + (active === 'rules' ? ' is-rules' : ''),
+      className: 'vsm-agent-panel' + (active === 'rules' || active === 'skill' ? ' is-rules' : ''),
       id: 'vsm-agent-panel', role: 'tabpanel', 'aria-labelledby': 'vsm-agent-tab-' + active, tabIndex: 0,
     }, body))
 }

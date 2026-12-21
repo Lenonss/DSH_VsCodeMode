@@ -251,3 +251,136 @@ function isDeclarationForm(word: string, queryChain: string[]): boolean {
   if (/^(local\b|function\b)/.test(t)) return true
   return isDeclarationMatch(word, queryChain)
 }
+
+/** Lua 表字面量内的字段声明（0-based 行与列，end 不含）。 */
+export interface LuaFieldDecl {
+  name: string
+  line: number
+  start: number
+  end: number
+}
+
+const LUA_TABLE_HEADER = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*[A-Za-z_][A-Za-z0-9_]*\s*=\s*\{\s*(?:--.*)?$/
+const LUA_TABLE_KEY_LINE = /^[A-Za-z_][A-Za-z0-9_]*\s*=\s*[^{}]*,?\s*(?:--.*)?$/
+
+/**
+ * 判定 position 是否落在 Lua 表字面量字段声明键上（`Key = value,`）。
+ * 与客户端 isLuaTableKey 同口径：最多回溯 100 行，遇空行/注释跳过，遇非键值行中止。
+ * @author ddj 2026年12月17号
+ * @param text 当前 Lua 文档全文
+ * @param position 查询位置（0-based）
+ * @returns 声明的字段名与标识符范围；非表字段声明返回 null
+ */
+export function luaFieldDeclAt(text: string, position: LspPosition): LuaFieldDecl | null {
+  const lines = text.split(/\r\n|\r|\n/)
+  const line = lines[position.line]
+  if (line === undefined) return null
+
+  const identifier = /[A-Za-z_][A-Za-z0-9_]*/g
+  let found: { name: string; start: number; end: number } | null = null
+  let match: RegExpExecArray | null
+  while ((match = identifier.exec(line)) !== null) {
+    const start = match.index
+    const end = start + match[0].length
+    if (position.character >= start && position.character < end) {
+      found = { name: match[0], start, end }
+      break
+    }
+    if (position.character < start) break
+  }
+  if (!found) return null
+  if (!/^\s*$/.test(line.slice(0, found.start))) return null
+  if (!/^\s*=\s*(?!=)/.test(line.slice(found.end))) return null
+
+  for (let n = position.line - 1; n >= Math.max(0, position.line - 100); n--) {
+    const previous = (lines[n] ?? '').trim()
+    if (!previous || previous.startsWith('--')) continue
+    if (LUA_TABLE_HEADER.test(previous)) return { ...found, line: position.line }
+    if (!LUA_TABLE_KEY_LINE.test(previous)) return null
+  }
+  return null
+}
+
+/**
+ * 引用结果是否只有声明自身（或为空）：全部结果都在当前文档且覆盖查询位置。
+ * @author ddj 2026年12月17号
+ * @param locations 归一化引用结果
+ * @param docUri 当前文档 URI
+ * @param position 查询位置（已挪到词尾）
+ * @returns 仅自身/空时为 true
+ */
+export function isOnlySelfRefs(locations: LspLocation[], docUri: string, position: LspPosition): boolean {
+  if (!locations.length) return true
+  const docAbs = normAbs(docUri)
+  return locations.every((loc) => normAbs(loc.uri) === docAbs && posInLspRange(position, loc.range))
+}
+
+/**
+ * 候选位置的引用结果里是否包含目标声明位置。
+ * @author ddj 2026年12月17号
+ * @param locations 候选位置的引用结果
+ * @param docUri 目标声明所在文档 URI
+ * @param decl 目标字段声明
+ * @returns 命中目标声明时为 true
+ */
+export function includesDeclRef(locations: LspLocation[], docUri: string, decl: LuaFieldDecl): boolean {
+  const docAbs = normAbs(docUri)
+  const start = { line: decl.line, character: decl.start }
+  return locations.some((loc) => normAbs(loc.uri) === docAbs && posInLspRange(start, loc.range))
+}
+
+/**
+ * 合并多组引用结果并按 文档+范围 去重，保留首次出现顺序。
+ * @author ddj 2026年12月17号
+ * @param groups 引用结果分组
+ * @returns 去重后的引用列表
+ */
+export function mergeRefLocations(groups: LspLocation[][]): LspLocation[] {
+  const seen = new Set<string>()
+  const out: LspLocation[] = []
+  for (const group of groups) {
+    for (const loc of group) {
+      const key = normAbs(loc.uri) + '|' + loc.range.start.line + ':' + loc.range.start.character + '-' + loc.range.end.line + ':' + loc.range.end.character
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(loc)
+    }
+  }
+  return out
+}
+
+/**
+ * 去掉引用列表里指向目标声明的条目（includeDeclaration=false 口径）。
+ * @author ddj 2026年12月17号
+ * @param locations 引用列表
+ * @param docUri 目标声明所在文档 URI
+ * @param decl 目标字段声明
+ * @returns 不含声明的引用列表
+ */
+export function dropDeclRefs(locations: LspLocation[], docUri: string, decl: LuaFieldDecl): LspLocation[] {
+  const docAbs = normAbs(docUri)
+  const start = { line: decl.line, character: decl.start }
+  return locations.filter((loc) => !(normAbs(loc.uri) === docAbs && posInLspRange(start, loc.range)))
+}
+
+/**
+ * 在文本中查找标识符的全部出现位置（词尾字符，0-based）。
+ * @author ddj 2026年12月17号
+ * @param text 文档全文
+ * @param name 标识符文本
+ * @param max 最多返回位置数
+ * @returns 词尾位置列表
+ */
+export function wordPositionsIn(text: string, name: string, max: number): LspPosition[] {
+  const out: LspPosition[] = []
+  if (!name || max <= 0) return out
+  const lines = text.split(/\r\n|\r|\n/)
+  for (let i = 0; i < lines.length && out.length < max; i++) {
+    const identifier = /[A-Za-z_][A-Za-z0-9_]*/g
+    let match: RegExpExecArray | null
+    while ((match = identifier.exec(lines[i])) !== null && out.length < max) {
+      if (match[0] === name) out.push({ line: i, character: match.index + name.length - 1 })
+    }
+  }
+  return out
+}

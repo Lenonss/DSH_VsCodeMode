@@ -129,7 +129,9 @@ function skillGroups(
   const known = new Set<string>()
 
   for (const group of groupSkills(catalog)) {
-    const options = group.skills.map((info: SkillInfo) => skillOption(info.name, ctx, brief(info.description)))
+    const options = group.skills
+      .filter((info: SkillInfo) => !known.has(info.name))
+      .map((info: SkillInfo) => skillOption(info.name, ctx, brief(info.description)))
     for (const option of options) known.add(option.key)
     if (options.length > 0) groups.push({ key: group.key, label: group.label, options })
   }

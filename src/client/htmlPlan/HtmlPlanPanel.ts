@@ -755,6 +755,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
         title,
         sandbox: 'allow-scripts allow-forms allow-popups allow-downloads',
         srcDoc: buildPlanSrcDoc(html),
+        onLoad: () => { postPlanState() },
       }))
   }
 

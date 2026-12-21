@@ -653,6 +653,8 @@ export interface AddToConversation {
   ): Promise<AddOutcome>
   /** 追加纯文本（AI 深度分析任务等长文本注入；插到当前光标，失败不整篇重建）。 */
   appendText(sessionId: string | undefined, text: string): Promise<AddOutcome>
+  /** 把技能 token `/名称 ` 插入当前草稿（自动补空白边界，不自动发送）。 */
+  insertSkill(sessionId: string | undefined, name: string): Promise<AddOutcome>
   /** 新建独立会话并切换（旁路任务隔离；失败 ok:false 供降级回当前对话）。 */
   startDraftSession(cwd?: string, workspaceId?: string): Promise<DraftSessionResult>
   /** Historical compatibility result, not proof that a task was accepted. */
@@ -805,6 +807,26 @@ export function createAddToConversation(ctx: CtxLike): AddToConversation {
   }
 
   /**
+   * 在当前光标处插入技能调用 token；前后按需补空格，保留已有文字、引用与附件。
+   * @author ddj 2026年12月21号
+   * @param sessionId 目标会话
+   * @param name kebab-case 技能名（不含斜杠）
+   * @returns 注入结果（不自动发送）
+   */
+  const insertSkill: AddToConversation['insertSkill'] = async (sessionId, name) => {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) return 'failed'
+    const input = inputFor(ctx, sessionId)
+    if (!input) return 'unavailable'
+    const cur = draftCursor(input)
+    if (!cur) return 'unavailable'
+    const at = insertOffsetOf(caretOf(input), detectEndOf(cur))
+    const span: TokenSpanLike = { start: at, end: at, draftRev: cur.draftRev }
+    const pad = paddingAt(cur, at)
+    const text = (pad.lead ? ' ' : '') + '/' + name + ' '
+    return safeInsertText(input, text, span) ? 'ok' : 'failed'
+  }
+
+  /**
    * 新建独立会话（02-deep-session-prompt：旁路任务不污染当前对话）。
    * 闭包持有真服务 ctx（面板 SidebarCtx 无 .get，会话操作必须经此门面）；
    * 新版仅返回已登记身份，视图选择由宿主负责；旧版保留可用的 open/select。
@@ -900,5 +922,5 @@ export function createAddToConversation(ctx: CtxLike): AddToConversation {
     }
   }
 
-  return { appendReference, appendText, startDraftSession, sendTask, sendTaskResult, sendTaskWithFiles }
+  return { appendReference, appendText, insertSkill, startDraftSession, sendTask, sendTaskResult, sendTaskWithFiles }
 }

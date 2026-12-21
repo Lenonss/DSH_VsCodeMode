@@ -147,6 +147,9 @@ export function applyCaps(matches: ContentMatch[], maxMatches: number, maxFiles:
   return { matches: out, truncated }
 }
 
+/** contentArgv 只读取搜索条件字段，允许调用方不必构造完整 ctx/session。 */
+export type ContentArgvInput = Pick<ContentSearchInput, 'query' | 'matchCase' | 'wholeWord' | 'regex' | 'include' | 'exclude'> & Partial<ContentSearchInput>
+
 /**
  * 构造 rg 内容搜索 argv（pattern 放 `--` 后首位置，支持前导 `-` 的查询）。
  * include/exclude 为用户 glob（gitignore 式，原样透传不转义），
@@ -157,7 +160,7 @@ export function applyCaps(matches: ContentMatch[], maxMatches: number, maxFiles:
  * @param input 搜索输入
  * @returns argv 数组
  */
-export function contentArgv(binary: string, root: string, input: ContentSearchInput): string[] {
+export function contentArgv(binary: string, root: string, input: ContentArgvInput): string[] {
   const argv = [binary, '--no-config', '--json', '--line-number', '--no-heading', '--color', 'never', '--hidden', '--no-ignore']
   argv.push(input.matchCase === true ? '--case-sensitive' : '--ignore-case')
   if (input.wholeWord === true) argv.push('--word-regexp')

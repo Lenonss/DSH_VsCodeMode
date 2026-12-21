@@ -41,8 +41,12 @@ import { newSearcher } from './search/orchestrator.js'
 import type { ContentSearcher } from './search/content.js'
 import { newContentSearcher } from './search/content.js'
 import { restoreFile, revertCall, revertHunk, revertHunks, type Result } from './revert.js'
-import { rulesAssign, rulesList, rulesRead, rulesRemove, rulesSave, rulesToggle } from './rules.js'
+import { rulesAssign, rulesList, rulesRead, rulesRemove, rulesReveal, rulesSave, rulesToggle } from './rules.js'
 import { listSkillCatalog } from './skillCatalog.js'
+import {
+  importCandidates, managedCatalog, skillsAssign, skillsImport, skillsList, skillsRead, skillsRemove,
+  skillsReveal, skillsSave, skillsToggle,
+} from './skillLibrary.js'
 import { isSnippetFilePath, snippetsEntries, snippetsList, snippetsRead, snippetsRemove, snippetsSave } from './snippets.js'
 import { patchLauncher, readQuickMenu, saveQuickMenu } from './quickMenu.js'
 import { managerPort } from './mcpManagerBridge.js'
@@ -1888,6 +1892,13 @@ export function buildHandlers(
         return { ok: false, error: '删除规则失败：' + String(error) }
       }
     },
+    'rules.reveal': async (args) => {
+      try {
+        return { ok: true, revealed: await rulesReveal(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '打开规则文件夹失败：' + String(error) }
+      }
+    },
     'rules.toggle': async (args) => {
       try {
         return { ok: true, rule: await rulesToggle(ctx, args, args.enabled === true) }
@@ -1895,10 +1906,76 @@ export function buildHandlers(
         return { ok: false, error: '切换规则失败：' + String(error) }
       }
     },
+    'skillLibrary.list': async () => {
+      try {
+        return { ok: true, ...(await skillsList(ctx)) }
+      } catch (error) {
+        return { ok: false, error: '读取技能库失败：' + String(error) }
+      }
+    },
+    'skillLibrary.read': async (args) => {
+      try {
+        return { ok: true, content: await skillsRead(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '读取技能正文失败：' + String(error) }
+      }
+    },
+    'skillLibrary.save': async (args) => {
+      try {
+        return { ok: true, skill: await skillsSave(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '保存技能失败：' + String(error) }
+      }
+    },
+    'skillLibrary.assign': async (args) => {
+      try {
+        return { ok: true, skill: await skillsAssign(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '修改技能分发范围失败：' + String(error) }
+      }
+    },
+    'skillLibrary.remove': async (args) => {
+      try {
+        await skillsRemove(ctx, args)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: '移除技能失败：' + String(error) }
+      }
+    },
+    'skillLibrary.reveal': async (args) => {
+      try {
+        return { ok: true, revealed: await skillsReveal(ctx, args) }
+      } catch (error) {
+        return { ok: false, error: '打开技能位置失败：' + String(error) }
+      }
+    },
+    'skillLibrary.toggle': async (args) => {
+      try {
+        return { ok: true, skill: await skillsToggle(ctx, args, args.enabled === true) }
+      } catch (error) {
+        return { ok: false, error: '切换技能启停失败：' + String(error) }
+      }
+    },
+    'skillLibrary.importCandidates': async (args) => {
+      try {
+        return { ok: true, candidates: await importCandidates(args?.cwd) }
+      } catch (error) {
+        return { ok: false, error: '读取可导入技能失败：' + String(error) }
+      }
+    },
+    'skillLibrary.import': async (args) => {
+      try {
+        const result = await skillsImport(ctx, args)
+        return { ok: true, ...result }
+      } catch (error) {
+        return { ok: false, error: '导入技能失败：' + String(error) }
+      }
+    },
     'skills.list': async (args) => {
       try {
         // 只读枚举：不做 workspace 注册校验（读盘无副作用），cwd 由客户端按会话作用域传入
-        return { ok: true, ...(await listSkillCatalog(args?.cwd)) }
+        const [native, managed] = await Promise.all([listSkillCatalog(args?.cwd), managedCatalog(args?.cwd)])
+        return { ok: true, ...native, managed }
       } catch (error) {
         return { ok: false, error: '读取技能候选失败：' + String(error) }
       }

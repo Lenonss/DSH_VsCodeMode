@@ -56,7 +56,9 @@ import { createClaimRouter } from './ui/ClaimRouter.js'
 import { createAddToConversation } from './addToConversation.js'
 import { createMenuStore } from './quickMenuStore.js'
 import { QuickMenuLauncher } from './ui/QuickMenuLauncher.js'
+import { SkillPicker } from './ui/SkillPicker.js'
 import type { QuickMenuHost, QuickSendResult } from './quickMenuHost.js'
+import type { PickerSkill, SkillPickerHost } from './skillPickerHost.js'
 import type { RuleListSnapshot } from '../shared/quickMenu.js'
 import type { SkillCatalog } from '../shared/skillCatalog.js'
 import { toastDom } from './externalOpen.js'
@@ -376,22 +378,55 @@ export async function apply(ctx: any): Promise<void> {
    * 会话技能枚举服务（remote.skills 动态注入；旧版 DSH 无该服务时保持 null = 「未校验」）。
    * @author ddj 2026年10月30号
    */
-  let skillEnumerator: { list?: (req: { sessionId: string }) => Promise<{ skills?: Array<{ name?: string }> }> } | null = null
+  let skillEnumerator: { list?: (req: { sessionId: string }) => Promise<unknown> } | null = null
+
+  /**
+   * 读取当前会话真实技能目录（remote.skills.list）；保留名称、描述、模型可见性与来源。
+   * @author ddj 2026年12月21号
+   * @param sessionId 会话 id
+   * @returns 规范化技能清单或错误
+   */
+  const loadSessionSkills = async (sessionId: string): Promise<{ ok: boolean; skills?: PickerSkill[]; error?: string }> => {
+    const list = skillEnumerator?.list
+    if (typeof list !== 'function') return { ok: false, error: '当前 DSH 版本不支持会话技能目录，或技能服务尚未就绪' }
+    try {
+      const result = await list.call(skillEnumerator, { sessionId }) as {
+        ok?: boolean; value?: { skills?: unknown }; skills?: unknown; error?: { message?: string } | string
+      }
+      if (result?.ok === false) {
+        const detail = typeof result.error === 'string' ? result.error : result.error?.message
+        return { ok: false, error: '读取当前会话技能失败：' + (detail ?? '未知错误') }
+      }
+      // remote 命名空间返回 Typert 信封 { ok, value }，旧版也可能直接给裸值，两种都吃。
+      const payload = (result?.value ?? result) as { skills?: unknown }
+      const entries = Array.isArray(payload?.skills) ? payload.skills : []
+      const skills: PickerSkill[] = []
+      for (const raw of entries) {
+        const entry = raw as { name?: unknown; description?: unknown; modelInvocable?: unknown; userInvocable?: unknown; source?: unknown; provider?: unknown }
+        if (typeof entry.name !== 'string' || entry.name === '' || entry.userInvocable === false) continue
+        const source = typeof entry.source === 'string' ? entry.source : (typeof entry.provider === 'string' ? entry.provider : undefined)
+        skills.push({
+          name: entry.name,
+          description: typeof entry.description === 'string' ? entry.description : '',
+          modelInvocable: entry.modelInvocable !== false,
+          ...(source ? { source } : {}),
+        })
+      }
+      return { ok: true, skills }
+    } catch (cause) {
+      return { ok: false, error: '读取当前会话技能异常：' + String(cause) }
+    }
+  }
 
   /**
    * 读取会话可见技能名（服务不可用时返回 null，界面按「未校验」处理）。
-   * @author ddj 2026年10月30号
+   * @author ddj 2026年10月30号 / 2026年12月21号
    * @param sessionId 会话 id
    * @returns 技能名清单或 null
    */
   const loadSkillNames = async (sessionId: string): Promise<string[] | null> => {
-    const list = skillEnumerator?.list
-    if (typeof list !== 'function') return null
-    const result = await list.call(skillEnumerator, { sessionId })
-    // remote 命名空间返回 Typert 信封 { ok, value }，旧版也可能直接给裸值，两种都吃。
-    const payload = (result as { value?: { skills?: Array<{ name?: string }> } }).value ?? (result as { skills?: Array<{ name?: string }> })
-    const names = (payload?.skills ?? []).map((entry) => entry.name).filter((name): name is string => typeof name === 'string')
-    return names
+    const result = await loadSessionSkills(sessionId)
+    return result.ok && result.skills ? result.skills.map((entry) => entry.name) : null
   }
 
   /**
@@ -406,6 +441,7 @@ export async function apply(ctx: any): Promise<void> {
       const result = await rpc('skills.list', target ? { cwd: target } : {})
       if (!result.ok) return null
       return {
+        managed: result.managed ?? [],
         user: result.user,
         project: result.project,
         ...(result.projectRoot ? { projectRoot: result.projectRoot } : {}),
@@ -485,6 +521,18 @@ export async function apply(ctx: any): Promise<void> {
     },
     workspaces: () => (workspaces?.list.getSnapshot().items ?? []).map((item: { path: string; title: string }) => ({ path: item.path, title: item.title })),
     notify: (message: string) => { toastDom(message) },
+  }
+
+  /** 输入框技能选择器桥接：目录来自当前会话，写入走官方输入通道。 */
+  const skillPickerHost: SkillPickerHost = {
+    listSkills: loadSessionSkills,
+    insertSkill: async (sessionId, name) => {
+      const outcome = await addToConversation.insertSkill(sessionId, name)
+      if (outcome === 'ok') return { ok: true }
+      if (outcome === 'unavailable') return { ok: false, message: '当前输入框不可用，请点击输入框后重试' }
+      return { ok: false, message: '写入输入框失败，请手动输入 /' + name + ' 后发送' }
+    },
+    notify: (message) => { toastDom(message) },
   }
 
   // 技能枚举是可选服务：按需动态注入，缺失时不影响悬浮按钮与其余功能（旧版 DSH 自然降级）。
@@ -923,6 +971,20 @@ export async function apply(ctx: any): Promise<void> {
       void quickMenuHost.store.flushLauncher()
     }
   }, 'vscode-mode: quick menu launcher')
+
+  // 输入框顶部技能按钮：挂会话级浮层槽，只读取当前会话真实可用的技能。
+  ctx.effect(() => {
+    const dispose = registerSlotSafely(ctx, {
+      name: 'conversation.input.overlay',
+      id: 'edrv-skill-picker',
+      order: 20,
+      label: '技能选择',
+    }, (props: unknown) => {
+      const sessionId = (props as { sessionId?: string } | undefined)?.sessionId
+      return React.createElement(SkillPicker, { host: skillPickerHost, sessionId })
+    })
+    return () => { dispose?.() }
+  }, 'vscode-mode: composer skill picker')
 
   // 切换会话/工作区后重算绑定状态（规则与技能都跟会话可见性有关）
   ctx.effect(() => subscribeScope(ctx, () => {

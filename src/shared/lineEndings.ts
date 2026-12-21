@@ -8,3 +8,11 @@ export function logicalLine(line: string): string { return line.replace(/(?:\r\n
 
 /** @public @author ddj 2026年10月28号 @param text Decoded file text. @returns Logical lines excluding BOM, retaining the final empty line after a terminator. */
 export function logicalLines(text: string): string[] { return stripBom(text).split(/\r\n|\r|\n/) }
+
+/** @public @author ddj 2026年12月17号 @param text Decoded text. @returns Text with CRLF and lone CR normalized to LF for comparison only. */
+export function normalizeEol(text: string): string { return text.replace(/\r\n?/g, '\n') }
+
+/** @public @author ddj 2026年12月17号 @param left First decoded text. @param right Second decoded text. @returns True when texts differ only by CRLF, lone CR or LF line endings. */
+export function sameTextIgnoreEol(left: string, right: string): boolean {
+  return left === right || normalizeEol(left) === normalizeEol(right)
+}

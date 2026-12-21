@@ -76,10 +76,10 @@ function entryExists(path: string): boolean {
  * @param cwd 当前工作区
  * @returns 两个根的绝对路径
  */
-export function skillRootsOf(cwd?: string): SkillRoots {
+export function skillRootsOf(cwd?: string, home: string = dshHome()): SkillRoots {
   const projectRoot = projectRootOf(cwd)
   const project = projectRoot === undefined ? '' : join(projectRoot, '.dsh', 'skills')
-  return { user: join(dshHome(), 'skills'), project, projectRoot }
+  return { user: join(home, 'skills'), project, projectRoot }
 }
 
 /**
@@ -128,8 +128,8 @@ async function readSkillInfo(file: string, source: SkillSource): Promise<SkillIn
  * @param cwd 当前工作区（缺失时只枚举全局根）
  * @returns 技能候选快照
  */
-export async function listSkillCatalog(cwd?: string): Promise<SkillCatalog> {
-  const roots = skillRootsOf(cwd)
+export async function listSkillCatalog(cwd?: string, home?: string): Promise<SkillCatalog> {
+  const roots = skillRootsOf(cwd, home)
   const user = await listRootSkills(roots.user, 'user')
   const project = await listRootSkills(roots.project, 'project')
   return roots.projectRoot === undefined

@@ -256,6 +256,16 @@ export function ruleLibraryDir(home = dshHome()): string {
   return join(home, PLUGIN_ID, 'data', 'rules')
 }
 
+/**
+ * 中央托管技能库目录（用户数据：唯一正文与分发索引，不受缓存清理影响）。
+ * @author ddj 2026年12月21号
+ * @param home DSH home（测试可注入）
+ * @returns 中央技能库绝对路径
+ */
+export function skillLibraryDir(home = dshHome()): string {
+  return join(home, PLUGIN_ID, 'data', 'skills')
+}
+
 /** 插件包 assets 目录（import.meta.url 派生；config.imageDir 可覆盖，见 imageDirOf）。 */
 export function assetsDirOf(moduleUrl: string): string {
   return join(dirname(fileURLToPath(moduleUrl)), '..', 'assets')

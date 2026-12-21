@@ -127,7 +127,7 @@ const BRIDGE_SCRIPT = [
   '          setTimeout(() => { try { sheet.querySelector("header button")?.click() } catch (error) { /* 忽略 */ } }, 500)',
   '        } else {',
   '          reply.disabled = false',
-  '          reply.textContent = "回复"',
+  '          reply.textContent = reviewPending ? "回复并执行" : "回复"',
   '          const hint = sheet.querySelector("p.hint")',
   '          if (hint) hint.textContent = "发送失败：" + String(data.message || "未知原因") + "。可复制后手动粘贴。"',
   '        }',

@@ -14,7 +14,7 @@ import {
 } from './ruleUi.js'
 import type { RuleFormState, RuleScopeFilter, RuleStatusFilter } from './ruleUi.js'
 import type { RuleInfo, RuleType, RuleWorkspace } from '../../shared/rules.js'
-import { IconAlert, IconCheck, IconChevron, IconClose, IconFolder, IconGlobe, IconPlus, IconRuleFile, IconSearch } from './icons.js'
+import { IconAlert, IconCheck, IconClose, IconFolder, IconFolderOpen, IconGlobe, IconPlus, IconRuleFile, IconSearch, IconTrash } from './icons.js'
 
 export interface RuleLibraryProps {
   /** 外观上下文：设置页带标题说明，侧边栏占满可用高度。 */
@@ -71,6 +71,29 @@ export function RuleLibrary(props: RuleLibraryProps): React.ReactElement {
   }
 
   const confirmDiscard = (): boolean => !formRef.current?.dirty || window.confirm('当前规则有未保存的修改，确认放弃这些修改？')
+
+  /**
+   * 规则分发范围的确认文案。
+   * @author ddj 2026年12月18号
+   * @param distribution 规则分发范围
+   * @returns 生效范围文案
+   */
+  const scopeTextOf = (distribution: RuleInfo['distribution']): string => distribution.mode === 'global'
+    ? '所有工作区'
+    : '指定的 ' + distribution.workspacePaths.length + ' 个工作区'
+
+  /**
+   * 删除前确认：写明规则名、生效范围与未保存草稿的后果。
+   * @author ddj 2026年12月18号
+   * @param filename 规则文件名
+   * @param scopeText 生效范围文案
+   * @param hasDraft 是否存在会一并丢弃的未保存修改
+   * @returns 用户是否确认删除
+   */
+  const confirmRemove = (filename: string, scopeText: string, hasDraft: boolean): boolean => {
+    const draftNote = hasDraft ? '\n当前未保存的修改也会一并丢弃。' : ''
+    return window.confirm('删除规则「' + filename + '」？\n它将不再对' + scopeText + '生效，且无法恢复。' + draftNote)
+  }
 
   const openNew = (): void => {
     if (!confirmDiscard()) return
@@ -172,7 +195,7 @@ export function RuleLibrary(props: RuleLibraryProps): React.ReactElement {
     const scopeText = current.distributionMode === 'global'
       ? '所有工作区'
       : '指定的 ' + current.workspacePaths.length + ' 个工作区'
-    if (!window.confirm('删除规则「' + current.filename + '」？\n它将不再对' + scopeText + '生效，且无法恢复。')) return
+    if (!confirmRemove(current.filename, scopeText, current.dirty)) return
     setForm({ ...current, saving: true, serverError: '' })
     const res = await api.remove(current.id)
     if (res.ok) {
@@ -181,6 +204,38 @@ export function RuleLibrary(props: RuleLibraryProps): React.ReactElement {
     } else {
       setForm((prev) => prev ? { ...prev, saving: false, serverError: res.error ?? '删除失败，请重试' } : prev)
     }
+  }
+
+  /**
+   * 列表行内移除规则：确认后复用删除接口，必要时关闭正在编辑的规则。
+   * @author ddj 2026年12月18号
+   * @param rule 待移除规则
+   * @returns 无
+   */
+  const deleteRuleRow = async (rule: RuleInfo): Promise<void> => {
+    if (api.busy) return
+    const editing = formRef.current?.mode === 'edit' && formRef.current.id === rule.id
+    const hasDraft = Boolean(editing && formRef.current?.dirty)
+    if (!confirmRemove(rule.filename, scopeTextOf(rule.distribution), hasDraft)) return
+
+    const res = await api.remove(rule.id)
+    if (!res.ok) {
+      notify(res.error ?? '删除失败，请重试', true)
+      return
+    }
+    if (formRef.current?.mode === 'edit' && formRef.current.id === rule.id) setForm(null)
+    notify('已删除规则：' + rule.filename)
+  }
+
+  /**
+   * 在系统文件管理器中打开规则所在文件夹。
+   * @author ddj 2026年12月18号
+   * @param rule 目标规则
+   * @returns 无
+   */
+  const openRuleFolder = async (rule: RuleInfo): Promise<void> => {
+    const res = await api.reveal(rule.id)
+    if (!res.ok) notify(res.error ?? '打开规则文件夹失败', true)
   }
 
   const cancelForm = (): void => {
@@ -223,6 +278,27 @@ export function RuleLibrary(props: RuleLibraryProps): React.ReactElement {
       visible.map((rule) => ruleRow(rule)))
   }
 
+  /**
+   * 规则行的悬浮操作按钮：打开文件夹与移除。
+   * @author ddj 2026年12月18号
+   * @param rule 规则元信息
+   * @returns 操作按钮组
+   */
+  const rowActions = (rule: RuleInfo): React.ReactElement => React.createElement('div', { className: 'vsm-rule-row-actions' },
+    React.createElement('button', {
+      type: 'button', className: 'vsm-rules-iconbtn vsm-rule-row-action open',
+      title: '打开规则「' + rule.filename + '」所在文件夹',
+      'aria-label': '打开规则「' + rule.filename + '」所在文件夹',
+      onClick: () => { void openRuleFolder(rule) },
+    }, React.createElement(IconFolderOpen, { size: 15 })),
+    React.createElement('button', {
+      type: 'button', className: 'vsm-rules-iconbtn vsm-rule-row-action remove',
+      title: '移除规则「' + rule.filename + '」',
+      'aria-label': '移除规则「' + rule.filename + '」',
+      disabled: api.busy,
+      onClick: () => { void deleteRuleRow(rule) },
+    }, React.createElement(IconTrash, { size: 15 })))
+
   const ruleRow = (rule: RuleInfo): React.ReactElement => {
     const target = targetLabel(rule, workspaces)
     const stale = hasStaleTarget(rule, workspaces)
@@ -244,8 +320,8 @@ export function RuleLibrary(props: RuleLibraryProps): React.ReactElement {
             rule.distribution.mode === 'global' ? React.createElement(IconGlobe, { size: 12 }) : React.createElement(IconFolder, { size: 12 }), target),
           stale && React.createElement('span', { className: 'vsm-rule-mini-flag stale' }, '目标失效'),
           !rule.enabled && React.createElement('span', { className: 'vsm-rule-mini-flag' }, '已停用'),
-          reading === rule.id && React.createElement('span', { className: 'vsm-rule-mini-flag' }, '读取中…')),
-        React.createElement('span', { className: 'vsm-rule-row-arrow' }, React.createElement(IconChevron, { size: 14 }))),
+          reading === rule.id && React.createElement('span', { className: 'vsm-rule-mini-flag' }, '读取中…'))),
+      rowActions(rule),
       React.createElement('button', {
         type: 'button', role: 'switch', 'aria-checked': rule.enabled,
         'aria-label': (rule.enabled ? '停用规则 ' : '启用规则 ') + rule.filename,

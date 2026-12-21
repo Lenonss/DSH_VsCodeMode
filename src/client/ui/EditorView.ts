@@ -98,7 +98,8 @@ import { onUiStateReady, reportUiStateEvent, uiStateSettled } from '../state/uiS
 import { migrateScopedKeys, workspaceScopeOf } from '../state/scopeStore.js'
 import { modelsForScope, rememberModel, retainModels } from '../state/modelCache.js'
 import { clearModelWarmer, setModelWarmer } from '../state/modelWarmer.js'
-import { navFlashRangeOf } from '../navHighlight.js'
+import { navSelectRangeOf } from '../navHighlight.js'
+import { sameTextIgnoreEol } from '../../shared/lineEndings.js'
 import { chordOf, useKeybindingsVersion } from '../keybindings.js'
 import { getSidebarMinWidth } from '../sidebarMin.js'
 import { navHistoryFor } from '../navHistory.js'
@@ -201,9 +202,6 @@ function dirOfRel(relPath) {
   const cut = value.lastIndexOf('/')
   return cut > 0 ? value.slice(0, cut) : ''
 }
-
-/** 跳转目标高亮的保留时长（LSP/搜索跳转落地后给用户的位置提示，到期自动清除）。 */
-const NAV_FLASH_MS = 1200
 
 /** 二进制通道回退日志的一次性闸（整页仅报一次，避免每次读图/读 PDF 刷屏）。 */
 let binFallbackLogged = false
@@ -475,8 +473,6 @@ export function EditorView(props) {
   // 界面状态镜像迟到回填的触发器（重启换 origin：首帧 localStorage 为空，回填后需重跑恢复）
   const [hydrateTick, setHydrateTick] = React.useState(0)
   const pendingFocusRef = React.useRef(null) // { path, region, line, column } 内容加载后跳转
-  const navFlashRef = React.useRef([]) // 跳转目标高亮装饰 id（独立于 diff/下划线，随跳转替换）
-  const navFlashTimerRef = React.useRef(null) // 跳转目标高亮自动清除计时器
   // 导航历史（后退/前进）：跨文件焦点位置；按会话隔离，会话切换重置
   const navRef = React.useRef(null)
   if (!navRef.current) navRef.current = navHistoryFor(scope)
@@ -1287,7 +1283,8 @@ export function EditorView(props) {
       missingRef.current.delete(path)
       setMissingPreview(null)
       mark(res.version)
-      if (res.content === before) return
+      // Monaco 会把模型文本统一成文件 EOL；磁盘原文含混合换行时仅换行不同，不得当成内容变化重写模型
+      if (sameTextIgnoreEol(res.content, before)) return
       saveViewState(path)
       setContent(res.content)
       setStatus('已加载')
@@ -2558,7 +2555,7 @@ export function EditorView(props) {
       const uri = window.monaco.Uri.parse('edrv:///' + encodeURI(String(path ?? '').replace(/^\/+/, '')))
       model = window.monaco.editor.getModel(uri) || window.monaco.editor.createModel(text ?? '', langOf(path), uri)
       rememberModel(cache, path, model)
-    } else if (text !== undefined && !dirtyRef.current[path] && model.getValue() !== text) {
+    } else if (text !== undefined && !dirtyRef.current[path] && !sameTextIgnoreEol(model.getValue(), text)) {
       programmaticRef.current = true
       model.setValue(text)
       programmaticRef.current = false
@@ -2914,9 +2911,6 @@ export function EditorView(props) {
     saveViewStateRef.current?.()
     diffRendererRef.current?.dispose?.()
     hideReferencesOverlay()
-    // 跳转目标高亮的计时器随卸载清理（装饰随编辑器 dispose 一并消失）
-    if (navFlashTimerRef.current) { clearTimeout(navFlashTimerRef.current); navFlashTimerRef.current = null }
-    navFlashRef.current = []
     disposeEditor()
     // model 不在此销毁：跨挂载缓存按作用域存活（modelCache 切作用域时统一释放）
     for (const ctl of pdfCtlRef.current.values()) ctl.destroy()
@@ -3186,32 +3180,23 @@ export function EditorView(props) {
   }, [dapSnap.phase, dapSnap.topFrame, active, contentPath, sameFile])
 
   /**
-   * 跳转落地后给目标区域挂临时高亮（默认 1.2s 后自动清除）。
+   * 跳转落地后选中目标单词并保留选区，长文件里一眼能看到落点。
    *
-   * 为什么自绘：原生 `_openReference` 跳转后会挂 `symbolHighlight` 装饰并在 350ms 后清除，
-   * 但本插件用 registerEditorOpener 接管了打开动作（自行派发 edrv:open-editor），
-   * 原生那段续作不会执行 → 跳转后没有任何目标提示。这里补上同等语义的高亮。
-   * 装饰 id 独立保存，与差异渲染（diffRender）和 Ctrl+hover 下划线（underline）互不干扰；
-   * 连续跳转先替换旧装饰，避免叠加残留。
-   * @author ddj 2026年09月17号
+   * Monaco 原生跳转会先把选区折叠到起点，本插件又接管了打开动作；这里按
+   * navSelectRangeOf 推导目标区间（零宽区间回落到单词/整行）直接设选区。
+   * 连续跳转直接替换选区，不残留旧装饰或计时器。
+   * @author ddj 2026年09月17号 / 2026年12月17号
    * @param ed Monaco 编辑器
    * @param target 目标位置 { line, column, endLine?, endColumn? }（均 1-based）
+   * @returns 是否成功设置选区
    */
-  const flashNavTarget = (ed, target) => {
+  const selectNavTarget = (ed, target) => {
     const model = ed?.getModel?.()
-    if (!model || !target) return
-    const range = navFlashRangeOf(model, target)
-    if (!range) return
-    if (navFlashTimerRef.current) { clearTimeout(navFlashTimerRef.current); navFlashTimerRef.current = null }
-    navFlashRef.current = ed.deltaDecorations(navFlashRef.current, [{
-      range,
-      options: { className: 'edrv-nav-target', isWholeLine: false },
-    }])
-    navFlashTimerRef.current = setTimeout(() => {
-      navFlashTimerRef.current = null
-      const current = editorRef.current
-      navFlashRef.current = current ? current.deltaDecorations(navFlashRef.current, []) : []
-    }, NAV_FLASH_MS)
+    if (!model || !target) return false
+    const range = navSelectRangeOf(model, target)
+    if (!range) return false
+    ed.setSelection(range)
+    return true
   }
 
   // 打开文件后的跳转（导航历史恢复/差异聚焦/搜索与 LSP 行列跳转，目标内容就绪后执行一次）
@@ -3273,9 +3258,10 @@ export function EditorView(props) {
       const line = Math.max(1, pf.line)
       const column = Math.max(1, pf.column ?? 1)
       ed.revealLineInCenter(line)
-      ed.setPosition({ lineNumber: line, column })
-      flashNavTarget(ed, { line, column, endLine: pf.endLine, endColumn: pf.endColumn })
       ed.focus()
+      if (!selectNavTarget(ed, { line, column, endLine: pf.endLine, endColumn: pf.endColumn })) {
+        ed.setPosition({ lineNumber: line, column })
+      }
       return
     }
     const target = pf.region || pendingRegions[0]
@@ -4522,7 +4508,7 @@ export function EditorView(props) {
 
   /**
    * 打开文件并跳转到指定行列（搜索面板命中 / LSP 定义与引用跳转）。
-   * 落地后会把目标区域短暂高亮（见 flashNavTarget），便于在长文件中一眼看到落点。
+   * 落地后会把选区留在目标单词（见 selectNavTarget），便于在长文件中一眼看到落点。
    * @author ddj 2026年08月26号 / 2026年09月17号
    * @param path 文件路径
    * @param line 目标行（缺省仅打开不跳转）

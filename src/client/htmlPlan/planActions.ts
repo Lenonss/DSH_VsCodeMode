@@ -138,6 +138,12 @@ interface LiveReview {
   callId: string
 }
 
+/** 会话状态服务的读取面与订阅面（UiSessionStatus）。 */
+interface StatusServiceLike {
+  getSnapshot?: () => unknown
+  subscribe?: (listener: () => void) => unknown
+}
+
 /**
  * 取会话状态服务（DSH 0.2.3+）：按全名 `uiSession.sessionStatus` 取服务实例。
  *
@@ -148,9 +154,9 @@ interface LiveReview {
  * @param ctx 客户端上下文
  * @returns 会话状态服务；两种取法都不可用时 undefined
  */
-function statusServiceOf(ctx: PlanActionCtx): { getSnapshot?: () => unknown } | undefined {
-  const statusShape = (value: unknown): { getSnapshot?: () => unknown } | undefined =>
-    value !== null && typeof value === 'object' ? value as { getSnapshot?: () => unknown } : undefined
+function statusServiceOf(ctx: PlanActionCtx): StatusServiceLike | undefined {
+  const statusShape = (value: unknown): StatusServiceLike | undefined =>
+    value !== null && typeof value === 'object' ? value as StatusServiceLike : undefined
 
   // 0.2.3+：独立服务（首选，免 inject）
   const direct = statusShape(serviceOf(ctx, 'uiSession.sessionStatus'))
@@ -200,7 +206,10 @@ export function readPendingReview(sessionId: string): PendingReview | null {
   }) ?? null
 }
 
-/** 订阅 plan 与 userQuestions 投影变化；返回合并的退订器。 */
+/**
+ * 订阅 plan、userQuestions 投影与会话状态表变化；返回合并的退订器。
+ * @author ddj 2026年12月18号（补订阅 sessionStatus：停留页签期间新到的待审批也要触发刷新）
+ */
 export function subscribePlanFaces(sessionId: string, listener: () => void): () => void {
   if (!host) return () => {}
   const offs: Array<() => void> = []
@@ -209,6 +218,17 @@ export function subscribePlanFaces(sessionId: string, listener: () => void): () 
     if (!face || typeof face.subscribe !== 'function') continue
     try {
       const off = face.subscribe(() => listener())
+      if (typeof off === 'function') offs.push(off as () => void)
+    } catch {
+      /* 订阅失败不影响其他 face */
+    }
+  }
+  // 计划审批只在 sessionStatus.pendingInteraction 里出现、不进 userQuestions 投影：
+  // 不订阅这张状态表，计划页停留期间新到的审批不会刷新「回复 / 回复并执行」。
+  const status = statusServiceOf(host.ctx)
+  if (typeof status?.subscribe === 'function') {
+    try {
+      const off = status.subscribe(() => listener())
       if (typeof off === 'function') offs.push(off as () => void)
     } catch {
       /* 订阅失败不影响其他 face */

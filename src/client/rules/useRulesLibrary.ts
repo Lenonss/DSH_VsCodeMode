@@ -24,6 +24,7 @@ export interface RulesLibraryApi {
   save(input: RuleSaveInput): Promise<RuleMutationResult>
   toggle(id: string, enabled: boolean): Promise<RuleMutationResult>
   remove(id: string): Promise<RuleMutationResult>
+  reveal(id: string): Promise<RuleMutationResult>
   assign(id: string, distribution: RuleDistribution): Promise<RuleMutationResult>
 }
 
@@ -95,7 +96,23 @@ export function useRulesLibrary(): RulesLibraryApi {
   const save = React.useCallback((input: RuleSaveInput) => run('rules.save', input as unknown as Record<string, unknown>), [run])
   const toggle = React.useCallback((id: string, enabled: boolean) => run('rules.toggle', { id, enabled }), [run])
   const remove = React.useCallback((id: string) => run('rules.remove', { id }), [run])
+
+  /**
+   * 在系统文件管理器中定位规则正文。
+   * @author ddj 2026年12月18号
+   * @param id 规则稳定 ID
+   * @returns 成功或失败原因
+   */
+  const reveal = React.useCallback(async (id: string): Promise<RuleMutationResult> => {
+    try {
+      const res = await rpc('rules.reveal', { id })
+      if (res?.ok) return { ok: true }
+      return { ok: false, error: res?.error ?? '打开规则文件夹失败' }
+    } catch (cause) {
+      return { ok: false, error: '打开规则文件夹异常：' + String(cause) }
+    }
+  }, [])
   const assign = React.useCallback((id: string, distribution: RuleDistribution) => run('rules.assign', { id, distribution }), [run])
 
-  return { data, loading, error, busy, reload, save, toggle, remove, assign }
+  return { data, loading, error, busy, reload, save, toggle, remove, reveal, assign }
 }

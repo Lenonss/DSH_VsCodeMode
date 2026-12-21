@@ -20,6 +20,7 @@ import type {
 } from './shared/rules.js'
 import type { Ctx } from './store.js'
 import { cwdOfSession } from './store.js'
+import { revealInExplorer } from './reveal.js'
 
 // --region 常量与目录定位
 /** 单目录最多读取的规则文件数（防失控目录拖垮装配）。 */
@@ -889,6 +890,30 @@ export async function rulesRemove(ctx: Ctx, ref: RuleRefInput, options?: RuleHos
   const absPath = contentPathOf(env, record.id)
   rmSync(absPath, { force: true })
   contentCache.delete(absPath)
+}
+
+/**
+ * 在系统文件管理器中定位规则正文文件。
+ * @author ddj 2026年12月18号
+ * @param ctx DSH 上下文
+ * @param ref 规则引用（只取稳定 ID）
+ * @param options 测试注入环境
+ * @returns 正文文件绝对路径
+ */
+export async function rulesReveal(ctx: Ctx, ref: RuleRefInput, options?: RuleHostOptions): Promise<string> {
+  const env = ruleEnv(options)
+  const { index } = ensureRulesMigrated(ctx, options)
+  const record = requireRecord(index, ref?.id)
+  const absPath = contentPathOf(env, record.id)
+  try {
+    statSync(absPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('规则正文文件缺失：' + record.filename)
+    throw error
+  }
+  const outcome = await revealInExplorer(absPath, false)
+  if (!outcome.ok) throw new Error(outcome.error)
+  return absPath
 }
 
 /** 切换规则启用开关：只改写正文 frontmatter 的 enabled 行。 */
