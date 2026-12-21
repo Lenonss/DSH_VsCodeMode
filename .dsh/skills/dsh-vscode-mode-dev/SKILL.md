@@ -5,7 +5,8 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 # dsh-vscode-mode 开发/发布经验集（自我更新型技能）
 
-> updated: 2026-12-17 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+> updated: 2026-12-21 · 维护者：ddj（AI 会话按文末协议更新，保持精炼、去重）
+- 2026-12-21 实录（v0.55.0 技能管理与输入框技能选择；发布提交 `80b8784`，49 文件 / +3718 −160）：本地 typecheck 12.12s；全量 vitest 384 通过+1 跳过、4659 通过/15 跳过、48.67s；`node --test` 9/9 20.32s；build 8.81s（`lib/index.js` 1,754,006 B、`lib/client.js` 1,263,641 B）。main CI `50749178977` 绿；Release `50749198085` 一次全绿，Publish 07:15:29Z 接受、Verify 07:24:06Z 通过；registry 07:24:26Z 可读，`gitHead=80b8784`、latest=0.55.0、fileCount=894、SRI/shasum 与 npm 实包一致。npm 实包 25,271,592 B 与 GH asset 25,271,636 B 的 894 条文件仅 `lib/client.js` 不同（minify 差异），其余 893 条逐字节相同，`package.json`、`lib/index.js` 与新增源码一致，新技能标记在实包内。**新计时抖动**：全量首跑 `tests/archiveDb.test.ts` 高批次数种子超过 15s 超时，隔离 13/13 通过、与改动无关，第二轮全量绿。**浮层契约坑**：`tests/overlayScope.test.ts` 按源码字符串要求根节点含单引号 `'data-edrv-view'`，TSX 写 `data-edrv-view="1"` 仍判红；用 `{...{ 'data-edrv-view': '1' }}` 或 `React.createElement`。Lua 引用测试的动态 URI 必须用 `pathToFileUri`，手拼 `'file:///'+posix路径` 在 ubuntu 会与 `pathToFileURL` 不一致。
 - 2026-12-17 实录（v0.54.1 HTML 计划修改强制原地更新原计划文件；基线 v0.54.0 @ `c522c7e`，发布提交 `ef7161f`，20 文件 / +638 −41）。
   **事实（npm 与 GH asset 的差异转移到大 chunk）**：两包 876 条文件里只剩 `lib/client.excel.js` 不同，但同为 11,384,075 B、
   204,857 个差异字节、排序后字节多重集 SHA-256 完全相同；首个差异是 `meta.stylesheets` 键顺序（npm 先 `src/client/excel/panel.css`，
