@@ -711,13 +711,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.55.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.55.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.55.0
+dsh plugin --profile web add dsh-vscode-mode@0.55.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.55.0/dsh-vscode-mode-0.55.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.55.1/dsh-vscode-mode-0.55.1.tgz
 ```
 
 > **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1107,6 +1107,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.55.1 | 新会话首屏的「技能」按钮并入官方工作区与模式选项行，不再占用输入卡片顶部预留空间，卡片内重复按钮自动隐藏；已有会话仍保留输入框顶部按钮，弹层搜索、键盘选择与写入草稿行为不变。 |
 | v0.55.0 | Agent 配置新增 `Skill` 技能库：中央保存一份 `SKILL.md` 与资源，启用后复制到 DSH 原生全局或指定工作区技能目录，停用、移出范围或移除时清理受管副本，支持从已有原生技能复制导入与同名保护；输入框顶部新增技能按钮，读取当前会话真实可用技能并支持搜索与键盘选择，选中只把 `/名称 ` 写入草稿、不自动发送。Lua 表字段声明处查找引用在 EmmyLua 只返回自身时，用工作区 `*.lua` 候选取词并经语义确认合并结果。规则列表新增打开文件夹与移除行内操作；编辑器跳转改为保留目标选区，混合换行文件仅换行不同不再被判定为内容变化；HTML 计划页订阅会话待审批状态、修正失败恢复时的「回复并执行」文案。 |
 | v0.54.2 | 规则改为中央库集中分发：每条规则保存稳定 ID、唯一正文与全局/指定工作区范围，首次升级迁移旧用户与工作区规则并保留原目录为备份；设置页顶级「MCP」改为「Agent 配置」，内置 `MCP / 规则 / AI 配置` 二级工具栏与统一规则管理界面；快捷菜单规则绑定改按稳定 ID 解析并复用新分发范围。 |
 | v0.54.1 | HTML 计划模式修改计划时强制原地更新原计划文件：会话在一轮规划内记住原计划页；`html_plan_page` 遇到已有原页时把新 slug 指回原路径且不允许 `overwrite` 重建，`exit_html_plan_mode` 在提交前拒绝指向新路径或缺少页面声明的修改；只有原计划文件实际丢失后才允许生成新的计划页。规则文本、状态提示与技能文档同步更新 |

@@ -13,6 +13,8 @@ import type { PickerSkill, SkillPickerHost } from '../skillPickerHost.js'
 export interface SkillPickerProps {
   host: SkillPickerHost
   sessionId?: string
+  /** 行内形态：新会话首屏放在工作区与模式那一行，不再绝对定位到卡片顶部。 */
+  placement?: 'hero-row'
 }
 
 interface PopupPosition {
@@ -97,7 +99,7 @@ function popupPositionOf(anchor: HTMLElement): PopupPosition {
  * @returns 触发按钮及可选弹层
  */
 export function SkillPicker(props: SkillPickerProps): React.ReactElement | null {
-  const { host, sessionId } = props
+  const { host, sessionId, placement } = props
   const [open, setOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [skills, setSkills] = React.useState<PickerSkill[]>([])
@@ -261,7 +263,7 @@ export function SkillPicker(props: SkillPickerProps): React.ReactElement | null 
 
   return (
     <>
-      <div className="edrv-skill-top" onMouseDown={(event) => event.stopPropagation()}>
+      <div className={'edrv-skill-top' + (placement === 'hero-row' ? ' edrv-skill-row' : '')} onMouseDown={(event) => event.stopPropagation()}>
         <button
           ref={triggerRef} type="button" className={'edrv-skill-trigger' + (open ? ' open' : '')}
           title="选择技能并写入输入框（/名称）" aria-haspopup="listbox" aria-expanded={open}

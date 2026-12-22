@@ -986,6 +986,20 @@ export async function apply(ctx: any): Promise<void> {
     return () => { dispose?.() }
   }, 'vscode-mode: composer skill picker')
 
+  // 新会话首屏：官方工作区/模式那一行留了列表槽，技能按钮进这一行，不再另占卡片顶部。
+  ctx.effect(() => {
+    const dispose = registerSlotSafely(ctx, {
+      name: 'conversation.hero.options',
+      id: 'edrv-skill-picker-hero',
+      order: 20,
+      label: '技能选择',
+    }, (props: unknown) => {
+      const sessionId = (props as { sessionId?: string } | undefined)?.sessionId
+      return React.createElement(SkillPicker, { host: skillPickerHost, sessionId, placement: 'hero-row' })
+    })
+    return () => { dispose?.() }
+  }, 'vscode-mode: hero skill picker')
+
   // 切换会话/工作区后重算绑定状态（规则与技能都跟会话可见性有关）
   ctx.effect(() => subscribeScope(ctx, () => {
     void quickMenuHost.store.refreshBindings(true)
