@@ -13,6 +13,7 @@ import '../styles/mcp.css'
 const LANG_META = {
   lua: { label: 'Lua（内置 EmmyLua / 官方 LuaLS / 自定义）', hint: '内置 EmmyLua 随插件分发；官方方案只使用 LuaLS；自定义方案只运行你填写的程序。' },
   csharp: { label: 'C#（Roslyn / DotRush / OmniSharp）', hint: '优先自动发现 ms-dotnettools.csharp / DotRush 扩展（DotRush 需 .NET 10 运行时）；也可手动指定' },
+  go: { label: 'Go（gopls）', hint: '自动发现 PATH、GOPATH/bin 与常见安装目录中的 gopls；也可手动指定 go install golang.org/x/tools/gopls@latest 的产物路径' },
 }
 
 /** Lua 三种解析方案（顺序即设置页展示顺序）。 */
