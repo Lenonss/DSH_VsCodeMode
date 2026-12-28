@@ -48,6 +48,7 @@ import { setNativeCsv, setNativeOpenHandler, resetNativeOpen } from './nativeOpe
 import { hasOfficialHtmlPreview, installHtmlPreviewProbe, isHtmlPath } from './htmlPreview.js'
 import { installHtmlPlanActions } from './htmlPlan/planActions.js'
 import { installHtmlPlanModeChip } from './htmlPlan/HtmlPlanModeChip.js'
+import { createPlanSwitch } from './htmlPlan/htmlPlanSwitch.js'
 import { installCheckChip } from './testCheck/TestCheckChip.js'
 import { setFeaturePrefs } from './featurePrefs.js'
 import { SideEditorTab } from './ui/SideEditorTab.js'
@@ -491,6 +492,10 @@ export async function apply(ctx: any): Promise<void> {
     return { ok: false, message: '写入输入框失败（' + outcome + '），请重试' }
   }
 
+  /** 快捷菜单的 HTML 计划模式开关：状态只认当前会话投影，点击转发计划模式命令。 */
+  const htmlPlanSwitch = createPlanSwitch(ctx)
+  ctx.effect(() => () => htmlPlanSwitch.dispose(), 'vscode-mode: html plan switch')
+
   /** 快捷菜单宿主桥接：菜单组件不直接摸 ctx，规则/技能/发送/工作区都从这里注入。 */
   const quickMenuHost: QuickMenuHost = {
     store: createMenuStore({
@@ -520,6 +525,7 @@ export async function apply(ctx: any): Promise<void> {
       return result.content
     },
     workspaces: () => (workspaces?.list.getSnapshot().items ?? []).map((item: { path: string; title: string }) => ({ path: item.path, title: item.title })),
+    htmlPlan: htmlPlanSwitch,
     notify: (message: string) => { toastDom(message) },
   }
 

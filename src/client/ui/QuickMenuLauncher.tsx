@@ -57,6 +57,10 @@ const DRAG_SLOP = 3
 const HOVER_DELAY = 120
 /** root 列置顶胶囊行高度（与 CSS 的 .edrv-qm-pin 一致）。 */
 const PIN_HEIGHT = 34
+/** root 列置顶开关数量（自动思考、HTML 计划）。 */
+const PIN_COUNT = 2
+/** root 列全部置顶行占用的高度（含与下一行的间距）。 */
+const PIN_TOTAL = PIN_COUNT * (PIN_HEIGHT + ROW_GAP)
 
 /**
  * 悬浮按钮的鲸鱼标记：取自 DSH 顶栏品牌鲸（同一条可视化轮廓），
@@ -158,6 +162,42 @@ function selectionText(): string {
   }
 }
 
+/** 置顶开关行的属性。 */
+interface PinSwitchProps {
+  label: string
+  checked: boolean
+  disabled?: boolean
+  title: string
+  onToggle(): void
+}
+
+/**
+ * root 列置顶开关行（胶囊 + 实心点）。
+ * @author ddj 2026年12月28号
+ * @param props 标签、开关状态、禁用态、提示与切换回调
+ * @returns 置顶开关行元素
+ */
+function PinSwitch(props: PinSwitchProps): React.ReactElement {
+  const disabled = props.disabled === true
+  return (
+    <div
+      className={'edrv-qm-pin' + (disabled ? ' edrv-qm-pin--disabled' : '')}
+      role="menuitemcheckbox"
+      aria-checked={props.checked}
+      aria-disabled={disabled}
+      tabIndex={-1}
+      title={props.title}
+      data-qm-pin="1"
+      onClick={() => { if (!disabled) props.onToggle() }}
+    >
+      <span className="edrv-qm-pin-label">{props.label}</span>
+      <span className={'edrv-qm-pin-switch' + (props.checked ? ' is-on' : '')} aria-hidden="true">
+        <span className="edrv-qm-pin-dot" />
+      </span>
+    </div>
+  )
+}
+
 /**
  * 悬浮按钮 + 多列级联菜单。
  * @author ddj 2026年10月30号
@@ -188,6 +228,10 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
   React.useEffect(() => {
     if (think.status === 'idle') void loadThink(false)
   }, [think.status])
+  // HTML 计划开关订阅当前会话投影：外部入口改变模式时，菜单开着也会同步
+  const htmlPlanSnapshot = React.useCallback(() => host.htmlPlan.snapshot(), [host])
+  const htmlPlanSubscribe = React.useCallback((listener: () => void) => host.htmlPlan.subscribe(listener), [host])
+  const htmlPlan = React.useSyncExternalStore(htmlPlanSubscribe, htmlPlanSnapshot, htmlPlanSnapshot)
   const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const sizeWatch = React.useRef<QuickMeasure | null>(null)
 
@@ -263,8 +307,8 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
       // 列高必须把 root 底栏和「新建」行间距算进去，否则滚动区被底栏挤压、行被裁掉；
       // 空列不渲染「＋ 新建」行而是空态卡片，按 EMPTY_HEIGHT 给足高度，避免说明文字被切。
       const foot = depth === 0 ? FOOT_HEIGHT : 0
-      // root 列顶部固定一行「自动思考」胶囊，列高与子列对齐都要把它算进去
-      const pin = depth === 0 ? PIN_HEIGHT + ROW_GAP : 0
+      // root 列顶部固定两行置顶开关，列高与子列对齐都要把它们算进去
+      const pin = depth === 0 ? PIN_TOTAL : 0
       const rowCount = items.length + extra
       const rowHeight = items.length === 0
         ? EMPTY_HEIGHT + pin
@@ -278,7 +322,7 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
       let rect: QuickRect = { ...placed }
       if (depth > 0) {
         const rowIndex = hoverRow[depth - 1] ?? 0
-        const pinOffset = depth === 1 ? PIN_HEIGHT + ROW_GAP : 0
+        const pinOffset = depth === 1 ? PIN_TOTAL : 0
         const wantedTop = anchor.top + COL_PAD + pinOffset + rowIndex * ROW_HEIGHT - (scrolls[depth - 1] ?? 0)
         rect = { ...rect, top: clamp(wantedTop, 8, Math.max(8, layerRect.height - height - 8)) }
       }
@@ -536,23 +580,44 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
     />
   )
 
-  // root 列置顶行：自动思考强度开关（平面胶囊 + 实心点）。不进键盘导航序列，
+  /**
+   * 切换 HTML 计划模式；失败时用轻提示给出原因。
+   * @author ddj 2026年12月28号
+   */
+  async function toggleHtmlPlan(): Promise<void> {
+    const result = await host.htmlPlan.setEnabled(!htmlPlan.active)
+    if (!result.ok) host.notify(result.message ?? '切换 HTML 计划模式失败')
+  }
+
+  /**
+   * 取 HTML 计划开关的悬浮提示。
+   * @author ddj 2026年12月28号
+   * @returns 提示文案
+   */
+  function htmlPlanTitle(): string {
+    if (!htmlPlan.available) return '当前没有活动会话或 DSH 暂不支持 HTML 计划模式'
+    if (htmlPlan.busy) return '正在切换 HTML 计划模式…'
+    return htmlPlan.active ? 'HTML 计划模式已开启，点击关闭（/html-plan off）' : 'HTML 计划模式未开启，点击开启（/html-plan）'
+  }
+
+  // root 列置顶行：自动思考强度与 HTML 计划模式开关。不进键盘导航序列，
   // 也不参与下标高亮的行序号，避免与用户项的索引算术互相干扰。
-  const thinkPin = (
-    <div
-      className="edrv-qm-pin"
-      role="menuitemcheckbox"
-      aria-checked={think.enabled}
-      tabIndex={-1}
-      title={think.enabled ? '自动思考强度已开启，点击关闭' : '自动思考强度已关闭，点击开启'}
-      data-qm-pin="1"
-      onClick={() => { void setThinkEnabled(!think.enabled) }}
-    >
-      <span className="edrv-qm-pin-label">自动思考</span>
-      <span className={'edrv-qm-pin-switch' + (think.enabled ? ' is-on' : '')} aria-hidden="true">
-        <span className="edrv-qm-pin-dot" />
-      </span>
-    </div>
+  const pins = (
+    <>
+      <PinSwitch
+        label="自动思考"
+        checked={think.enabled}
+        title={think.enabled ? '自动思考强度已开启，点击关闭' : '自动思考强度已关闭，点击开启'}
+        onToggle={() => { void setThinkEnabled(!think.enabled) }}
+      />
+      <PinSwitch
+        label="HTML 计划"
+        checked={htmlPlan.active}
+        disabled={!htmlPlan.available || htmlPlan.busy}
+        title={htmlPlanTitle()}
+        onToggle={() => { void toggleHtmlPlan() }}
+      />
+    </>
   )
 
   const panels = open ? columnRects.map((rect, depth) => {
@@ -576,7 +641,7 @@ export function QuickMenuLauncher(props: { host: QuickMenuHost }): React.ReactEl
         onAdd={() => setDialog({ kind: 'item', parentId })}
         onSettings={depth === 0 ? () => { setOpen(false); setDialog({ kind: 'global' }) } : undefined}
         onRetry={() => { void store.load(true) }}
-        pin={depth === 0 ? thinkPin : undefined}
+        pin={depth === 0 ? pins : undefined}
         onEmptyHint={depth === 0
           ? '把常做的提问连同技能、规则存成一个按钮，点一下就发出去。'
           : '组里还没有内容，新建一个按钮或子组。'}

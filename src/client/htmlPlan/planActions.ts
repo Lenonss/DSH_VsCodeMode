@@ -8,7 +8,7 @@
  */
 import { createAddToConversation } from '../addToConversation.js'
 import { findPendingReview, reviewAnswerOf, reviewLabelsOf, type PendingReview } from './planPage.js'
-import { HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from '../../shared/htmlPlanMode.js'
+import { HTML_PLAN_COMMAND, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from '../../shared/htmlPlanMode.js'
 
 /** 客户端上下文的最小结构面。 */
 export interface PlanActionCtx {
@@ -245,6 +245,29 @@ export function subscribePlanFaces(sessionId: string, listener: () => void): () 
   }
 }
 
+/**
+ * 订阅单个会话的 html-plan 投影变化。
+ * @author ddj 2026年12月28号
+ * @param sessionId 会话 id
+ * @param listener 变化回调
+ * @returns 退订函数
+ */
+export function watchHtmlPlan(sessionId: string, listener: () => void): () => void {
+  if (!host || !sessionId) return () => {}
+  const face = faceOf(host.ctx, sessionId, HTML_PLAN_MODE_KEY) as { subscribe?: (fn: () => void) => unknown } | undefined
+  if (!face || typeof face.subscribe !== 'function') return () => {}
+  try {
+    const off = face.subscribe(() => listener())
+    if (typeof off !== 'function') return () => {}
+    const dispose = off as () => void
+    return () => {
+      try { dispose() } catch { /* 退订异常忽略 */ }
+    }
+  } catch {
+    return () => {}
+  }
+}
+
 /** 官方 Typert 结果解包：{ ok, value } / { ok:false, error } / 裸值。 */
 function unwrap(result: unknown): PlanActionResult {
   if (result === null || typeof result !== 'object') return result === false ? fail('官方服务拒绝了本次操作') : ok()
@@ -429,20 +452,18 @@ export async function answerPlanReview(sessionId: string, approve: boolean): Pro
 }
 
 /**
- * 执行一条退出命令并归一结果（计划徽标与模式 chip 共用）。
- * @author ddj 2026年11月25号
+ * 执行一条计划模式命令行并归一结果。
+ * @author ddj 2026年12月28号
  * @param sessionId 会话 id
  * @param line 完整命令行
  * @param failure 失败文案前缀
  * @returns 动作结果
  */
-async function exitWithLine(sessionId: string, line: string, failure: string): Promise<PlanActionResult> {
-  if (!host) return fail('计划动作桥未就绪，请点输入框里的模式 chip 退出')
+async function runPlanLine(sessionId: string, line: string, failure: string): Promise<PlanActionResult> {
+  if (!host) return fail('计划动作桥未就绪，请稍后重试')
   if (!sessionId) return fail('当前没有活动会话')
   const commands = serviceOf(host.ctx, 'remote:commands') as { execute?: (id: string, line: string, attachments: unknown[]) => Promise<unknown> } | undefined
-  if (!commands || typeof commands.execute !== 'function') {
-    return fail('当前 DSH 不支持在插件内执行命令，请点输入框里的模式 chip 退出')
-  }
+  if (!commands || typeof commands.execute !== 'function') return fail('当前 DSH 不支持在插件内执行命令')
   try {
     return unwrap(await commands.execute(sessionId, line, []))
   } catch (error) {
@@ -457,7 +478,7 @@ async function exitWithLine(sessionId: string, line: string, failure: string): P
  * @returns 动作结果
  */
 export async function exitPlanMode(sessionId: string): Promise<PlanActionResult> {
-  return exitWithLine(sessionId, '/plan off', '退出计划模式失败')
+  return runPlanLine(sessionId, '/plan off', '退出计划模式失败')
 }
 
 /**
@@ -467,7 +488,19 @@ export async function exitPlanMode(sessionId: string): Promise<PlanActionResult>
  * @returns 动作结果
  */
 export async function exitHtmlPlanMode(sessionId: string): Promise<PlanActionResult> {
-  return exitWithLine(sessionId, HTML_PLAN_OFF_LINE, '退出 HTML 计划模式失败')
+  return runPlanLine(sessionId, HTML_PLAN_OFF_LINE, '退出 HTML 计划模式失败')
+}
+
+/**
+ * 切换 HTML 计划模式（等价输入 /html-plan 或 /html-plan off）。
+ * @author ddj 2026年12月28号
+ * @param sessionId 会话 id
+ * @param enabled 目标状态
+ * @returns 动作结果
+ */
+export async function setHtmlPlanMode(sessionId: string, enabled: boolean): Promise<PlanActionResult> {
+  const line = enabled ? '/' + HTML_PLAN_COMMAND : HTML_PLAN_OFF_LINE
+  return runPlanLine(sessionId, line, enabled ? '开启 HTML 计划模式失败' : '关闭 HTML 计划模式失败')
 }
 
 /**

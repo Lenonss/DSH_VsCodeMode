@@ -6,6 +6,7 @@
  * 作者 ddj 2026年10月30号
  */
 import type { QuickMenuStore, QuickMenuScope } from './quickMenuStore.js'
+import type { HtmlPlanSwitch } from './htmlPlan/htmlPlanSwitch.js'
 import type { RuleBinding, RuleListSnapshot } from '../shared/quickMenu.js'
 import type { SkillCatalog } from '../shared/skillCatalog.js'
 
@@ -41,6 +42,8 @@ export interface QuickMenuHost {
   readRule(binding: RuleBinding): Promise<string>
   /** 已注册工作区列表。 */
   workspaces(): QuickWorkspace[]
+  /** HTML 计划模式开关（状态只读当前会话投影，点击转发命令）。 */
+  htmlPlan: HtmlPlanSwitch
   /** 轻提示。 */
   notify(text: string): void
 }

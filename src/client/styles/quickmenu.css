@@ -1061,6 +1061,15 @@
   background: var(--qm-hover);
 }
 
+[data-edrv-view] .edrv-qm-pin--disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+[data-edrv-view] .edrv-qm-pin--disabled:hover {
+  background: transparent;
+}
+
 [data-edrv-view] .edrv-qm-pin-label {
   font-size: 12px;
   letter-spacing: .02em;

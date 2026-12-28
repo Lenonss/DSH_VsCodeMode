@@ -12,8 +12,10 @@ import {
   readPlanProjection,
   revealPlanReview,
   sendPlanMessage,
+  setHtmlPlanMode,
   submitPlanResponse,
   subscribePlanFaces,
+  watchHtmlPlan,
 } from '../src/client/htmlPlan/planActions.js'
 
 /** 投影 face 假实现（可手动触发订阅回调）。 */
@@ -63,7 +65,7 @@ function fakeCtx(overrides: Record<string, unknown> = {}) {
       return undefined
     },
   }
-  return { ctx, calls, plan, questions }
+  return { ctx, calls, plan, questions, htmlPlan }
 }
 
 const REVIEW = [{ callId: 'c1', questions: [{ id: 'plan-review', intent: 'plan-review', options: ['Approve', 'Keep planning'] }] }]
@@ -231,6 +233,34 @@ describe('exitPlanMode / reveal / fillComposer', () => {
     const result = await exitPlanMode('s1')
     expect(result.ok).toBe(false)
     expect(String(result.error)).toContain('不支持')
+    dispose()
+  })
+
+  it('开启与关闭走同一条 /html-plan 命令通道', async () => {
+    const { ctx, calls } = fakeCtx()
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    expect(await setHtmlPlanMode('s1', true)).toEqual({ ok: true })
+    expect(await setHtmlPlanMode('s1', false)).toEqual({ ok: true })
+    expect(calls.execute).toEqual([['s1', '/html-plan', []], ['s1', '/html-plan off', []]])
+    dispose()
+  })
+
+  it('watchHtmlPlan 只订阅 html-plan 投影，退订后不再回调', () => {
+    const { ctx, plan, questions, htmlPlan } = fakeCtx()
+    const dispose = installHtmlPlanActions(ctx, { appendText: async () => 'ok' })
+    let fired = 0
+    const off = watchHtmlPlan('s1', () => { fired += 1 })
+    plan.emit()
+    questions.emit()
+    expect(fired).toBe(0)
+    htmlPlan.emit()
+    expect(fired).toBe(1)
+    off()
+    htmlPlan.emit()
+    expect(fired).toBe(1)
+    const noop = watchHtmlPlan('', () => { fired += 1 })
+    expect(typeof noop).toBe('function')
+    noop()
     dispose()
   })
 
