@@ -13,6 +13,7 @@ import { log } from './log.js'
 import { escapeHtml, planSkillFile, PLAN_SKELETON_FILE } from './planPageShell.js'
 import { existingPlanFile, samePlanPath, workspacePlanPath } from './htmlPlanPageGuard.js'
 import { htmlPlanStateOf, sessionIdOf } from './htmlPlanState.js'
+import { generatePlanPage } from './planGenerator.js'
 import type { Ctx } from './store.js'
 
 //region 常量与类型
@@ -31,6 +32,8 @@ interface PlanPageArgs {
   slug?: unknown
   title?: unknown
   overwrite?: unknown
+  /** Structured plan data; when present the generator owns the page HTML. */
+  spec?: unknown
 }
 
 /** 工具执行上下文里本工具关心的字段。 */
@@ -65,6 +68,10 @@ export interface PlanPageToolResult {
   /** 给模型的下一步提示。 */
   hint?: string
   error?: string
+  /** Generated source data path (when spec was provided). */
+  specPath?: string
+  /** Field-specific validation errors (when spec is invalid). */
+  errors?: Array<{ path: string; message: string }>
 }
 
 /** 会话 → 工作区（与 edit_note 共用同一解析器）。 */
@@ -193,6 +200,28 @@ export function planPageToolOptions(cwdOf: CwdOf) {
 
     const title = typeof args.title === 'string' && args.title.trim() ? args.title : undefined
     const original = htmlPlanStateOf(sessionIdOf(exec.agent?.session))?.page
+    if (args.spec !== undefined) {
+      const target = 'plans/' + slug + '/plan.html'
+      if (original) {
+        const alive = await existingPlanFile(cwd, original)
+        if (alive) {
+          const kept = workspacePlanPath(cwd, alive) ?? original
+          if (kept.toLowerCase() !== target.toLowerCase()) {
+            return { ok: false, error: '原计划文件仍存在：' + kept + '。修改计划必须沿用原 slug 重新生成同一页面，不得新建页面。' }
+          }
+        }
+      }
+      const generated = await generatePlanPage({ cwd, slug, spec: args.spec })
+      if (!generated.ok) return { ok: false, error: generated.error ?? '计划页生成失败', errors: generated.errors }
+      return {
+        ok: true,
+        pagePath: generated.pagePath,
+        absolutePath: generated.absolutePath,
+        specPath: generated.specPath,
+        hint: '已按 PlanSpec 生成：' + String(generated.pagePath) + '。改计划时修改 spec 后重新调用即可；页面打开时自动打包。',
+      }
+    }
+
     return writePlanSkeleton({
       cwd,
       slug,
@@ -208,16 +237,15 @@ export function planPageToolOptions(cwdOf: CwdOf) {
 
   return {
     name: PLAN_PAGE_TOOL,
-    description: 'Scaffold the plan page for HTML plan mode at plans/<slug>/plan.html from the bundled skeleton '
-      + '(runtime links plus the fixed page shell). The fresh page subagent uses it for every plan page: the plugin already '
-      + 'supplies the shell, so only edit the <main> content afterwards. Use doc-code / doc-text refs for existing code or prose; '
-      + 'never copy their bodies. It never overwrites an existing page unless overwrite is true, and never modifies other files. '
-      + 'When this session already has an original plan page and that file still exists, the tool returns that original pagePath '
-      + 'for in-place editing and refuses to scaffold any new page; a new page is allowed only after the original file is lost.',
+    description: 'Generate or scaffold the HTML plan page at plans/<slug>/plan.html. Primary path: pass a PlanSpec object in spec; '
+      + 'the generator validates it, writes plan.spec.json and plan.html with the shared plan layout, and a rewritten spec replaces only '
+      + 'a generated page. Source references are resolved from the workspace. Without spec it falls back to the legacy blank skeleton. '
+      + 'Never overwrites a hand-authored page; an existing original page must keep the same slug.',
     parameters: {
       slug: { type: 'string', required: true, description: 'Lowercase kebab-case plan slug, e.g. dream-duel-offline-tip; decides plans/<slug>/plan.html.' },
-      title: { type: 'string', description: 'Optional plan title used in <title> and the h1; defaults to 计划.' },
-      overwrite: { type: 'boolean', description: 'Rewrite an existing plan.html from the template. Default false: keep the file and edit it in place.' },
+      title: { type: 'string', description: 'Optional plan title used in <title> and the h1 when scaffolding without spec; defaults to 计划.' },
+      overwrite: { type: 'boolean', description: 'Legacy skeleton mode only: rewrite an existing plan.html from the template. Default false.' },
+      spec: { type: 'object', additionalProperties: true, description: 'PlanSpec v1: title, gains, claims (claim/blocks/decisions/children), optional why/summary/changes/shared/scope. Preferred generation input.' },
     },
     output: { schema: { type: 'json' }, render },
     isConcurrencySafe: false,

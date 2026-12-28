@@ -425,6 +425,8 @@ if (!HAS_DOM) { if (typeof module !== 'undefined') module.exports = NW; return; 
 /* ═════════════════════════ DOM runtime ═════════════════════════ */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const IS_ZH = /^zh/i.test(document.documentElement.lang || '');
+const T = (zh, en) => IS_ZH ? zh : en;
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   if (attrs) for (const k in attrs) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') el.className = v; else if (k === 'html') el.innerHTML = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
@@ -626,8 +628,8 @@ function closeSheet() {
 function openSheet(title, bodyNodes, footerNodes) {
   closeSheet();
   sheetBg = h('div', { class: 'nw-sheet-bg', onclick: (e) => { if (e.target === sheetBg) closeSheet(); } },
-    h('div', { class: 'nw-sheet', role: 'dialog' },
-      h('header', null, h('h3', null, title), h('button', { class: 'nw-btn', onclick: closeSheet }, 'Close')),
+    h('div', { class: 'nw-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('header', null, h('h3', null, title), h('button', { class: 'nw-btn', onclick: closeSheet }, T('关闭', 'Close'))),
       h('div', { class: 'body' }, bodyNodes), footerNodes ? h('footer', null, footerNodes) : null));
   document.body.append(sheetBg);
 }
@@ -635,23 +637,23 @@ function openResponse() {
   const r = buildResponse();
   const pre = h('pre', null, r.md);
   const ans = readAnswers(); const asks = $$('doc-ask'); const nTodo = asks.filter((a) => askTodo(a, ans)).length;
-  const list = asks.length ? h('div', { class: 'nw-asks' }, h('div', { class: 'ttl' }, 'Decisions', h('b', { class: nTodo ? 'todo' : '' }, nTodo ? `${nTodo} to answer` : 'all answered')),
+  const list = asks.length ? h('div', { class: 'nw-asks' }, h('div', { class: 'ttl' }, T('需要你决定', 'Decisions'), h('b', { class: nTodo ? 'todo' : '' }, nTodo ? T(`${nTodo} 个待回答`, `${nTodo} to answer`) : T('都已回答', 'all answered'))),
     asks.map((a, i) => { const st = askChanged(a, ans) ? 'changed' : S.seen[a.id] ? 'kept' : 'todo'; const no = a.closest('doc-claim')?.dataset.no;
-      return h('button', { class: 'nw-askrow ' + st, onclick: () => goToAsk(a) }, h('span', { class: 'k' }, String(i + 1)), h('span', { class: 'q' }, askQ(a, i), h('small', null, [no ? `claim ${no}` : '', words(askPick(a, ans), 9)].filter(Boolean).join(' · '))), h('span', { class: 's' }, st === 'todo' ? 'to answer' : st === 'kept' ? 'as proposed' : 'changed')); })) : null;
+      return h('button', { class: 'nw-askrow ' + st, onclick: () => goToAsk(a) }, h('span', { class: 'k' }, String(i + 1)), h('span', { class: 'q' }, askQ(a, i), h('small', null, [no ? T(`主张 ${no}`, `claim ${no}`) : '', words(askPick(a, ans), 9)].filter(Boolean).join(' · '))), h('span', { class: 's' }, st === 'todo' ? T('待回答', 'to answer') : st === 'kept' ? T('保持推荐', 'as proposed') : T('已修改', 'changed'))); })) : null;
   const state = h('span', { class: 'nw-send-state' });
   const liveOn = false, send = null;
-  const copy = h('button', { class: 'nw-btn' + (liveOn ? '' : ' primary'), onclick: async () => { try { await navigator.clipboard.writeText(r.md); toast('Copied — paste it back to Claude'); } catch { const ta = h('textarea'); ta.value = r.md; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copied'); } } }, 'Copy response');
-  const reset = h('button', { class: 'nw-btn danger', onclick: () => { if (reset.dataset.arm !== '1') { reset.dataset.arm = '1'; reset.textContent = 'Clear everything?'; setTimeout(() => { reset.dataset.arm = ''; reset.textContent = 'Reset'; }, 3000); return; } S.comments = {}; S.drafts = {}; S.strikes = {}; S.seen = {}; writeAnswers(S.defaults); $$('doc-calls').forEach((d) => d._reset?.()); $$('doc-draft, doc-schema').forEach((d) => d._reset?.()); try { localStorage.removeItem(KEY); } catch {} $$('.has-comment').forEach((e) => e.classList.remove('has-comment')); onFormChange(); closeSheet(); toast('Reset'); } }, 'Reset');
-  openSheet('Your response', [list, h('p', { class: 'hint' }, liveOn ? 'This goes to Claude when you press Send.' : 'Copy this and paste it to Claude.'), pre], [reset, state, h('span', { class: 'sp' }), copy, send]);
+  const copy = h('button', { class: 'nw-btn' + (liveOn ? '' : ' primary'), onclick: async () => { try { await navigator.clipboard.writeText(r.md); toast(T('已复制，可粘贴回对话', 'Copied — paste it back to Claude')); } catch { const ta = h('textarea'); ta.value = r.md; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(T('已复制', 'Copied')); } } }, T('复制答复', 'Copy response'));
+  const reset = h('button', { class: 'nw-btn danger', onclick: () => { if (reset.dataset.arm !== '1') { reset.dataset.arm = '1'; reset.textContent = T('再点一次清空', 'Clear everything?'); setTimeout(() => { reset.dataset.arm = ''; reset.textContent = T('重置', 'Reset'); }, 3000); return; } S.comments = {}; S.drafts = {}; S.strikes = {}; S.seen = {}; writeAnswers(S.defaults); $$('doc-calls').forEach((d) => d._reset?.()); $$('doc-draft, doc-schema').forEach((d) => d._reset?.()); try { localStorage.removeItem(KEY); } catch {} $$('.has-comment').forEach((e) => e.classList.remove('has-comment')); onFormChange(); closeSheet(); toast(T('已重置', 'Reset')); } }, T('重置', 'Reset'));
+  openSheet(T('你的答复', 'Your response'), [list, h('p', { class: 'hint' }, liveOn ? 'This goes to Claude when you press Send.' : T('复制这份答复，粘贴回对话即可。', 'Copy this and paste it to Claude.')), pre], [reset, state, h('span', { class: 'sp' }), copy, send]);
 }
 function refreshChrome() {
   if (!bar) return;
   const r = buildResponse(); const n = r.nChanged + r.nComments + r.nDrafts;
   const btn = bar.querySelector('.nw-respond'); btn.innerHTML = '';
   const ans = readAnswers(); const asks = $$('doc-ask'); const nTodo = asks.filter((a) => askTodo(a, ans)).length;
-  btn.append(r.nAsks || n ? 'Respond' : 'Comment', n ? h('span', { class: 'n' }, String(n)) : (asks.length && !nTodo ? h('span', { class: 'n ok' }, '✓') : ''));
-  const nx = bar.querySelector('.nw-next'); nx.hidden = !nTodo; nx.textContent = `${nTodo} to answer ↓`;
-  asks.forEach((ask, i) => { const ch = askChanged(ask, ans), todo = askTodo(ask, ans); const kd = ask.getAttribute('kind') || 'decision'; ask.dataset.n = `${kd[0].toUpperCase() + kd.slice(1)} ${i + 1} of ${asks.length}`; ask.classList.toggle('changed', ch); ask.classList.toggle('todo', todo); $$(`.nw-toc a[href="#${CSS.escape(ask.id)}"]`).forEach((a) => { a.classList.toggle('changed', ch); a.classList.toggle('todo', todo); }); });
+  btn.append(r.nAsks || n ? T('回复', 'Respond') : T('评论', 'Comment'), n ? h('span', { class: 'n' }, String(n)) : (asks.length && !nTodo ? h('span', { class: 'n ok', 'aria-hidden': 'true' }, iconEl('check', 12)) : ''));
+  const nx = bar.querySelector('.nw-next'); nx.hidden = !nTodo; nx.textContent = T(`${nTodo} 个待回答`, `${nTodo} to answer`);
+  asks.forEach((ask, i) => { const ch = askChanged(ask, ans), todo = askTodo(ask, ans); const kd = ask.getAttribute('kind') || 'decision'; ask.dataset.n = T(`需要你决定 · ${i + 1} / ${asks.length}`, `${kd[0].toUpperCase() + kd.slice(1)} ${i + 1} of ${asks.length}`); ask.classList.toggle('changed', ch); ask.classList.toggle('todo', todo); $$(`.nw-toc a[href="#${CSS.escape(ask.id)}"]`).forEach((a) => { a.classList.toggle('changed', ch); a.classList.toggle('todo', todo); }); });
 }
 function onFormChange() { const ans = readAnswers(); applyIfs(ans); $$('doc-ask input[data-play]:checked').forEach((inp) => { const grp = inp.name || inp.dataset.play; if (lastPlay[grp] === inp.dataset.play) return; lastPlay[grp] = inp.dataset.play; const [mname, tname] = inp.dataset.play.split(/[.:\/]/); const mc = machines[mname] || Object.values(machines)[0]; if (mc) mc.play(tname || mname); }); $$('doc-ask input[type=range]').forEach((r) => { const o = r.parentElement.querySelector('output'); if (o) o.value = r.value; }); save(); }
 
@@ -669,10 +671,10 @@ function buildToc() {
     else { if (!el.id) el.id = 'ask-' + (items.length + 1); const q = el.querySelector(':scope > p, :scope > h3, :scope > h4')?.textContent.trim() || el.id; items.push({ el, cls: 'ask', text: words(q, 7) }); }
   });
   if (items.filter((i) => i.cls !== 'h3').length < 3) return null;
-  const mk = () => h('nav', { class: 'nw-toc' }, h('div', { class: 'ttl' }, 'Contents'), items.map((it) => h('a', { href: '#' + it.el.id, class: it.cls, onclick: () => closeSheet() }, it.text)));
+  const mk = () => h('nav', { class: 'nw-toc', 'aria-label': T('目录', 'Contents') }, h('div', { class: 'ttl' }, T('目录', 'Contents')), items.map((it) => h('a', { href: '#' + it.el.id, class: it.cls, onclick: () => closeSheet() }, it.text)));
   const rail = mk(); rail.classList.add('rail'); document.body.append(rail); document.body.classList.add('has-toc');
   const links = new Map($$('a', rail).map((a) => [a.getAttribute('href').slice(1), a]));
-  const io = new IntersectionObserver((ents) => { ents.forEach((en) => { if (en.isIntersecting) { $$('a.on', rail).forEach((a) => a.classList.remove('on')); links.get(en.target.id)?.classList.add('on'); } }); }, { rootMargin: '0px 0px -70% 0px' });
+  const io = new IntersectionObserver((ents) => { ents.forEach((en) => { if (!en.isIntersecting) return; $$('a.on', rail).forEach((a) => { a.classList.remove('on'); a.removeAttribute('aria-current'); }); const current = links.get(en.target.id); current?.classList.add('on'); current?.setAttribute('aria-current', 'location'); }); }, { rootMargin: '0px 0px -70% 0px' });
   items.forEach((it) => io.observe(it.el));
   return mk;
 }
@@ -819,6 +821,20 @@ define('doc-draft', (el) => {
 
 /* ── doc-flow ─────────────────────────────────────── */
 function svg(tag, attrs, ...kids) { const el = document.createElementNS(SVGNS, tag); if (attrs) for (const k in attrs) if (attrs[k] != null && attrs[k] !== false) el.setAttribute(k, attrs[k]); kids.flat().forEach((k) => k != null && el.append(k.nodeType ? k : document.createTextNode(k))); return el; }
+/** Small currentColor icons shared by plan chrome; no font glyphs. */
+function iconEl(name, size = 14) {
+  const paths = {
+    chevron: 'M6 4l4 4-4 4',
+    check: 'M4 8.5l2.8 2.8L12 5.2',
+    menu: 'M3.5 4.5h9M3.5 8h9M3.5 11.5h9',
+    close: 'M4 4l8 8M12 4l-8 8',
+    info: 'M8 7.2v4.2M8 4.8v.5M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z',
+    warn: 'M8 2.2l5.7 10H2.3L8 2.2zM8 6.2v2.7M8 10.6v.5',
+    risk: 'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4',
+    idea: 'M8 2.2l1.5 3.2 3.5.4-2.6 2.4.7 3.4L8 10l-3.1 1.6.7-3.4L3 5.8l3.5-.4L8 2.2z',
+  };
+  return svg('svg', { viewBox: '0 0 16 16', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: paths[name] || paths.info }));
+}
 function shapePath(shape, x, y, w, hh) {
   switch (shape) {
     case 'pill': return svg('rect', { x, y, width: w, height: hh, rx: hh / 2 });
@@ -1350,11 +1366,23 @@ function attachZoom(host, title, targetOf, opts = {}) {
   const button = h('button', { class: 'fig-zoom', title: '放大查看（Esc 关闭）', 'aria-label': '放大查看', onclick: (e) => { e.stopPropagation(); openInspector(title, targetOf(), typeof opts === 'function' ? opts() : opts); } }, '⤢');
   host.append(button); return button;
 }
-/** 原型工具条上的下拉：标签 + 选项。 */
+/** Segmented prototype control; keeps one selected option and exposes pressed state. */
 function toolSelect(label, values, current, onChange) {
-  return h('label', { class: 'mk-tool-wrap' }, h('span', null, label),
-    h('select', { class: 'mk-tool', 'aria-label': label, onchange: (e) => onChange(e.target.value) },
-      values.map((value) => h('option', { value, selected: value === current || null }, value))));
+  const buttons = [];
+  const sync = (next) => buttons.forEach((button) => {
+    const on = button.dataset.value === String(next);
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  });
+  const group = h('div', { class: 'mk-seg', role: 'group', 'aria-label': label }, h('span', { class: 'mk-tool-label' }, label),
+    values.map((value) => {
+      const button = h('button', { class: 'mk-seg-btn', type: 'button', 'data-value': String(value), onclick: () => { sync(value); onChange(value); } }, String(value));
+      buttons.push(button);
+      return button;
+    }));
+  group._sync = sync;
+  sync(current);
+  return group;
 }
 /** A live prototype runs in its own null-origin frame: scripts work, the plan page stays out of reach · ddj 2026年12月8号 */
 function liveSrcDocOf(html, shared, theme, color) {
@@ -1418,16 +1446,18 @@ define('doc-mock', (el) => {
     liveFrame.style.height = clamp(ev.data.__nwHeight, 80, 4000) + 'px'; fit();
   });
   // ── 交互原型：工具条提供主题、宽度、1:1 检视与重置 ──
-  const setTheme = (name) => { if (!name) return; hostEl.dataset.theme = name; if (rootDiv) rootDiv.dataset.theme = name; if (liveFrame) liveFrame.contentWindow?.postMessage({ __nwTheme: name }, '*'); el.dispatchEvent(new CustomEvent('nw-theme', { detail: { theme: name } })); };
-  const setWidth = (next) => { const value = clamp(+next || W, 240, 4000); W = value; fr.style.width = value + 'px'; sizeStage(); fit(); };
+  let themeTool = null;
+  let widthTool = null;
+  const setTheme = (name) => { if (!name) return; themeTool?._sync?.(name); hostEl.dataset.theme = name; if (rootDiv) rootDiv.dataset.theme = name; if (liveFrame) liveFrame.contentWindow?.postMessage({ __nwTheme: name }, '*'); el.dispatchEvent(new CustomEvent('nw-theme', { detail: { theme: name } })); };
+  const setWidth = (next) => { const value = clamp(+next || W, 240, 4000); W = value; widthTool?._sync?.(String(value)); fr.style.width = value + 'px'; sizeStage(); fit(); };
   const resetProto = () => { if (themeNames.length) setTheme(themeNames[0]); setWidth(W0); if (liveFrame && tpl) liveFrame.srcdoc = liveSrcDocOf(tpl.innerHTML, shared, themeNames[0], liveColor); };
   el._nwSetWidth = setWidth; el._nwSetTheme = setTheme; el._nwReset = resetProto; el._nwFit = fit;
   if (protoOn) {
-    const tools = h('div', { class: 'mk-tools' }, h('span', { class: 'mk-tools-tag' }, '交互原型'));
-    if (themeNames.length > 1) tools.append(toolSelect('主题', themeNames, themeNames[0], setTheme));
-    if (widthNames.length) tools.append(toolSelect('宽度', widthNames.map(String), String(W), (value) => setWidth(+value)));
-    tools.append(h('button', { class: 'mk-tool', type: 'button', onclick: () => openInspector('Mockup', fr, { width: W, height: fr.offsetHeight }) }, '⤢ 1:1'));
-    tools.append(h('button', { class: 'mk-tool', type: 'button', title: '重置原型状态', onclick: resetProto }, '↺'));
+    const tools = h('div', { class: 'mk-tools' }, h('span', { class: 'mk-tools-tag' }, T('交互原型', 'Prototype')));
+    if (themeNames.length > 1) { themeTool = toolSelect(T('主题', 'Theme'), themeNames, themeNames[0], setTheme); tools.append(themeTool); }
+    if (widthNames.length) { widthTool = toolSelect(T('宽度', 'Width'), widthNames.map(String), String(W), (value) => setWidth(+value)); tools.append(widthTool); }
+    tools.append(h('button', { class: 'mk-tool', type: 'button', title: T('原尺寸查看', 'Inspect at 1:1'), onclick: () => openInspector('Mockup', fr, { width: W, height: fr.offsetHeight }) }, '1:1'));
+    tools.append(h('button', { class: 'mk-tool', type: 'button', title: T('重置原型状态', 'Reset prototype'), 'aria-label': T('重置原型状态', 'Reset prototype'), onclick: resetProto }, '↺'));
     el.insertBefore(tools, stage);
     if (themeNames.length) setTheme(themeNames[0]);
   }
@@ -1487,11 +1517,18 @@ define('doc-attach', (el) => {
   el.replaceChildren(...[label ? h('div', { class: 'mk-label' }, label) : null, grid, caption ? h('div', { class: 'at-cap', html: capHtml(caption) }) : null].filter(Boolean));
 });
 
+/* ── doc-note (semantic callout icon) ── */
+define('doc-note', (el) => {
+  const tone = el.getAttribute('tone') || 'info';
+  const names = { warn: 'warn', risk: 'risk', ok: 'check', idea: 'idea' };
+  el.prepend(h('span', { class: 'nw-note-ico', 'aria-hidden': 'true' }, iconEl(names[tone] || 'info', 16)));
+});
+
 /* ── doc-gains (what the reader gets once the plan is done) ── */
 define('doc-gains', (el) => {
   const body = h('div', { class: 'gains-body' });
   while (el.firstChild) body.append(el.firstChild);
-  el.append(h('div', { class: 'gains-title' }, GAINS_TITLE), body);
+  el.append(h('div', { class: 'gains-title' }, h('span', { class: 'gain-check', 'aria-hidden': 'true' }, iconEl('check', 12)), GAINS_TITLE), body);
 });
 
 /* ── doc-plan / doc-claim (a tree of claims; each claim shows the one exhibit that proves it) ── */
@@ -1518,7 +1555,7 @@ define('doc-plan', (el) => {
     const claim = c.querySelector(':scope > p') || h('p', null, '(no claim)'); claim.classList.add('pl-claim');
     const body = h('div', { class: 'pl-body' }); while (c.firstChild) body.append(c.firstChild);
     const aux = c.getAttribute('aux');
-    const row = h('div', { class: 'pl-row', role: 'button', tabindex: 0 }, h('span', { class: 'pl-chev' }, '▸'), h('span', { class: 'pl-num' }, c.dataset.no || (aux === 'scope' ? '—' : '＊')), claim, h('span', { class: 'pl-meta' }));
+    const row = h('div', { class: 'pl-row', role: 'button', tabindex: 0 }, h('span', { class: 'pl-chev', 'aria-hidden': 'true' }, iconEl('chevron', 14)), h('span', { class: 'pl-num' }, c.dataset.no || (aux === 'scope' ? '—' : '＊')), claim, h('span', { class: 'pl-meta' }));
     c.append(row, body); body.hidden = true;
     const flip = () => { st.depth = null; st.needs = false; const before = row.getBoundingClientRect().top; const on = !c.classList.contains('open'); setOpen(c, on); if (on) $$('doc-claim', c).forEach((k) => setOpen(k, true)); paint();   /* opening a claim opens every claim under it */ window.scrollBy(0, row.getBoundingClientRect().top - before); };
     row.addEventListener('click', (e) => { if (e.target.closest('button, a')) return; flip(); });
@@ -1531,7 +1568,7 @@ define('doc-plan', (el) => {
   const nAsk = $$('doc-ask', el).length;
   const sticky = () => { const walk = (c, top) => { const row = c.querySelector(':scope > .pl-row'); row.style.setProperty('--top', top + 'px'); if (c.classList.contains('open')) claimKids(c).forEach((k) => walk(k, top + row.offsetHeight)); }; claimKids(el).forEach((c) => walk(c, 0)); };
   function paint() {
-    all.forEach((c) => { const meta = c.querySelector(':scope > .pl-row > .pl-meta'); meta.querySelector('.pl-bdg')?.remove(); const n = $$('doc-ask', c).length; if (n) meta.append(h('span', { class: 'pl-bdg' + (ownAsk(c) ? '' : ' deep'), title: ownAsk(c) ? '' : 'inside this claim' }, `${n} decision${n > 1 ? 's' : ''}`)); });
+    all.forEach((c) => { const meta = c.querySelector(':scope > .pl-row > .pl-meta'); meta.querySelector('.pl-bdg')?.remove(); const n = $$('doc-ask', c).length; if (n) meta.append(h('span', { class: 'pl-bdg' + (ownAsk(c) ? '' : ' deep'), title: ownAsk(c) ? '' : T('在这条主张下面', 'inside this claim') }, T(`${n} 项决策`, `${n} decision${n > 1 ? 's' : ''}`))); });
     sticky();
   }
   new ResizeObserver(sticky).observe(el);
@@ -1564,7 +1601,7 @@ define('doc-changes', (el) => {
    addOwnAnswer() · ddj 2026年11月23号 · 给带单选/复选的 doc-ask 末尾补自定义输入框；custom="off" 时跳过 */
 const OWN_OFF = new Set(['off', 'none', 'no', 'false']);
 const OWN_TEXT = {
-  zh: { label: '自己写一条', hint: '会清掉上面的选择，作为 custom 行进答复', ph: '自己写一条答案…' },
+  zh: { label: '自己写一条', hint: '会清掉上面的选择，并作为自定义答案写入答复', ph: '自己写一条答案…' },
   en: { label: 'Or write your own', hint: 'clears the picks above; goes into the response as custom', ph: 'Type your own answer…' },
 };
 function ownName(ask) { const ta = ask.querySelector(':scope > .nw-own > textarea[name]'); return ta ? ta.name : ''; }
@@ -1589,7 +1626,7 @@ function addOwnAnswer(el) {
 define('doc-ask', (el) => {
   if (el.getAttribute('q') && !el.querySelector(':scope > p')) el.prepend(h('p', null, el.getAttribute('q')));
   addOwnAnswer(el);
-  $$('label', el).forEach((lab) => { const inp = lab.querySelector(':scope > input[type=radio], :scope > input[type=checkbox]'); if (!inp) return; const span = h('span'); [...lab.childNodes].forEach((n) => { if (n !== inp) span.append(n); }); lab.append(span); if (inp.checked && !el.hasAttribute('neutral')) { const first = span.querySelector('small'); const tag = h('span', { class: 'sug' }, 'Suggested'); first ? span.insertBefore(tag, first) : span.append(tag); } });
+  $$('label', el).forEach((lab) => { const inp = lab.querySelector(':scope > input[type=radio], :scope > input[type=checkbox]'); if (!inp) return; const span = h('span'); [...lab.childNodes].forEach((n) => { if (n !== inp) span.append(n); }); lab.append(span); if (inp.checked && !el.hasAttribute('neutral')) { const first = span.querySelector('small'); const tag = h('span', { class: 'sug' }, T('推荐', 'Suggested')); first ? span.insertBefore(tag, first) : span.append(tag); } });
   $$('input[type=range]', el).forEach((r) => { if (r.parentElement.classList.contains('range-row')) return; const row = h('div', { class: 'range-row' }); r.replaceWith(row); row.append(h('span', null, r.min || '0'), r, h('span', null, r.max || '100'), h('output', null, r.value)); });
   $$('ol.rank', el).forEach((ol) => { let drag = null; $$(':scope > li', ol).forEach((li) => { li.draggable = true; if (!li.dataset.value) li.dataset.value = li.textContent.trim(); li.append(h('button', { title: 'up', onclick: (e) => { e.preventDefault(); li.previousElementSibling && ol.insertBefore(li, li.previousElementSibling); onFormChange(); } }, '↑'), h('button', { title: 'down', onclick: (e) => { e.preventDefault(); li.nextElementSibling && ol.insertBefore(li.nextElementSibling, li); onFormChange(); } }, '↓'), h('span', { class: 'grip' }, '⋮⋮'));
     li.addEventListener('dragstart', () => { drag = li; li.classList.add('dragging'); }); li.addEventListener('dragend', () => { li.classList.remove('dragging'); drag = null; onFormChange(); }); li.addEventListener('dragover', (e) => { e.preventDefault(); if (!drag || drag === li) return; const r = li.getBoundingClientRect(); ol.insertBefore(drag, (e.clientY - r.top) > r.height / 2 ? li.nextSibling : li); }); }); });
@@ -1711,7 +1748,29 @@ NW.ui = {
 };
 
 /* ───────────────────────── boot ───────────────────────── */
+/** Thin reading-progress rail; hidden on short pages and syncs with real scroll. */
+function initProgress() {
+  const rail = h('div', { class: 'nw-progress', role: 'progressbar', 'aria-label': T('阅读进度', 'Reading progress'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, h('i'));
+  document.body.prepend(rail);
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const root = document.documentElement;
+    const max = Math.max(0, root.scrollHeight - root.clientHeight);
+    const ratio = max > 8 ? clamp((window.scrollY || root.scrollTop || 0) / max, 0, 1) : 0;
+    rail.firstChild.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    rail.classList.toggle('short', max <= 8);
+    rail.classList.toggle('done', max > 8 && ratio >= 0.995);
+    rail.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+  };
+  const request = () => { if (queued) return; queued = true; requestAnimationFrame(update); };
+  window.addEventListener('scroll', request, { passive: true });
+  window.addEventListener('resize', request, { passive: true });
+  update();
+}
+
 function boot() {
+  initProgress();
   if (!$('meta[name=viewport]')) document.head.append(h('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' }));
   $$('body table').forEach((t) => { if (!t.closest('.table-wrap, doc-code, doc-text, .sc-ent, doc-mock, template, .nw-sheet, doc-ask')) { const w = h('div', { class: 'table-wrap' }); t.replaceWith(w); w.append(t); } });
   prepPlans();
@@ -1735,10 +1794,10 @@ function boot() {
   });
   const feedbackOff = document.body.dataset.feedback === 'off' || $('meta[name="htmlplan"][content~="readonly"]');
   if (!feedbackOff) {
-    bar = h('div', { class: 'nw-bar' }, tocMk ? h('button', { class: 'nw-toc-btn', title: 'Contents', onclick: () => openSheet('Contents', tocMk()) }) : null, h('button', { class: 'nw-next', hidden: '', title: 'Go to the next decision', onclick: nextAsk }), h('button', { class: 'nw-respond', onclick: openResponse }, 'Respond'));
-    if (tocMk) bar.firstChild.textContent = '☰';
+    bar = h('div', { class: 'nw-bar' }, tocMk ? h('button', { class: 'nw-toc-btn', title: T('目录', 'Contents'), 'aria-label': T('目录', 'Contents'), onclick: () => openSheet(T('目录', 'Contents'), tocMk()) }) : null, h('button', { class: 'nw-next', hidden: '', title: T('跳到下一个待回答的决策', 'Go to the next decision'), onclick: nextAsk }), h('button', { class: 'nw-respond', onclick: openResponse }, T('回复', 'Respond')));
+    if (tocMk) bar.firstChild.append(iconEl('menu', 18));
     document.body.append(bar);
-  } else if (tocMk) { bar = null; document.body.append(h('div', { class: 'nw-bar' }, h('button', { class: 'nw-toc-btn', style: 'display:block', onclick: () => openSheet('Contents', tocMk()) }, '☰'))); }
+  } else if (tocMk) { bar = null; document.body.append(h('div', { class: 'nw-bar' }, h('button', { class: 'nw-toc-btn', title: T('目录', 'Contents'), 'aria-label': T('目录', 'Contents'), onclick: () => openSheet(T('目录', 'Contents'), tocMk()) }, iconEl('menu', 18)))); }
   if (!feedbackOff && 'IntersectionObserver' in window) {   // a decision counts as opened once most of it has been on screen for a moment, or the reader touches it
     const io = new IntersectionObserver((ents) => ents.forEach((en) => { const a = en.target; clearTimeout(a._seenT); if (en.isIntersecting) a._seenT = setTimeout(() => markSeen(a), 900); }), { threshold: 0.4 });
     $$('doc-ask').forEach((a) => { io.observe(a); a.addEventListener('pointerdown', () => markSeen(a)); });

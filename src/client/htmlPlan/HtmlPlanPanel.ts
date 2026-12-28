@@ -12,6 +12,7 @@
  */
 import React from 'react'
 import { rpc } from '../rpc.js'
+import { detectColorScheme } from '../monaco/theme.js'
 import { planPagePathOf } from '../../shared/htmlPlanMode.js'
 import {
   buildPlanSrcDoc,
@@ -140,6 +141,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const [authored, setAuthored] = React.useState<string | null>(null)
   /** 页面显示偏好：auto=有结构就显示作者页、否则标准页；authored=只看作者页；standard=只看标准页。 */
   const [pageMode, setPageMode] = React.useState<PageViewMode>('auto')
+  const [scheme, setScheme] = React.useState<'light' | 'dark'>(() => detectColorScheme() === 'light' ? 'light' : 'dark')
   const frameRef = React.useRef<HTMLIFrameElement | null>(null)
   const pollRef = React.useRef<number | null>(null)
   const aliveRef = React.useRef(true)
@@ -384,6 +386,15 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const reviewRef = React.useRef(false)
   reviewRef.current = review !== null
 
+  /** Send the current host appearance to the plan page. */
+  function postPlanTheme(): void {
+    try {
+      frameRef.current?.contentWindow?.postMessage({ source: 'edrv-plan-host', type: 'theme', scheme }, '*')
+    } catch {
+      /* 页面未加载 */
+    }
+  }
+
   /** 把待审批状态告给页面（iframe ready 或审批状态变化时）。 */
   function postPlanState(): void {
     try {
@@ -391,7 +402,20 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     } catch {
       /* 页面未加载 */
     }
+    postPlanTheme()
   }
+
+  React.useEffect(() => {
+    function onTheme(event: Event): void {
+      const next = (event as CustomEvent<{ scheme?: unknown }>).detail?.scheme
+      const value: 'light' | 'dark' = next === 'light' ? 'light' : next === 'dark' ? 'dark' : (detectColorScheme() === 'light' ? 'light' : 'dark')
+      setScheme((current) => current === value ? current : value)
+    }
+    window.addEventListener('edrv:theme-change', onTheme)
+    return () => window.removeEventListener('edrv:theme-change', onTheme)
+  }, [])
+
+  React.useEffect(() => { postPlanTheme() }, [scheme])
 
   // 页面桥接：只接受来自本 iframe 的消息；复制与直接回复走同一来源校验。
   React.useEffect(() => {

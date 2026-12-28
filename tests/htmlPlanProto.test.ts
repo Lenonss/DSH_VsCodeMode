@@ -192,12 +192,12 @@ describe('运行时暴露的 API', () => {
 })
 
 describe('规则文案', () => {
-  it('写明 ```ui 围栏与 HtmlPlan.ui，并禁止手写 shadow/全屏', () => {
+  it('写明受控原型与设计基线，并禁止手写整页布局和全屏', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('```ui')
-    expect(text).toContain('HtmlPlan.ui')
+    expect(text).toContain('prototype')
+    expect(text).toContain('ui-design-baseline')
     expect(text).toContain('requestFullscreen')
-    expect(text).toContain('doc-mock proto')
+    expect(text).toContain('沙箱')
   })
 })
 

@@ -17,6 +17,7 @@ import {
 } from '../src/htmlPlanMode.js'
 import { flushHtmlPlan, htmlPlanStateOf, setHtmlPlanActive } from '../src/htmlPlanState.js'
 import { HTML_PLAN_COMMAND, HTML_PLAN_EXIT_TOOL } from '../src/shared/htmlPlanMode.js'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 
 // 状态旁车会落盘：测试期间把 DSH home 指到临时目录，别写进用户真实状态文件。
 const originalHome = process.env.DSH_HOME
@@ -168,14 +169,53 @@ describe('htmlPlanProjectionDefinition', () => {
 describe('exitHtmlPlanToolOptions', () => {
   /** 取工具的 execute。 */
   function executeOf(deps: Parameters<typeof exitHtmlPlanToolOptions>[0]) {
-    return exitHtmlPlanToolOptions(deps).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<{ approved: boolean }>
+    return exitHtmlPlanToolOptions(deps).execute as (args: { plan?: unknown; slug?: unknown; spec?: unknown }, exec: Record<string, unknown>) => Promise<{ approved: boolean }>
   }
 
-  it('工具名、必需参数与 output 形状', () => {
+  it('工具名、参数与 output 形状', () => {
     const options = exitHtmlPlanToolOptions({ activeOf: () => true, questions: () => undefined, exitMode: async () => ({ ok: true }) })
     expect(options.name).toBe(HTML_PLAN_EXIT_TOOL)
-    expect(options.parameters.plan.required).toBe(true)
+    expect(options.parameters.plan).toBeTruthy()
+    expect(options.parameters.spec).toBeTruthy()
+    expect(options.parameters.slug).toBeTruthy()
     expect(options.output.schema.properties.approved.required).toBe(true)
+    expect(() => (defineTool as (value: unknown) => unknown)(options)).not.toThrow()
+  })
+
+  it('spec 入口先生成页面与派生 Markdown，再把派生正文交给审批和守卫', async () => {
+    const seen: string[] = []
+    let detail = ''
+    const execute = executeOf({
+      activeOf: () => true,
+      generateSpec: async (_session, _spec, slug) => {
+        seen.push('generate:' + String(slug))
+        return { ok: true, plan: '# 计划：生成页\n\n## 做完你能得到什么\n\n- 更快。\n\nHTML 计划页：plans/demo/plan.html' }
+      },
+      guardPage: async (_session, plan) => { seen.push('guard'); expect(plan).toContain('HTML 计划页：plans/demo/plan.html') },
+      questions: () => ({
+        ask: async (request: unknown) => {
+          seen.push('ask')
+          detail = String((request as { questions: Array<{ detail: string }> }).questions[0].detail)
+          return { answers: [{ id: 'plan-review', selected: ['Approve'] }] }
+        },
+      }),
+      exitMode: async () => ({ ok: true }),
+    })
+    await expect(execute({ slug: 'demo', spec: { version: 1 } }, { agent: { session: {} } })).resolves.toEqual({ approved: true, exited: true })
+    expect(seen).toEqual(['generate:demo', 'guard', 'ask'])
+    expect(detail).toContain('# 计划：生成页')
+  })
+
+  it('spec 校验或生成失败时不弹审批', async () => {
+    let asked = 0
+    const execute = executeOf({
+      activeOf: () => true,
+      generateSpec: async () => ({ ok: false, error: 'PlanSpec 校验失败：spec.title: 缺少计划标题' }),
+      questions: () => ({ ask: async () => { asked += 1; return { answers: [] } } }),
+      exitMode: async () => ({ ok: true }),
+    })
+    await expect(execute({ slug: 'demo', spec: {} }, { agent: { session: {} } })).rejects.toThrow(/spec.title/)
+    expect(asked).toBe(0)
   })
 
   it('模式不活跃或以非标题开头时拒绝', async () => {

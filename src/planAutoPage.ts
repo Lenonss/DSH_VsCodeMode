@@ -21,6 +21,7 @@ import {
   PLAN_SHELL_FILE,
 } from './planPageShell.js'
 import { CONTENT_REF_PAGE_BYTES, resolveContentRef } from '../skills/dsh-vscodemode-html-plan/runtime/content-ref.mjs'
+import { renderSpecBody } from '../skills/dsh-vscodemode-html-plan/runtime/generate-plan.mjs'
 
 //region 结构面
 
@@ -1062,15 +1063,120 @@ function sectionBlocksOf(section: PlanSection): PlanBlock[] {
  * @param context 工作区上下文
  * @returns main 内 HTML
  */
+function specItemsOf(items: PlanItem[]): unknown[] {
+  return items.map((item) => ({ text: item.text, children: specItemsOf(item.children) }))
+}
+
+/**
+ * Convert a legacy Markdown block into the shared PlanSpec block shape.
+ * @author ddj 2026年12月28号
+ * @param block Parsed Markdown block.
+ * @returns PlanSpec block object.
+ */
+function specBlockOf(block: PlanBlock): Record<string, unknown> {
+  if (block.kind === 'paragraph') return { type: 'paragraph', text: block.text }
+  if (block.kind === 'quote') return { type: 'quote', text: block.text }
+  if (block.kind === 'rule') return { type: 'rule' }
+  if (block.kind === 'table') return { type: 'table', head: block.head, rows: block.rows }
+  if (block.kind === 'list') return { type: 'list', ordered: block.ordered, items: specItemsOf(block.items) }
+  if (block.kind === 'ref') {
+    const attrs = block.attrs ?? {}
+    const item: Record<string, unknown> = { type: 'source', src: attrs.src ?? '' }
+    for (const key of ['lines', 'section', 'as', 'hl', 'caption', 'lang']) {
+      if (attrs[key]) item[key] = attrs[key]
+    }
+    if (refFlagOn(attrs, 'collapsed')) item.collapsed = true
+    if (refFlagOn(attrs, 'open')) item.open = true
+    if (block.text.trim()) item.text = block.text
+    return item
+  }
+  if (block.kind === 'proto') {
+    return {
+      type: 'prototype',
+      html: block.text,
+      frame: block.attrs.frame,
+      width: block.attrs.w,
+      theme: block.attrs.theme,
+      live: protoIsLive(block),
+      caption: block.attrs.caption,
+      label: block.attrs.label,
+    }
+  }
+  if (block.kind === 'figure') {
+    return {
+      type: block.lang === 'machine' ? 'machine' : 'flow',
+      dsl: block.text,
+      caption: block.attrs.caption,
+      label: block.attrs.label,
+    }
+  }
+  return { type: 'code', lang: block.lang, code: block.text, caption: block.attrs.caption }
+}
+
+/**
+ * Convert a legacy Markdown claim section into the shared PlanSpec shape.
+ * @author ddj 2026年12月28号
+ * @param section Parsed section.
+ * @returns PlanSpec claim object.
+ */
+function specClaimOf(section: PlanSection): Record<string, unknown> {
+  const decisions: Array<Record<string, unknown>> = []
+  const children: Array<Record<string, unknown>> = []
+  for (const sub of section.subs) {
+    if (sub.kind !== 'decision') {
+      children.push(specClaimOf(sub))
+      continue
+    }
+    const choices = choicesOf(sub)
+    if (choices.length) decisions.push(...choices.map((choice) => ({ question: choice.question, options: choice.options })))
+    else children.push(specClaimOf({ ...sub, kind: 'claim' }))
+  }
+  return {
+    claim: section.title,
+    blocks: section.blocks.map(specBlockOf),
+    decisions,
+    children,
+  }
+}
+
+/**
+ * Convert a parsed Markdown document into PlanSpec so both inputs share one renderer.
+ * @author ddj 2026年12月28号
+ * @param doc Parsed Markdown plan.
+ * @returns PlanSpec object.
+ */
+function specOfDoc(doc: PlanDoc): Record<string, unknown> {
+  const claims = doc.claims.map(specClaimOf)
+  if (doc.choices.length) {
+    claims.push({
+      claim: doc.choicesTitle,
+      blocks: [],
+      decisions: doc.choices.map((choice) => ({ question: choice.question, options: choice.options })),
+      children: [],
+    })
+  }
+  return {
+    version: 1,
+    title: doc.title,
+    why: doc.why,
+    intro: doc.intro.map(specBlockOf),
+    gains: doc.gains ? sectionBlocksOf(doc.gains).map(specBlockOf) : [],
+    claims,
+    scope: doc.scope ? { ...specClaimOf(doc.scope), aux: 'scope' } : undefined,
+    open: 1,
+  }
+}
+
+/**
+ * Render the structured plan body through the shared PlanSpec generator.
+ * @author ddj 2026年12月28号
+ * @param doc Parsed Markdown plan.
+ * @param context Workspace render context.
+ * @returns Main HTML.
+ */
 function renderPlanBody(doc: PlanDoc, context?: PlanRenderContext): string {
-  const no: ChoiceNo = { n: 0 }
-  const gains = renderGainsHtml(doc.gains ? sectionBlocksOf(doc.gains) : [], context)
-  const parts: string[] = [renderBlocksHtml(doc.intro, context), gains, '<doc-plan open="1">']
-  for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false, no, context))
-  parts.push(renderChoicesHtml(doc, no))
-  if (doc.scope) parts.push(renderClaimHtml(doc.scope, true, no, context))
-  parts.push('</doc-plan>')
-  return parts.filter(Boolean).join('\n')
+  const rendered = renderSpecBody(specOfDoc(doc), { cwd: context?.cwd, refBytes: context?.refBytes })
+  return rendered.main
 }
 
 /**

@@ -22,17 +22,18 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('不要运行打包命令')
   })
 
-  it('写明界面稿的两条写法：```ui 围栏与 doc-mock proto', () => {
+  it('写明界面稿的受控原型扩展与设计基线', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('```ui')
-    expect(text).toContain('doc-mock proto')
-    expect(text).toContain('HtmlPlan.ui')
+    expect(text).toContain('prototype')
+    expect(text).toContain('ui-design-baseline')
     expect(text).toContain('requestFullscreen')
+    expect(text).toContain('沙箱')
   })
 
-  it('钉死唯一提交方式：写页或 present 交文件都不算提交', () => {
+  it('主流程用 slug + spec 提交或预览，写页不算提交', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('唯一方式是调用 exit_html_plan_mode')
+    expect(text).toContain('exit_html_plan_mode({ slug, spec })')
+    expect(text).toContain('html_plan_page({ slug, spec })')
     expect(text).toContain('present')
     expect(text).toContain('都不算提交')
   })
@@ -44,41 +45,37 @@ describe('htmlPlanRulesText', () => {
     expect(text).not.toContain('模式会自动退出')
   })
 
-  it('所有计划页都交给全新子 Agent，主 Agent 只交简报并收短回执', () => {
+  it('主 Agent 只写 PlanSpec 数据，生成器负责 HTML', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('主 Agent 不手写 HTML')
-    expect(text).toContain('每个计划页都交给一个全新的页面子 Agent')
-    expect(text).toContain('不用 subagent_fork')
-    expect(text).toContain('不回传 HTML、完整日志或正文')
-    expect(text).toContain('不自己补写 HTML')
-    expect(text).not.toContain('默认自己写')
-    expect(text).not.toContain('只有决定写页时')
+    expect(text).toContain('主 Agent 只写 PlanSpec 数据')
+    expect(text).toContain('不再手写整页 HTML')
+    expect(text).toContain('plan.spec.json')
+    expect(text).toContain('生成的页面')
+    expect(text).not.toContain('每个计划页都交给一个全新的页面子 Agent')
   })
 
-  it('原计划文件存在时必须原地修改，丢失才允许新建', () => {
+  it('改计划沿用原 slug，不覆盖手写页', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('原计划文件')
-    expect(text).toContain('不得换 slug')
-    expect(text).toContain('只有原计划文件确实丢失，才允许生成新的计划文件')
-    expect(text).toContain('exit_html_plan_mode 会强制检查')
+    expect(text).toContain('沿用原 slug')
+    expect(text).toContain('只覆盖带生成标记的页面')
+    expect(text).toContain('不覆盖用户手写页面')
   })
 
-  it('要求每份计划写收益小节，页面用 doc-gains，缺失会被拦下', () => {
+  it('要求收益写在数据里，并说明缺失或字段错误会拦下', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('## 做完你能得到什么')
-    expect(text).toContain('<doc-gains>')
+    expect(text).toContain('version: 1')
     expect(text).toContain('gains')
-    expect(text).toContain('拒绝提交')
-    expect(text).toContain('缺少 doc-gains')
+    expect(text).toContain('不写步骤、文件或测试项')
+    expect(text).toContain('字段错误')
+    expect(text).toContain('不会写出半页')
   })
 
-  it('要求已有代码和文案只写引用位置，并给出 doc-code / doc-text 写法', () => {
+  it('要求已有代码和文案只写引用位置，并说明 source 块', () => {
     const text = htmlPlanRulesText()
-    expect(text).toContain('ref')
-    expect(text).toContain('doc-code')
-    expect(text).toContain('doc-text')
-    expect(text).toContain('不抄正文')
-    expect(text).toContain('按需读目标片段')
+    expect(text).toContain('source')
+    expect(text).toContain('src')
+    expect(text).toContain('只写引用位置，不抄正文')
+    expect(text).toContain('密钥围栏')
   })
 })
 

@@ -24,6 +24,7 @@ import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
 import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
 import { HTML_PLAN_EXIT_TOOL, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from './shared/htmlPlanMode.js'
 import { claimPlanPage } from './htmlPlanPageGuard.js'
+import { generateSubmission } from './planGenerator.js'
 import { hasGainsSection } from './planAutoPage.js'
 import { cwdOfSession, type Ctx } from './store.js'
 
@@ -232,6 +233,15 @@ export interface ExitHtmlPlanToolDeps {
   exitMode: (agent: unknown, signal?: AbortSignal) => Promise<{ ok: boolean; error?: string }>
   /** 原计划文件守卫：校验并登记本次提交的页面；缺省时不校验（纯单测）。 */
   guardPage?: (session: unknown, plan: string) => Promise<void> | void
+  /** Structured PlanSpec submission: generate the page and derived Markdown before review. */
+  generateSpec?: (session: unknown, spec: unknown, slug: unknown) => Promise<{ ok: boolean; plan?: string; error?: string }>
+}
+
+/** Arguments accepted by exit_html_plan_mode. */
+interface ExitPlanArgs {
+  plan?: unknown
+  spec?: unknown
+  slug?: unknown
 }
 
 /**
@@ -326,13 +336,21 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
    * @param exec 调用上下文
    * @returns `{ approved, exited }`
    */
-  async function execute(args: { plan?: unknown }, exec: ExitToolExec): Promise<ExitHtmlPlanResult> {
+  async function execute(args: ExitPlanArgs, exec: ExitToolExec): Promise<ExitHtmlPlanResult> {
     const agent = exec?.agent
     const session = agent?.session
     if (!agent || !session) throw new Error('exit_html_plan_mode 需要调用方 agent')
     if (!deps.activeOf(session)) throw new Error('HTML 计划模式未激活：请先 /html-plan 进入模式')
 
-    const plan = planOf(args)
+    let plan = ''
+    if (args?.spec !== undefined) {
+      if (typeof deps.generateSpec !== 'function') throw new Error('当前环境未启用 PlanSpec 生成器；请改传 plan Markdown')
+      const generated = await deps.generateSpec(session, args.spec, args.slug)
+      if (!generated.ok) throw new Error(generated.error ?? 'PlanSpec 生成计划页失败')
+      plan = planOf({ plan: generated.plan })
+    } else {
+      plan = planOf(args)
+    }
     const questions = deps.questions()
     if (!questions || typeof questions.ask !== 'function') {
       throw new Error('当前宿主没有用户问答通道；请用 /html-plan off 离开模式')
@@ -367,9 +385,12 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
 
   return {
     name: HTML_PLAN_EXIT_TOOL,
-    description: 'Use only in HTML plan mode. Present the complete plan for the user\'s review and leave the mode on approval.',
+    description: 'Use only in HTML plan mode. Present the complete plan for the user\'s review and leave the mode on approval. '
+      + 'Preferred input is slug + spec (PlanSpec v1); the generator writes the page and derives the review Markdown. Legacy Markdown in plan is still accepted.',
     parameters: {
-      plan: { type: 'string', required: true, description: 'The complete plan, as markdown, starting with a # heading that names it.' },
+      plan: { type: 'string', description: 'Legacy complete plan as markdown, starting with a # heading. Required when spec is absent.' },
+      slug: { type: 'string', description: 'Plan slug for spec generation, e.g. html-plan-generator.' },
+      spec: { type: 'object', additionalProperties: true, description: 'PlanSpec v1 structured data; generates plans/<slug>/plan.html and the approval text.' },
     },
     output: {
       schema: {
@@ -390,12 +411,12 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
       }],
     },
     /** @author ddj 2026年11月25号 @param args 参数 @returns 工具调用卡片 */
-    presentCall: (args: { plan?: unknown }) => ({
-      card: 'generic',
-      title: firstHeading(args?.plan) ?? 'Plan',
-      kind: 'other',
-      content: [{ type: 'text', text: String(args?.plan ?? '') }],
-    }),
+    presentCall: (args: ExitPlanArgs) => {
+      const spec = args?.spec && typeof args.spec === 'object' ? args.spec as { title?: unknown } : undefined
+      const title = typeof spec?.title === 'string' && spec.title.trim() ? spec.title.trim() : (firstHeading(args?.plan) ?? 'Plan')
+      const text = args?.plan != null ? String(args.plan) : JSON.stringify(args?.spec ?? {}, null, 2)
+      return { card: 'generic', title, kind: 'other', content: [{ type: 'text', text }] }
+    },
     /** @author ddj 2026年11月25号 @param _args 参数 @param result 结果 @returns 结果卡片 */
     presentResult: (_args: unknown, result: { content?: unknown }) => ({
       card: 'generic',
@@ -596,6 +617,14 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
           const cwd = cwdOfSession(ctx as Ctx, session as never)
           if (!cwd) return
           await claimPlanPage(cwd, sessionIdOf(session), plan)
+        },
+        generateSpec: async (session, spec, slug) => {
+          const cwd = cwdOfSession(ctx as Ctx, session as never) as string | undefined
+          if (!cwd) return { ok: false, error: '没有会话工作区，无法生成计划页' }
+          const slugText = typeof slug === 'string' ? slug : ''
+          const generated = await generateSubmission({ cwd, slug: slugText, spec })
+          if (!generated.ok) return { ok: false, error: generated.error }
+          return { ok: true, plan: generated.plan }
         },
       }))
       effectOf(ctx, () => {

@@ -128,6 +128,9 @@ describe('buildPlanSrcDoc', () => {
     expect(once).toMatch(/reply\.disabled = false\s+reply\.textContent = reviewPending \? "回复并执行" : "回复"/)
     // 心跳应答：父级 ping 过来时回 pong，看门狗据此判断页面是否还活着。
     expect(once).toContain('type: "pong"')
+    // 宿主明暗跟随：父级发 theme，桥接只改根节点 data-theme，不重载页面。
+    expect(once).toContain('type === "theme"')
+    expect(once).toContain('document.documentElement.setAttribute("data-theme", scheme)')
     expect(buildPlanSrcDoc(once)).toBe(once)
     // 桥接是拼进页面的字符串：用 new Function 做一次语法编译，防止运行期白屏。
     const match = /<script data-edrv-htmlplan-bridge>([\s\S]*?)<\/script>/.exec(once)

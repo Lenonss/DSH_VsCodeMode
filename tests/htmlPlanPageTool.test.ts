@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { skeletonText, writePlanSkeleton } from '../src/htmlPlanPageTool.js'
+import { planPageToolOptions, skeletonText, writePlanSkeleton } from '../src/htmlPlanPageTool.js'
 import { planRuntimeAssets } from '../src/planAutoPage.js'
 import { packPlanPage } from '../src/planPagePack.js'
 import { wrapAuthoredHtml } from '../src/planPageShell.js'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 
 const roots: string[] = []
 
@@ -118,5 +119,29 @@ describe('writePlanSkeleton', () => {
     expect(html).toContain('data-htmlplan-packed')
     expect(html.match(/<main>/g)?.length).toBe(1)
     expect(html).not.toMatch(/href="[^"]*htmlplan\.css"/)
+  })
+})
+
+describe('html_plan_page · PlanSpec 生成', () => {
+  it('传 spec 直接生成页面并返回旁车路径；缺字段时给出具体路径', async () => {
+    const cwd = workspaceOf()
+    const options = planPageToolOptions(() => cwd)
+    expect(() => (defineTool as (value: unknown) => unknown)(options)).not.toThrow()
+    const execute = options.execute as (args: Record<string, unknown>, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    const spec = {
+      version: 1,
+      title: '由数据生成',
+      gains: ['少写 HTML。'],
+      claims: [{ claim: '一份数据生成页面。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
+    }
+    const result = await execute({ slug: 'spec-demo', spec }, { agent: { session: { id: 'tool-spec' } } })
+    expect(result.ok).toBe(true)
+    expect(result.pagePath).toBe('plans/spec-demo/plan.html')
+    expect(result.specPath).toBe(join(cwd, 'plans', 'spec-demo', 'plan.spec.json'))
+    expect(readFileSync(join(cwd, 'plans', 'spec-demo', 'plan.html'), 'utf8')).toContain('data-plan-generated="1"')
+
+    const bad = await execute({ slug: 'bad-tool', spec: { version: 1, title: '', gains: [], claims: [] } }, { agent: { session: { id: 'tool-spec' } } })
+    expect(bad.ok).toBe(false)
+    expect(JSON.stringify(bad.errors)).toContain('spec.title')
   })
 })
