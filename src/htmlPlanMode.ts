@@ -24,6 +24,7 @@ import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
 import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
 import { HTML_PLAN_EXIT_TOOL, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from './shared/htmlPlanMode.js'
 import { claimPlanPage } from './htmlPlanPageGuard.js'
+import { hasGainsSection } from './planAutoPage.js'
 import { cwdOfSession, type Ctx } from './store.js'
 
 //region 结构面
@@ -234,14 +235,18 @@ export interface ExitHtmlPlanToolDeps {
 }
 
 /**
- * 取并校验计划正文：必须以一级标题开头。
+ * 取并校验计划正文：必须以一级标题开头，并写明「做完你能得到什么」。
  * @author ddj 2026年11月27号
+ * @author ddj 2026年12月28号（收益小节缺失时拒绝提交）
  * @param args 工具参数
  * @returns 计划正文
  */
 function planOf(args: { plan?: unknown } | undefined): string {
   const plan = String(args?.plan ?? '').trim()
   if (!/^#\s+\S/.test(plan)) throw new Error('exit_html_plan_mode 需要以 # 标题开头的完整 markdown 计划')
+  if (!hasGainsSection(plan)) {
+    throw new Error('exit_html_plan_mode 的计划正文缺少收益小节：请加「## 做完你能得到什么」，写明读者做完计划能得到的结果')
+  }
   return plan
 }
 

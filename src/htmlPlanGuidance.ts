@@ -53,6 +53,7 @@ export function htmlPlanPageText(page: string | undefined): string {
  * @author ddj 2026年12月2号（钉死唯一提交方式：写页/交文件不算提交；「要求修改」后模式保持开启）
  * @author ddj 2026年12月16号（所有计划页委派全新子 Agent；已有代码/文案只写引用位置）
  * @author ddj 2026年12月17号（原计划文件存在时必须原地修改，丢失才允许新建）
+ * @author ddj 2026年12月28号（每份计划必须写「做完你能得到什么」收益小节）
  * @returns 多行规则文本
  */
 export function htmlPlanRulesText(): string {
@@ -63,14 +64,19 @@ export function htmlPlanRulesText(): string {
     '交付物：一页计划页。主 Agent 不手写 HTML；每个计划页都交给一个全新的页面子 Agent 生成。',
     '',
     '【委派页面】主 Agent 先把计划要点定稿，再用一次 subagent（全新子 Agent，不用 subagent_fork）交给页面子 Agent：',
-    '  - 简报只写：slug、标题、主张、决策（含推荐项）、每个引用块的 src + lines 或 section + caption/hl，以及要用的图块。',
+    '  - 简报只写：slug、标题、收益条目（gains）、主张、决策（含推荐项）、每个引用块的 src + lines 或 section + caption/hl，以及要用的图块。',
     '    用户已授权本模式为写计划页启动这一个子 Agent；只允许它写 plans/<slug>/plan.html（需要时写同目录 assets/）。',
     '  - 简报不附大段源码、文案全文和主 Agent 的探索过程；子 Agent 只写页并做只读校验，不回传 HTML、完整日志或正文。',
     '  - 子 Agent 只回短回执：ok、pagePath、主张数、决策数、未解析引用（路径加一句原因）。主 Agent 只核对回执与页面路径，不读页面全文。',
     '  - 子 Agent 失败或不可用时，不自己补写 HTML：直接提交计划 Markdown，插件会生成标准计划页兜底。',
     '  - 【修改计划】只要原计划文件还存在（路径见状态段落的 Original plan page），简报必须沿用原页面路径与 slug，让子 Agent 直接改原文件；不得换 slug、不得新建 HTML。只有原计划文件确实丢失，才允许生成新的计划文件。',
     '',
-    '【主 Agent 提交】计划正文用 Markdown：第一行「# 计划：<标题>」，紧接着 1~3 行摘要；每条主张一个「## <一句话主张>」，依据写在下面。',
+    '【收益模块】每份计划页都必须有「做完你能得到什么」模块，放在标题下方、主张树之前：',
+    '  - 主 Agent 在 Markdown 里写「## 做完你能得到什么」，用结果句子写读者做完计划能得到什么（能做什么、少做什么、看到什么变化），不写实现步骤、文件清单或测试项。',
+    '  - 页面子 Agent 用 <doc-gains><ul><li>…</li></ul></doc-gains> 写在 <doc-plan> 之前，只写内容，不自造卡片样式；简报的 gains 字段带这几条。',
+    '  - 缺这一节时 exit_html_plan_mode 会拒绝提交；pack.mjs --lint-only 对缺少 doc-gains 或内容为空的计划页报错。',
+    '',
+    '【主 Agent 提交】计划正文用 Markdown：第一行「# 计划：<标题>」，紧接着 1~3 行摘要；写「## 做完你能得到什么」收益小节；每条主张一个「## <一句话主张>」，依据写在下面。',
     '  决策挂在它改变的那条主张下：在该主张里写「### 决策：<问题>」，下一行写「问题 | 选项A | 选项B」；只有跨主张的决策才写「## 决策清单」。',
     '  「## 为什么」写用户诉求；「## 不改什么」写这次明确不动的东西。页面生成成功后，另起一行写「HTML 计划页：plans/<slug>/plan.html」。',
     '  修改计划：原计划文件存在时必须原地修改它，并在正文沿用原来的「HTML 计划页：<原路径>」；原计划文件丢失才允许生成新的计划页。html_plan_page 与 exit_html_plan_mode 会强制检查，指向新路径的提交会被拒绝。',

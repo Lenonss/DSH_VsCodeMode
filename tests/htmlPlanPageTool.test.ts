@@ -46,6 +46,7 @@ describe('writePlanSkeleton', () => {
     expect(text).toContain('runtime/htmlplan.css')
     expect(text).toContain('runtime/htmlplan.js')
     expect(text).toContain('<h1>加个模式</h1>')
+    expect(text).toContain('<doc-gains>')
     expect(text).toContain('<doc-plan>')
     expect(result.hint).toContain('HTML 计划页：plans/demo/plan.html')
   })
@@ -111,6 +112,7 @@ describe('writePlanSkeleton', () => {
     const html = wrapAuthoredHtml(packed, assets.shell, assets)
 
     expect(html).toContain('<title>加个模式</title>')
+    expect(html).toContain('<doc-gains>')
     expect(html).toContain('<doc-plan>')
     expect(html).toContain('把这里换成一句可真可假的主张。')
     expect(html).toContain('data-htmlplan-packed')

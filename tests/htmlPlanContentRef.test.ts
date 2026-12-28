@@ -60,6 +60,7 @@ function writePage(root: string, body: string): string {
     '<script src="runtime/htmlplan.js" defer></script>',
     '<body>',
     '<main>',
+    '<doc-gains><ul><li>能直接看到引用原文。</li></ul></doc-gains>',
     '<doc-plan>',
     '<doc-claim>',
     '<p>引用能显示原文。</p>',

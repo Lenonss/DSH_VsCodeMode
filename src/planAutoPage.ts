@@ -77,7 +77,7 @@ export interface PlanBlock {
 }
 
 /** 小节类别。 */
-export type PlanSectionKind = 'why' | 'decision' | 'scope' | 'claim'
+export type PlanSectionKind = 'why' | 'decision' | 'scope' | 'gains' | 'claim'
 
 /** 小节：h2 给主体，h3 及其后作子主张。 */
 export interface PlanSection {
@@ -103,6 +103,8 @@ export interface PlanDoc {
   title: string
   intro: PlanBlock[]
   why: string[]
+  /** 做完你能得到什么（独立模块，不进主张树）。 */
+  gains: PlanSection | null
   claims: PlanSection[]
   choices: PlanChoice[]
   choicesTitle: string
@@ -132,6 +134,12 @@ const PAGE_MARK_LINE = /^[ \t]*HTML[ \t]*计划页[ \t]*[:：].*$/gim
 const SCOPE_HEAD = /^(?:不改|不做|范围外|非目标|不动|out of scope|not doing|non-goal|unchanged)/i
 const WHY_HEAD = /^(?:为什么|为啥|背景|诉求|动机|目标|痛点|why|context|goals?|motivation|background|problem)/i
 const DECIDE_HEAD = /^(?:待)?(?:决策|拍板|定夺|确认|选择项|开放问题|待定|需要你|需要我|请你|open question|decision|choice)/i
+
+/**
+ * 收益小节标题：收益 / 得到什么 / 好处 / 价值 / outcome / benefits 等。
+ * @author ddj 2026年12月28号
+ */
+const GAINS_HEAD = /^(?:(?:收益|好处|价值|成果|回报|收获)(?:有哪些|是什么|清单|模块)?|payoffs?|outcomes?|benefits?|gains?|what you(?:'ll| will)? get)[？?]?$|(?:得到|获得|收获)(?:什么|啥|哪些)[？?]?$/i
 
 /** 认成交互原型的围栏语言：```ui / ```proto。别的语言一律还是代码块。 */
 const PROTO_LANGS = new Set(['ui', 'proto'])
@@ -474,11 +482,13 @@ function splitSections(lines: string[], titleAt: number): { intro: string[]; sec
 /**
  * 判断小节归哪一类。
  * @author ddj 2026年11月26号
+ * @author ddj 2026年12月28号（收益小节单独归类）
  * @param title 小节标题
  * @returns 类别
  */
 function classifySection(title: string): PlanSectionKind {
   if (SCOPE_HEAD.test(title)) return 'scope'
+  if (GAINS_HEAD.test(title)) return 'gains'
   if (DECIDE_HEAD.test(title)) return 'decision'
   if (WHY_HEAD.test(title)) return 'why'
   return 'claim'
@@ -596,11 +606,12 @@ function findTitleLine(lines: string[]): number {
 }
 
 /**
- * 把计划 Markdown 解析成结构（标题、引言、为什么、主张、决策、不改什么）。
+ * 把计划 Markdown 解析成结构（标题、引言、为什么、收益、主张、决策、不改什么）。
  *
  * 决策小节优先读表格行（`问题 | 选项A | 选项B` 写成三列表格），读不到再退回列表与段落。
  * @author ddj 2026年11月26号
  * @author ddj 2026年11月27号（决策支持表格写法）
+ * @author ddj 2026年12月28号（抽出收益小节，不进主张树）
  * @param markdown 计划正文
  * @returns 计划结构
  */
@@ -612,17 +623,40 @@ export function parsePlanDoc(markdown: string): PlanDoc {
   const sections = drafts.sections.map(toSection)
   const decisionSections = sections.filter((section) => section.kind === 'decision')
   const scope = sections.find((section) => section.kind === 'scope') ?? null
+  const gains = sections.find((section) => section.kind === 'gains') ?? null
   const why = sections.filter((section) => section.kind === 'why').flatMap(textsOf)
 
   return {
     title: rawTitle || '计划',
     intro: parseBlocks(drafts.intro, 0, drafts.intro.length),
     why,
+    gains,
     claims: sections.filter((section) => section.kind === 'claim'),
     choices: decisionSections.flatMap(choicesOf),
     choicesTitle: decisionSections[0]?.title || '待拍板的决策',
     scope,
   }
+}
+
+/**
+ * 计划正文是否带有效的收益小节（提交前的硬校验；跳过围栏代码块）。
+ * @author ddj 2026年12月28号
+ * @param markdown 计划正文
+ * @returns 是否有收益小节标题
+ */
+export function hasGainsSection(markdown: string): boolean {
+  let fenced = false
+  for (const line of String(markdown ?? '').split('\n')) {
+    const trimmed = line.trim()
+    if (/^```/.test(trimmed)) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced) continue
+    const head = /^#{2,6}\s+(.+)$/.exec(trimmed)
+    if (head && GAINS_HEAD.test(cleanHead(head[1] ?? ''))) return true
+  }
+  return false
 }
 
 //endregion
@@ -993,19 +1027,45 @@ function renderThreadHtml(why: string[]): string {
 }
 
 /**
- * 组装结构化计划页主体（引言 + 主张树 + 决策 + 不改什么）。
+ * 渲染收益模块：正文标题下方、主张树之前；空小节不占位。
+ * @author ddj 2026年12月28号
+ * @param blocks 收益小节正文块
+ * @param context 工作区上下文
+ * @returns doc-gains HTML；没有内容时为空串
+ */
+function renderGainsHtml(blocks: PlanBlock[], context?: PlanRenderContext): string {
+  const inner = renderBlocksHtml(blocks, context)
+  return inner ? '<doc-gains>\n' + inner + '\n</doc-gains>' : ''
+}
+
+/**
+ * 取小节（含子小节）的全部正文块：收益模块只排内容，不画子标题。
+ * @author ddj 2026年12月28号
+ * @param section 收益小节
+ * @returns 正文块列表
+ */
+function sectionBlocksOf(section: PlanSection): PlanBlock[] {
+  const out: PlanBlock[] = [...section.blocks]
+  for (const sub of section.subs) out.push(...sectionBlocksOf(sub))
+  return out
+}
+
+/**
+ * 组装结构化计划页主体（引言 + 收益模块 + 主张树 + 决策 + 不改什么）。
  *
  * 自动页默认展开一层：主张句来自 Markdown 的 `##` 标题，收起后读者只看得到标题，
  * 看不到正文与代码块；作者页仍按运行时缺省值收起。
  * @author ddj 2026年11月26号
  * @author ddj 2026年11月27号（doc-plan 默认展开一层）
+ * @author ddj 2026年12月28号（收益模块排在主张树之前）
  * @param doc 计划结构
  * @param context 工作区上下文
  * @returns main 内 HTML
  */
 function renderPlanBody(doc: PlanDoc, context?: PlanRenderContext): string {
   const no: ChoiceNo = { n: 0 }
-  const parts: string[] = [renderBlocksHtml(doc.intro, context), '<doc-plan open="1">']
+  const gains = renderGainsHtml(doc.gains ? sectionBlocksOf(doc.gains) : [], context)
+  const parts: string[] = [renderBlocksHtml(doc.intro, context), gains, '<doc-plan open="1">']
   for (const claim of doc.claims) parts.push(renderClaimHtml(claim, false, no, context))
   parts.push(renderChoicesHtml(doc, no))
   if (doc.scope) parts.push(renderClaimHtml(doc.scope, true, no, context))
@@ -1017,6 +1077,7 @@ function renderPlanBody(doc: PlanDoc, context?: PlanRenderContext): string {
  * 把计划 Markdown 渲染成文档式页面主体（结构识别不到时的兜底）。
  * @author ddj 2026年11月25号
  * @author ddj 2026年12月16号（支持 ref 内容引用）
+ * @author ddj 2026年12月28号（收益小节也渲染成独立模块）
  * @param markdown 计划正文
  * @param context 工作区上下文
  * @returns `{ title, body }`
@@ -1063,6 +1124,18 @@ export function renderPlanMarkdown(markdown: string, context?: PlanRenderContext
       if (!title) {
         title = plainTextOf(text)
         index += 1
+        continue
+      }
+      if (GAINS_HEAD.test(cleanHead(text))) {
+        const start = index + 1
+        let end = start
+        while (end < lines.length) {
+          const next = /^(#{1,6})\s+\S/.exec((lines[end] ?? '').trim())
+          if (next && (next[1] ?? '').length <= level) break
+          end += 1
+        }
+        out.push(renderGainsHtml(parseBlocks(lines, start, end), pageContext))
+        index = end
         continue
       }
       const tag = level >= 4 ? 'h4' : level === 3 ? 'h3' : 'h2'

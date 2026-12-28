@@ -56,6 +56,7 @@ function writePage(root: string, slug: string, fileRef: string): void {
     '<script src="runtime/htmlplan.js" defer></script>',
     '<body>',
     '<main>',
+    '<doc-gains><ul><li>能直接查看随附材料。</li></ul></doc-gains>',
     '<doc-plan>',
     '<doc-claim>',
     '<p>页面能显示附件。</p>',

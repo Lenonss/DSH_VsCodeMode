@@ -213,7 +213,7 @@ describe('pack 校验', () => {
       '<title>原型校验</title>',
       '<link rel="stylesheet" href="runtime/htmlplan.css">',
       '<script src="runtime/htmlplan.js" defer></script>',
-      '<body><main><doc-plan>',
+      '<body><main><doc-gains><ul><li>能直接操作这版面板。</li></ul></doc-gains><doc-plan>',
       '<doc-claim><p>读者能直接操作这版面板。</p>',
       '<doc-mock proto theme="dark light" widths="760 1180" w="760"><template><div>x</div></template></doc-mock>',
       '</doc-claim>',
@@ -225,5 +225,36 @@ describe('pack 校验', () => {
     const out = String(result.stdout ?? '') + String(result.stderr ?? '')
     expect(out).toContain('lint clean')
     expect(out).not.toContain('write a full sentence')
+  })
+
+  it('缺少收益模块报错，内容为空也报错，排在主张树之后则警告', () => {
+    const root = workspaceOf()
+    const dir = join(root, 'plans', 'gains-probe')
+    mkdirSync(dir, { recursive: true })
+    const head = [
+      '<!doctype html>',
+      '<html lang="zh-CN">',
+      '<meta charset="utf-8">',
+      '<title>收益校验</title>',
+      '<link rel="stylesheet" href="runtime/htmlplan.css">',
+      '<script src="runtime/htmlplan.js" defer></script>',
+      '<body><main>',
+    ]
+    const claim = '<doc-claim><p>读者能直接操作这版面板。</p></doc-claim>'
+    const scope = '<doc-claim aux="scope"><p>不改其它。</p></doc-claim>'
+    const lint = (lines: string[]): string => {
+      writeFileSync(join(dir, 'plan.html'), lines.join('\n'))
+      const result = spawnSync(process.execPath, [join(RUNTIME, 'pack.mjs'), 'plans/gains-probe/plan.html', '--root', root, '--lint-only'], { cwd: root, encoding: 'utf8' })
+      return String(result.stdout ?? '') + String(result.stderr ?? '')
+    }
+
+    const missing = lint([...head, '<doc-plan>', claim, scope, '</doc-plan></main></body></html>'])
+    expect(missing).toContain('missing <doc-gains>')
+
+    const empty = lint([...head, '<doc-gains> </doc-gains>', '<doc-plan>', claim, scope, '</doc-plan></main></body></html>'])
+    expect(empty).toContain('<doc-gains> is empty')
+
+    const misplaced = lint([...head, '<doc-plan>', claim, scope, '</doc-plan>', '<doc-gains><ul><li>更省事。</li></ul></doc-gains>', '</main></body></html>'])
+    expect(misplaced).toContain('after doc-plan')
   })
 })

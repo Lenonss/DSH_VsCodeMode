@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   AUTO_PAGE_MARKDOWN_CAP,
+  hasGainsSection,
+  parsePlanDoc,
   planRuntimeAssets,
   renderAutoPlanPage,
   renderInline,
@@ -364,5 +366,77 @@ describe('renderAutoPlanPage · 流程图围栏', () => {
     expect(html).toContain('<doc-flow>')
     expect(html).not.toContain('<doc-ask')
     expect(html).toContain('为什么 · 1 个诉求')
+  })
+})
+
+describe('renderAutoPlanPage · 收益模块', () => {
+  const PLAN = [
+    '# 计划：加发送定时',
+    '',
+    '## 做完你能得到什么',
+    '',
+    '- 发消息前可以先定好时间，不用守着点发送。',
+    '- 待发消息在列表里看得见，也能撤回。',
+    '',
+    '## 用户能选择发送时间。',
+    '',
+    '「稍后发送」只保存时间。',
+    '',
+    '## 不改什么',
+    '',
+    '- 不改普通发送。',
+  ].join('\n')
+
+  it('收益小节渲染成 doc-gains，排在主张树之前且不占主张编号', () => {
+    const doc = parsePlanDoc(PLAN)
+    expect(doc.gains?.title).toBe('做完你能得到什么')
+    expect(doc.claims.map((claim) => claim.title)).toEqual(['用户能选择发送时间。'])
+    const html = renderAutoPlanPage(PLAN, ASSETS)
+    expect(html).toContain('<doc-gains>')
+    expect(html.indexOf('<doc-gains>')).toBeLessThan(html.indexOf('<doc-plan'))
+    expect(html).toContain('<li>发消息前可以先定好时间，不用守着点发送。</li>')
+    expect(html).not.toContain('<p>做完你能得到什么</p>')
+    expect(html).toContain('<p>用户能选择发送时间。</p>')
+  })
+
+  it('兼容「收益」「得到什么」「outcome」等标题，子小节内容并入模块', () => {
+    const zh = renderAutoPlanPage('# 计划：x\n\n## 收益\n\n- 更省事。\n\n## 主张。\n\n依据。', ASSETS)
+    expect(zh).toContain('<doc-gains>\n<ul><li>更省事。</li></ul>\n</doc-gains>')
+    expect(zh).not.toContain('<p>收益</p>')
+    const ask = renderAutoPlanPage('# 计划：x\n\n## 做完计划玩家可以得到什么？\n\n- 更省时。\n\n## 主张。\n\n依据。', ASSETS)
+    expect(ask).toContain('<doc-gains>')
+    const en = renderAutoPlanPage('# Plan: x\n\n## Outcomes\n\n- Ships sooner.\n\n## One claim.\n\nEvidence.', ASSETS)
+    expect(en).toContain('<doc-gains>')
+    const sub = renderAutoPlanPage('# 计划：x\n\n## 收益\n\n- 更快。\n\n### 补充\n\n- 更稳。\n\n## 主张。\n\n依据。', ASSETS)
+    expect(sub).toContain('<li>更稳。</li>')
+  })
+
+  it('文档兜底页也把收益小节渲染成模块', () => {
+    const html = renderAutoPlanPage('# 计划：纯文档\n\n## 做完你能得到什么\n\n- 更快拿到结果。\n\n一段正文。', ASSETS)
+    expect(html).not.toContain('<doc-plan')
+    expect(html).toContain('<doc-gains>')
+    expect(html).toContain('<li>更快拿到结果。</li>')
+    expect(html).not.toContain('<h2>做完你能得到什么</h2>')
+  })
+
+  it('没有收益小节时不输出空模块', () => {
+    const html = renderAutoPlanPage('# 计划：x\n\n## 一条主张。\n\n依据。', ASSETS)
+    expect(html).not.toContain('<doc-gains>')
+  })
+
+  it('hasGainsSection 只认正文标题，代码块里的示例不算', () => {
+    expect(hasGainsSection('# 计划：x\n\n## 做完你能得到什么\n\n- 结果。')).toBe(true)
+    expect(hasGainsSection('# 计划：x\n\n## 得到什么？\n\n- 结果。')).toBe(true)
+    expect(hasGainsSection('# 计划：x\n\n```md\n## 做完你能得到什么\n```\n')).toBe(false)
+    expect(hasGainsSection('# 计划：x\n\n## 一个主张\n\n依据。')).toBe(false)
+    expect(hasGainsSection('# 计划：x\n\n## 收益提升了 30%。\n\n依据。')).toBe(false)
+  })
+
+  it('运行时自带 doc-gains 渲染器与样式，骨架含占位模块', async () => {
+    const assets = await planRuntimeAssets()
+    expect(assets.js).toContain("define('doc-gains'")
+    expect(assets.js).toContain("GAINS_TITLE = '做完你能得到什么'")
+    expect(assets.css).toContain('doc-gains')
+    expect(readFileSync(planSkillFile('templates/plan.html'), 'utf8')).toContain('<doc-gains>')
   })
 })

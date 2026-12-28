@@ -121,7 +121,8 @@ export async function packPlanPage(cwd: string, pagePath: string): Promise<strin
     + '-' + Math.random().toString(36).slice(2, 8) + '.packed.html')
 
   try {
-    await runPack([packScript, absolute, '-o', output, '--root', workspace, '--quiet'], workspace)
+    // --legacy-plan：本次功能之前生成的作者页没有收益模块，打开时仍要能正常打包显示。
+    await runPack([packScript, absolute, '-o', output, '--root', workspace, '--quiet', '--legacy-plan'], workspace)
     const html = await readFile(output, 'utf8')
     if (!hasRefs) {
       cache.set(key, html)

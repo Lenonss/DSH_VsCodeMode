@@ -35,6 +35,9 @@ afterAll(async () => {
 
 //region 夹具
 
+/** 能通过提交校验的最小计划正文（带收益小节）。 */
+const OK_PLAN = '# 计划：x\n\n## 做完你能得到什么\n\n- 得到结果。'
+
 /** 造一条会话事件。 */
 function event(type: string, data: Record<string, unknown>): { type: string; data: Record<string, unknown> } {
   return { type, data }
@@ -182,6 +185,33 @@ describe('exitHtmlPlanToolOptions', () => {
     await expect(noHeading({ plan: '不是标题' }, { agent: { session: {} } })).rejects.toThrow(/# 标题/)
   })
 
+  it('缺少收益小节时拒绝提交：不弹审批、不执行退出', async () => {
+    let asked = 0
+    let exited = 0
+    const execute = executeOf({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { asked += 1; return { answers: [{ id: 'plan-review', selected: ['Approve'] }] } } }),
+      exitMode: async () => { exited += 1; return { ok: true } },
+    })
+    await expect(execute({ plan: '# 计划：x\n\n## 一个主张\n\n依据。' }, { agent: { session: {} } }))
+      .rejects.toThrow(/收益小节/)
+    expect(asked).toBe(0)
+    expect(exited).toBe(0)
+  })
+
+  it('收益小节标题兼容「收益」与「做完计划玩家可以得到什么」', async () => {
+    let asked = 0
+    const execute = executeOf({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { asked += 1; return { answers: [{ id: 'plan-review', selected: ['Keep planning'] }] } } }),
+      exitMode: async () => ({ ok: true }),
+    })
+    const agent = { session: {} }
+    await expect(execute({ plan: '# 计划：x\n\n## 收益\n\n- 得到结果。' }, { agent })).rejects.toThrow(/继续规划/)
+    await expect(execute({ plan: '# 计划：x\n\n## 做完计划玩家可以得到什么？\n\n- 得到结果。' }, { agent })).rejects.toThrow(/继续规划/)
+    expect(asked).toBe(2)
+  })
+
   it('批准后执行退出并返回 approved', async () => {
     const exits: Array<{ agent: unknown; signal?: AbortSignal }> = []
     const execute = executeOf({
@@ -190,7 +220,7 @@ describe('exitHtmlPlanToolOptions', () => {
       exitMode: async (agent, signal) => { exits.push({ agent, signal }); return { ok: true } },
     })
     const agent = { session: {} }
-    await expect(execute({ plan: '# 计划：x' }, { agent })).resolves.toEqual({ approved: true, exited: true })
+    await expect(execute({ plan: OK_PLAN }, { agent })).resolves.toEqual({ approved: true, exited: true })
     expect(exits).toHaveLength(1)
   })
 
@@ -200,14 +230,14 @@ describe('exitHtmlPlanToolOptions', () => {
       questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Keep planning'], custom: '补一节风险' }] }) }),
       exitMode: async () => ({ ok: true }),
     })
-    await expect(revise({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/补一节风险/)
+    await expect(revise({ plan: OK_PLAN }, { agent: { session: {} } })).rejects.toThrow(/补一节风险/)
 
     const failedExit = executeOf({
       activeOf: () => true,
       questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }) }),
       exitMode: async () => ({ ok: false, error: '命令服务不可用' }),
     })
-    await expect(failedExit({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/命令服务不可用/)
+    await expect(failedExit({ plan: OK_PLAN }, { agent: { session: {} } })).rejects.toThrow(/命令服务不可用/)
   })
 
   it('用户关掉审批卡片改为发言时，结束本轮但模式保持开启', async () => {
@@ -218,7 +248,7 @@ describe('exitHtmlPlanToolOptions', () => {
       questions: () => ({ ask: async () => { throw Object.assign(new Error('cancelled'), { code: 'ASK_CANCELLED' }) } }),
       exitMode: async (agent) => { exits.push(agent); return { ok: true } },
     })
-    const result = await execute({ plan: '# 计划：x' }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
+    const result = await execute({ plan: OK_PLAN }, { agent: { session: {} }, concludeTurn: () => { concluded += 1 } })
     // 官方卡片的「要求修改」走的也是 ASK_CANCELLED：退掉模式会让用户下一条修改意见变成普通消息，
     // 模型看到状态句是 inactive 就直接开始执行。
     expect(result).toEqual({ approved: false, exited: false })
@@ -235,8 +265,8 @@ describe('exitHtmlPlanToolOptions', () => {
       exitMode: async () => ({ ok: true }),
       guardPage: async (_session, plan) => { calls.push(plan); throw new Error('原计划文件仍存在：plans/demo/plan.html') },
     })
-    await expect(execute({ plan: '# 计划：x' }, { agent: { session: {} } })).rejects.toThrow(/原计划文件仍存在/)
-    expect(calls).toEqual(['# 计划：x'])
+    await expect(execute({ plan: OK_PLAN }, { agent: { session: {} } })).rejects.toThrow(/原计划文件仍存在/)
+    expect(calls).toEqual([OK_PLAN])
     expect(asked).toBe(0)
   })
 
@@ -334,7 +364,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     await setupHtmlPlanMode(retry.ctx as never, { loadModule: retry.loadModule })
     const tool = (retry.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
     const agent = { session: {} }
-    await expect(tool.execute({ plan: '# 计划：x' }, { agent, signal: new AbortController().signal }))
+    await expect(tool.execute({ plan: OK_PLAN }, { agent, signal: new AbortController().signal }))
       .resolves.toEqual({ approved: true, exited: true })
     expect(calls).toBe(2)
 
@@ -346,7 +376,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     })
     await setupHtmlPlanMode(failing.ctx as never, { loadModule: failing.loadModule })
     const failingTool = (failing.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
-    await expect(failingTool.execute({ plan: '# 计划：x' }, { agent, signal: new AbortController().signal }))
+    await expect(failingTool.execute({ plan: OK_PLAN }, { agent, signal: new AbortController().signal }))
       .rejects.toThrow(/一直失败/)
     expect(alwaysCalls).toBe(2)
   })
@@ -372,12 +402,14 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
       const tool = (fake.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
       const agent = { session: { id: 'sess-origin' } }
 
-      await expect(tool.execute({ plan: '# 计划：第一版\nHTML 计划页：plans/demo/plan.html' }, { agent }))
+      const first = '# 计划：第一版\n\n## 做完你能得到什么\n\n- 得到结果。\n\nHTML 计划页：plans/demo/plan.html'
+      const second = '# 计划：第二版\n\n## 做完你能得到什么\n\n- 得到结果。\n\nHTML 计划页：plans/demo-v2/plan.html'
+      await expect(tool.execute({ plan: first }, { agent }))
         .resolves.toEqual({ approved: true, exited: true })
       expect(htmlPlanStateOf('sess-origin')?.page).toBe('plans/demo/plan.html')
       expect(asked).toBe(1)
 
-      await expect(tool.execute({ plan: '# 计划：第二版\nHTML 计划页：plans/demo-v2/plan.html' }, { agent }))
+      await expect(tool.execute({ plan: second }, { agent }))
         .rejects.toThrow(/原计划文件仍存在/)
       expect(asked).toBe(1)
       expect(htmlPlanStateOf('sess-origin')?.page).toBe('plans/demo/plan.html')
@@ -404,6 +436,6 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     const when = (fake.tools[0].options as { when?: (context: { agent: { session: unknown } }) => boolean }).when
     expect(when?.(asm)).toBe(true)
     const tool = (fake.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
-    await expect(tool.execute({ plan: '# 计划：x' }, { agent: asm.agent })).rejects.toThrow(/未激活/)
+    await expect(tool.execute({ plan: OK_PLAN }, { agent: asm.agent })).rejects.toThrow(/未激活/)
   })
 })

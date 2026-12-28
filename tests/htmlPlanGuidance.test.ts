@@ -63,6 +63,15 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('exit_html_plan_mode 会强制检查')
   })
 
+  it('要求每份计划写收益小节，页面用 doc-gains，缺失会被拦下', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('## 做完你能得到什么')
+    expect(text).toContain('<doc-gains>')
+    expect(text).toContain('gains')
+    expect(text).toContain('拒绝提交')
+    expect(text).toContain('缺少 doc-gains')
+  })
+
   it('要求已有代码和文案只写引用位置，并给出 doc-code / doc-text 写法', () => {
     const text = htmlPlanRulesText()
     expect(text).toContain('ref')

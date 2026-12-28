@@ -9,6 +9,10 @@
   "slug": "order-refund-rule",
   "pagePath": "plans/order-refund-rule/plan.html",
   "title": "订单退款规则调整",
+  "gains": [
+    "退款失败不必再找客服手动改单。",
+    "每次退款走哪条路，在订单里一眼看得到。"
+  ],
   "claims": [
     "退款改为原路退回。",
     "规则由配置控制。"
@@ -25,6 +29,7 @@
     "只写 plans/order-refund-rule/plan.html；需要附件时只写同目录 assets/",
     "修改已有计划且原计划文件还在时：slug 与 pagePath 必须沿用原值，直接编辑原文件，不新建目录或文件，不传 overwrite",
     "用 html_plan_page 取骨架，不改外壳，不自造布局 CSS",
+    "标题下方、doc-plan 之前用 <doc-gains><ul><li>…</li></ul></doc-gains> 写收益条目，只写结果，样式由运行时提供",
     "正文用 doc-plan / doc-claim，现有代码和文案只用 doc-code / doc-text 引用，不抄正文",
     "写完后运行 pack.mjs --lint-only（--root 为工作区）；不要跑 plan.mjs，不要写 plan.packed.html"
   ],

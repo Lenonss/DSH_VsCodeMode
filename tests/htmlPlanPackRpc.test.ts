@@ -82,4 +82,25 @@ describe('packPlanPage', () => {
     writePage(root, 'plans/x/plan.html', '<doc-unknown>x</doc-unknown>')
     await expect(packPlanPage(root, 'plans/x/plan.html')).rejects.toThrow(/打包计划页失败/)
   })
+
+  it('旧的计划页缺少收益模块时仍能打开（自动打包走兼容开关）', async () => {
+    const root = workspaceOf()
+    const absolute = join(root, 'plans', 'legacy', 'plan.html')
+    mkdirSync(join(absolute, '..'), { recursive: true })
+    writeFileSync(absolute, [
+      '<!doctype html>',
+      '<html lang="zh-CN">',
+      '<meta charset="utf-8">',
+      '<title>旧计划页</title>',
+      '<link rel="stylesheet" href="runtime/htmlplan.css">',
+      '<script src="runtime/htmlplan.js" defer></script>',
+      '<body><main><doc-plan>',
+      '<doc-claim><p>读者能直接看到旧页面。</p></doc-claim>',
+      '<doc-claim aux="scope"><p>不改其它。</p></doc-claim>',
+      '</doc-plan></main></body></html>',
+    ].join('\n'))
+    const html = await packPlanPage(root, 'plans/legacy/plan.html')
+    expect(html).toContain('data-htmlplan-packed')
+    expect(html).toContain('<doc-claim><p>读者能直接看到旧页面。</p></doc-claim>')
+  })
 })

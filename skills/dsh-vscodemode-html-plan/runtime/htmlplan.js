@@ -655,10 +655,14 @@ function refreshChrome() {
 }
 function onFormChange() { const ans = readAnswers(); applyIfs(ans); $$('doc-ask input[data-play]:checked').forEach((inp) => { const grp = inp.name || inp.dataset.play; if (lastPlay[grp] === inp.dataset.play) return; lastPlay[grp] = inp.dataset.play; const [mname, tname] = inp.dataset.play.split(/[.:\/]/); const mc = machines[mname] || Object.values(machines)[0]; if (mc) mc.play(tname || mname); }); $$('doc-ask input[type=range]').forEach((r) => { const o = r.parentElement.querySelector('output'); if (o) o.value = r.value; }); save(); }
 
+/* What the reader gets once the plan is done: shown before the claim tree. */
+const GAINS_TITLE = '做完你能得到什么';
+
 function buildToc() {
   const items = []; let sec = 0;
-  $$('h2, h3, doc-ask, doc-plan > doc-claim').forEach((el) => {
+  $$('h2, h3, doc-ask, doc-gains, doc-plan > doc-claim').forEach((el) => {
     if (el.closest('.nw-sheet, doc-mock, template, [data-toc="off"]')) return;
+    if (el.tagName === 'DOC-GAINS') { if (!el.id) el.id = 'gains-' + (items.length + 1); items.push({ el, cls: 'gains', text: GAINS_TITLE }); return; }
     if (el.tagName === 'DOC-CLAIM') { items.push({ el, cls: 'h2', text: `${el.dataset.no ? el.dataset.no + '  ' : ''}${el.dataset.claim}` }); return; }
     if (el.tagName === 'H2') { sec++; el.dataset.sec = sec; el.dataset.title = el.textContent.trim(); if (!el.id) el.id = 's' + sec; if (!el.querySelector('.sec-n') && !document.body.matches('[data-numbers="off"]')) el.prepend(h('span', { class: 'sec-n' }, '§' + String(sec).padStart(2, '0'))); el.append(h('a', { class: 'anchor', href: '#' + el.id }, '#')); items.push({ el, cls: 'h2', text: el.dataset.title }); }
     else if (el.tagName === 'H3') { if (!el.id) el.id = 's' + sec + '-' + (items.length + 1); items.push({ el, cls: 'h3', text: el.textContent.trim() }); }
@@ -1481,6 +1485,13 @@ define('doc-attach', (el) => {
   files.forEach((f) => { grid.append(attachItem(f)); f.remove(); });
   const label = el.getAttribute('label'); const caption = el.getAttribute('caption');
   el.replaceChildren(...[label ? h('div', { class: 'mk-label' }, label) : null, grid, caption ? h('div', { class: 'at-cap', html: capHtml(caption) }) : null].filter(Boolean));
+});
+
+/* ── doc-gains (what the reader gets once the plan is done) ── */
+define('doc-gains', (el) => {
+  const body = h('div', { class: 'gains-body' });
+  while (el.firstChild) body.append(el.firstChild);
+  el.append(h('div', { class: 'gains-title' }, GAINS_TITLE), body);
 });
 
 /* ── doc-plan / doc-claim (a tree of claims; each claim shows the one exhibit that proves it) ── */

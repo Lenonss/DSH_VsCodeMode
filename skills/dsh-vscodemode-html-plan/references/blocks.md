@@ -6,6 +6,19 @@ One convention runs through the line-based blocks: start a line with **`+`** for
 
 Everything the reader can see is a comment target: claims, code lines, call rows, arrows, `data-ref` elements in mockups, quotes, notes, list items. You write nothing for that.
 
+## `doc-gains` — what the reader gets once the plan is done
+
+```html
+<doc-gains>
+  <ul>
+    <li>发消息前可以先定好时间，不用守着点发送。</li>
+    <li>待发消息在列表里看得见，也能撤回。</li>
+  </ul>
+</doc-gains>
+```
+
+Put it right after the header, before `<doc-plan>`. The runtime draws the fixed title “做完你能得到什么” and the accent callout; write only the content: result sentences about what the reader can do, stop doing, or see change. No implementation steps, file lists, or test items. A plan page with `<doc-plan>` but no non-empty `<doc-gains>` fails lint.
+
 ## `doc-plan` and `doc-claim`
 
 | Attribute | On | Does |
