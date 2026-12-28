@@ -484,3 +484,31 @@ check('disabled', 'a boolean', value => typeof value === 'boolean' || isJsExpr(v
 另一条候选方案是「两行同声明 + 互补 `disabled` 表达式」（`auditRows` 对 disabled 条目
 `continue` 跳过，因此不会判 never started），但它把「探针解析失败」变成静默丢能力，
 需要先在真宿主上验证 `createRequire(baseUrl)` 能否解析 `@deepseek-ai/*`，本轮未采用。
+
+## 18. 2026-12-28 适配 DSH 移除 workflow（Web 端 Claude Code 预设恢复）
+
+DSH `0.3.0-rc.3` 起移除了 workflow 工具和 workflowEngine 执行引擎。官方升级文档要求从自定义
+`cordis.patch.yml` 和预设插件列表中删除 `@deepseek-ai/dsh-workflow-ptc`、
+`@deepseek-ai/dsh-tool-workflow`、`@deepseek-ai/dsh-client-ui-workflow-run`、
+`@deepseek-ai/dsh-tool-ralph`，以及只给这些包使用的 `workflowEngine` 隔离配置。
+本包内置的 `claude-code` 预设原先声明的相关项是 delegation 组的 `isolate.workflowEngine`，
+以及 `workflow-ptc`、`tool-workflow` 两行；另外两个包没有在本包声明。
+
+Web 端 DSH `0.4.0-rc.1` 启动日志如下：
+
+```text
+dsh: disabling profile plugin row "tool-workflow": Plugin @deepseek-ai/dsh-tool-workflow@0.1.5-rc.2 is incompatible with dsh 0.4.0-rc.1
+```
+
+宿主因此禁用 `tool-workflow` 这一行，仍引用它的 `claude-code` 预设整条被判为 invalid，
+Claude Code 模式在 Web 端不可用。Desktop 内置的 asar 仍带旧 workflow 包，所以问题只在
+Web 端暴露。
+
+修复只改插件随包发布的 `cordis.patch.yml`：从 delegation 组删除 `isolate.workflowEngine`，
+删除 `workflow-ptc` 和 `tool-workflow` 两行，保留 `tool-subagent-control`、`tool-subagent`、
+`tool-subagent-fork`。`tests/claudePreset.test.ts` 增加回归断言，要求 patch 不再包含
+`workflow-ptc`、`tool-workflow`、`workflowEngine`，同时仍包含 `tool-subagent` 和
+`tool-subagent-fork`。本机 profile、其他预设声明、版本号与发布流程都没有改。
+
+验证：`pnpm typecheck` 0 error；`pnpm exec vitest run tests/claudePreset.test.ts` 8/8 通过；
+`pnpm build` 成功。未在真实 Web `0.4.0-rc.1` 上重启验收，也未修改本机 profile。

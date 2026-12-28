@@ -17,6 +17,7 @@ AI supplies one JSON object; the generator owns the HTML. The same object also p
 | `shared` | no | Auxiliary claim (`{ claim, blocks?, children? }`). |
 | `scope` | no | Auxiliary “不改什么” claim. |
 | `open` | no | Initial claim depth; defaults to `1`. |
+| `pageScript` | no | String or string array; runs after `DOMContentLoaded` and can call `window.HtmlPlan.ui`. |
 
 A claim is `{ id?, claim, blocks?, decisions?, children? }`. Decisions sit under the claim they affect:
 
@@ -52,7 +53,7 @@ A claim is `{ id?, claim, blocks?, decisions?, children? }`. Decisions sit under
 | `machine` | `{ name?, initial?, states: [{ id, label?, final?, description? }], transitions: [{ from, to, event, label? }], grid? }` or `{ dsl }` |
 | `calls` | `{ title?, caption?, rows: [{ mark?, depth?, text, loc?, note? }] }` or `{ dsl }` |
 | `schema` | `{ lang?, source, title?, caption?, diff? }` |
-| `prototype` | `{ html, frame?, width?, theme?, live?, caption?, label? }` |
+| `prototype` | `{ html, live?, frame?, width?, widths?, fit?, thumbnail?, theme?, caption?, label? }` |
 | `attachments` | `{ files: [{ src, name? }], label?, caption? }` |
 
 ### Source references
@@ -72,18 +73,35 @@ Structured fields serialize to the runtime DSL:
 
 Keep diagrams under about 12 nodes and 3 columns. Put what the reader should notice in `caption`.
 
-### Prototypes
+### Prototypes: live by default for any UI or interaction plan
 
-Use declarative blocks first. If a real interface cannot be represented, put only that component in `prototype.html`:
+When a plan touches interface, layout, buttons, forms, dialogs, state changes, drag, animation, an editor, or a panel, include at least one **live** prototype. A static mock, flow diagram, or paragraph is only a supplement; it does not satisfy the UI preview requirement unless the user explicitly asked for no visual preview.
 
 ```json
-{ "type": "prototype", "frame": "none", "width": 520, "theme": "dark light",
-  "html": "<style>...</style><div>...</div>", "caption": "Sketch of the panel" }
+{
+  "type": "prototype",
+  "frame": "none",
+  "width": 1180,
+  "widths": [760, 1180, 1392],
+  "fit": "width",
+  "theme": "dark light",
+  "thumbnail": true,
+  "live": true,
+  "caption": "Click the tabs, drag the divider, and switch theme/width from the toolbar.",
+  "html": "<style>...</style><div>...</div><script>...</script>"
+}
 ```
 
-- Static prototypes are sanitized; scripts upgrade the block to a sandboxed live prototype.
-- Use CSS variables for theme colors instead of fixed hex where possible, and follow `ui-design-baseline.md`.
-- Do not include whole-page shell markup, `attachShadow`, pointer-capture math, or `requestFullscreen`.
+Put a complete runnable component in `html` with two or three observable interactions. For shared state, dragging, scrubbing, or the inspector helper, add a top-level `pageScript` (runs after `DOMContentLoaded`):
+
+```json
+"pageScript": "const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]')); const bag = HtmlPlan.ui.state(proto, { open: true }); HtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => { /* update state and DOM */ });"
+```
+
+- `widths` accepts up to eight widths from 240 to 4000; `fit` is `width` or `natural`; `thumbnail` keeps the inspect button visible on wide prototypes.
+- Static prototypes are sanitized; `live: true` or a `<script>` in `html` runs the prototype in a nested sandbox. Use CSS variables for theme colors and follow `ui-design-baseline.md`.
+- Do not include whole-page shell markup, `attachShadow`, pointer-capture math, or `requestFullscreen`. `pageScript` runs in the plan-page sandbox, not in the parent DSH window.
+- Full copyable example: `examples/ui-prototype-plan.spec.json`.
 
 ## Errors
 

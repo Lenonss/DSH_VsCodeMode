@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "title": "可折叠参数面板",
+  "lang": "zh-CN",
+  "summary": "涉及界面与交互时，默认给一个可点原型。",
+  "gains": [
+    "能直接在原型里展开面板并切换明暗主题。",
+    "多宽度和适配工具条能验证不同窗口尺寸下的布局。"
+  ],
+  "claims": [
+    {
+      "id": "interactive-panel",
+      "claim": "参数面板支持折叠和主题切换。",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "点击按钮可以展开参数区，切换主题后页面颜色跟着变。"
+        },
+        {
+          "type": "prototype",
+          "frame": "none",
+          "width": 960,
+          "widths": [760, 960, 1180],
+          "fit": "width",
+          "theme": "dark light",
+          "thumbnail": true,
+          "live": true,
+          "caption": "点「参数」折叠面板；点「主题」切换明暗。",
+          "html": "<style>.app{padding:16px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px}.row{display:flex;gap:8px}.btn{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sunk);color:var(--ink);cursor:pointer}.panel{display:none;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}.panel.open{display:block}</style><div class=\"app\"><div class=\"row\"><button class=\"btn\" data-action=\"toggle\" aria-expanded=\"false\">参数</button><button class=\"btn\" data-action=\"theme\">主题</button></div><div class=\"panel\">这里是参数内容：可以选择显示方式并查看实时变化。</div></div>"
+        }
+      ],
+      "decisions": [],
+      "children": []
+    }
+  ],
+  "scope": {
+    "claim": "不改现有计划页面的视觉主题和审批通道。",
+    "blocks": []
+  },
+  "pageScript": "const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]'));\nconst bag = HtmlPlan.ui.state(proto, { open: false });\nHtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => {\n  const action = hit.dataset.action;\n  if (action === 'toggle') {\n    const open = !bag.get('open');\n    bag.set('open', open);\n    proto.root.querySelector('.panel').classList.toggle('open', open);\n    hit.setAttribute('aria-expanded', String(open));\n  }\n  if (action === 'theme') {\n    const next = proto.root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';\n    proto.setTheme(next);\n  }\n});"
+}

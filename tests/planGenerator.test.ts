@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validatePlanSpec } from '../skills/dsh-vscodemode-html-plan/runtime/generate-plan.mjs'
 import { planSkillFile } from '../src/planPageShell.js'
-import { generatePlanPage, generateSubmission } from '../src/planGenerator.js'
+import { packPlanPage } from '../src/planPagePack.js'
+import { buildPlan, generatePlanPage, generateSubmission } from '../src/planGenerator.js'
 
 const tempRoots: string[] = []
 
@@ -169,6 +170,104 @@ describe('generatePlanPage', () => {
     if (!result.ok) return
     expect(result.plan).toContain('HTML 计划页：plans/submit-demo/plan.html')
     expect(result.plan.trim().startsWith('# 计划：')).toBe(true)
+  })
+
+  it('含代码块的生成页能自动打包并内联运行时', async () => {
+    const root = tempRoot()
+    const spec = sampleSpec()
+    spec.claims = [{
+      claim: '代码块能随计划页一起打包。',
+      blocks: [{ type: 'code', lang: 'ts', code: 'const view = "<div>ok</div>"' }],
+      decisions: [],
+      children: [],
+    }]
+    const generated = await generatePlanPage({ cwd: root, slug: 'code-pack-demo', spec })
+    expect(generated.ok).toBe(true)
+
+    const packed = await packPlanPage(root, generated.pagePath ?? '')
+
+    expect(packed).toContain('<style data-htmlplan>')
+    expect(packed).toContain('<script data-htmlplan>')
+    expect(packed).not.toContain('href="runtime/htmlplan.css"')
+    expect(packed).not.toContain('src="runtime/htmlplan.js"')
+    expect(packed).toContain('&lt;div&gt;ok&lt;/div&gt;')
+  })
+})
+
+describe('高级原型字段与页面脚本', () => {
+  function uiSpec(): Record<string, unknown> {
+    return {
+      version: 1,
+      title: '可点界面',
+      gains: ['能直接点原型。'],
+      claims: [{
+        claim: '界面原型支持多宽度与交互。',
+        blocks: [{
+          type: 'prototype',
+          frame: 'none',
+          width: 960,
+          widths: [760, 960, 1180],
+          fit: 'width',
+          theme: 'dark light',
+          thumbnail: true,
+          live: true,
+          caption: '点按钮切换状态。',
+          html: '<div><button>切换</button></div><script>window.__ready = true</script>',
+        }],
+      }],
+      pageScript: "const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]')); HtmlPlan.ui.on(proto.root, 'button', 'click', () => {});",
+    }
+  }
+
+  it('透传 widths / fit / thumbnail，并在 main 之后输出页面脚本', () => {
+    const built = buildPlan(uiSpec(), tempRoot())
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.html).toContain('<doc-mock proto live frame="none" w="960" widths="760 960 1180" fit="width" thumbnail theme="dark light" caption="点按钮切换状态。">')
+    expect(built.html).toContain('<script>\ndocument.addEventListener(\'DOMContentLoaded\', function () {')
+    expect(built.html).toContain('HtmlPlan.ui.mock')
+    expect(built.html.indexOf('HtmlPlan.ui.mock')).toBeGreaterThan(built.html.indexOf('</main>'))
+  })
+
+  it('页面脚本里的 </script 被转义，不截断页面', () => {
+    const spec = uiSpec()
+    spec.pageScript = 'const text = "</script>"'
+    const built = buildPlan(spec, tempRoot())
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.html).toContain('<\\/script>')
+    expect(built.html).not.toContain('const text = "</script>"')
+  })
+
+  it('校验 widths / fit / thumbnail / pageScript 的非法值', () => {
+    const spec = uiSpec()
+    const claims = spec.claims as Array<Record<string, unknown>>
+    const blocks = claims[0].blocks as Array<Record<string, unknown>>
+    blocks[0].widths = [100, 'wide']
+    blocks[0].fit = 'stretch'
+    blocks[0].thumbnail = 'yes'
+    spec.pageScript = 42
+    const result = validatePlanSpec(spec)
+    expect(result.ok).toBe(false)
+    expect(result.errors.map((item) => item.path)).toEqual(expect.arrayContaining([
+      'spec.claims[0].blocks[0].widths[0]',
+      'spec.claims[0].blocks[0].widths[1]',
+      'spec.claims[0].blocks[0].fit',
+      'spec.claims[0].blocks[0].thumbnail',
+      'spec.pageScript',
+    ]))
+  })
+
+  it('自带示例 spec 通过校验并生成可点原型', () => {
+    const spec = JSON.parse(readFileSync(planSkillFile('examples/ui-prototype-plan.spec.json'), 'utf8'))
+    expect(validatePlanSpec(spec)).toEqual({ ok: true, errors: [] })
+    const built = buildPlan(spec, tempRoot())
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.html).toContain('<doc-mock proto live')
+    expect(built.html).toContain('widths="760 960 1180"')
+    expect(built.html).toContain('HtmlPlan.ui.mock')
+    expect(built.html).toContain('DOMContentLoaded')
   })
 })
 

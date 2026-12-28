@@ -70,6 +70,42 @@ function writePage(root: string, slug: string, fileRef: string): void {
   ].join('\n'))
 }
 
+/**
+ * 写一页带代码块的计划页，正文由调用方决定。
+ * @author ddj 2026年12月28号
+ * @param root 临时工作区
+ * @param slug 计划目录
+ * @param codeBlock 放进 doc-claim 的代码块 HTML
+ * @returns 计划页绝对路径
+ */
+function writeCodePage(root: string, slug: string, codeBlock: string): string {
+  const dir = join(root, 'plans', slug)
+  mkdirSync(dir, { recursive: true })
+  const page = join(dir, 'plan.html')
+  writeFileSync(page, [
+    '<!doctype html>',
+    '<html lang="zh-CN">',
+    '<meta charset="utf-8">',
+    '<title>代码载体打包测试</title>',
+    '<link rel="stylesheet" href="runtime/htmlplan.css">',
+    '<script src="runtime/htmlplan.js" defer></script>',
+    '<body>',
+    '<main>',
+    '<doc-gains><ul><li>代码块能正常显示。</li></ul></doc-gains>',
+    '<doc-plan>',
+    '<doc-claim>',
+    '<p>代码块能随页面一起打包。</p>',
+    codeBlock,
+    '</doc-claim>',
+    '<doc-claim aux="scope"><p>不改其它。</p></doc-claim>',
+    '</doc-plan>',
+    '</main>',
+    '</body>',
+    '</html>',
+  ].join('\n'))
+  return page
+}
+
 afterEach(() => {
   for (const dir of tempRoots.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -130,5 +166,47 @@ describe('plan.mjs 附件打包', () => {
     const check = runNode([PLAN, 'bad-probe', '--root', root, '--check'])
     expect(check.status).not.toBe(0)
     expect(check.err).toContain('没内联的附件')
+  })
+})
+
+describe('pack.mjs 代码载体兼容', () => {
+  it('接受 textarea.src 作为 doc-code 的代码载体', () => {
+    const root = workspaceOf()
+    const codeBlock = '<doc-code><textarea class="src" hidden>const view = "&lt;div&gt;";\nif (a &amp;&amp; b) {}</textarea></doc-code>'
+    const page = writeCodePage(root, 'textarea-probe', codeBlock)
+
+    const result = runNode([
+      join(RUNTIME, 'pack.mjs'),
+      page,
+      '--root',
+      root,
+      '--quiet',
+      '--legacy-plan',
+    ])
+
+    expect(result.status, result.out + result.err).toBe(0)
+    const packed = readFileSync(join(root, 'plans', 'textarea-probe', 'plan.packed.html'), 'utf8')
+    expect(packed).toContain('<style data-htmlplan>')
+    expect(packed).toContain('<script data-htmlplan>')
+    expect(packed).toContain('&lt;div&gt;')
+    expect(packed).toContain('&amp;&amp;')
+  })
+
+  it('仍然拦下 doc-code 里真正裸露的标签，并在安静模式保留错误详情', () => {
+    const root = workspaceOf()
+    const page = writeCodePage(root, 'bare-probe', '<doc-code><div>console.log(1)</div></doc-code>')
+
+    const result = runNode([
+      join(RUNTIME, 'pack.mjs'),
+      page,
+      '--root',
+      root,
+      '--quiet',
+      '--legacy-plan',
+    ])
+
+    expect(result.status).not.toBe(0)
+    expect(result.out).toContain('code contains "<" but isn\'t wrapped')
+    expect(result.out).toContain('1 error(s)')
   })
 })

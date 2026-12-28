@@ -40,8 +40,37 @@
 
 ## 6. 给计划页作者的检查单
 
-1. 浅色和深色下，正文、次要文字、按钮和输入框边框都能分辨吗？
-2. 页面不足一屏时是否隐藏进度条？窄屏下操作条是否挡住内容？
-3. 决策的推荐项、选中项、待回答状态是否一眼能分清？
-4. 图标是否 SVG、焦点是否可见、键盘能否操作？
-5. 特殊界面是否只放在受控原型里，而不是绕过生成器的页面主体？
+1. 计划涉及界面或交互时，是否至少有一个 `prototype` 且 `live: true`？只放静态图或流程图不算完成。
+2. 原型里是否有 2~3 个能实际操作的核心交互（切换、输入、拖拽、滑杆或展开），caption 是否说明可以点什么？
+3. 是否设置 `theme: "dark light"`，并按需要配置 `widths`、`fit`、`thumbnail`？
+4. 需要拖拽、滑杆或共享状态时，是否用顶层 `pageScript` 调用 `window.HtmlPlan.ui`，而不是自己写 `attachShadow` 或 pointer capture？
+5. 浅色和深色下，正文、次要文字、按钮和输入框边框都能分辨吗？图标是否 SVG、焦点是否可见、键盘能否操作？
+
+## 7. 可直接照抄的界面计划片段
+
+```json
+{
+  "version": 1,
+  "title": "可折叠参数面板",
+  "gains": ["能直接在原型里展开面板并切换主题。"],
+  "claims": [{
+    "claim": "参数面板支持折叠和主题切换。",
+    "blocks": [{
+      "type": "prototype",
+      "frame": "none",
+      "width": 960,
+      "widths": [760, 960, 1180],
+      "fit": "width",
+      "theme": "dark light",
+      "thumbnail": true,
+      "live": true,
+      "caption": "点「参数」折叠面板；点「主题」切换明暗。",
+      "html": "<style>.app{padding:16px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px}.panel{display:none}.panel.open{display:block}</style><div class=\"app\"><button data-action=\"toggle\">参数</button><button data-action=\"theme\">主题</button><div class=\"panel\">这里是参数内容</div></div>"
+    }],
+    "decisions": []
+  }],
+  "pageScript": "const proto = HtmlPlan.ui.mock(document.querySelector('doc-mock[proto]')); const bag = HtmlPlan.ui.state(proto, { open: false }); HtmlPlan.ui.on(proto.root, '[data-action]', 'click', (ev, hit) => { const action = hit.dataset.action; if (action === 'toggle') { const open = !bag.get('open'); bag.set('open', open); proto.root.querySelector('.panel').classList.toggle('open', open); } if (action === 'theme') { const next = proto.root.getAttribute('data-theme') === 'light' ? 'dark' : 'light'; proto.setTheme(next); } });"
+}
+```
+
+如果用户明确说不要视觉预览，才可省略原型；否则界面任务只写文字、静态 `doc-mock` 或流程图都视为未完成。

@@ -250,7 +250,13 @@ function renderPrototype(block) {
   const body = live
     ? String(block.html ?? '').replace(/<\/template/gi, '<\\/template').trim()
     : sanitizeProto(block.html);
+  const widths = (Array.isArray(block.widths) ? block.widths : [])
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value) && value >= 240 && value <= 4000)
+    .slice(0, 8);
   const attrs = '<doc-mock proto' + (live ? ' live' : '') + ' frame="' + frame + '" w="' + String(width) + '"'
+    + attrOf('widths', widths.join(' ')) + attrOf('fit', block.fit)
+    + (block.thumbnail === true ? ' thumbnail' : '')
     + attrOf('theme', themes.join(' ')) + attrOf('caption', block.caption) + attrOf('label', block.label) + '>';
   return attrs + '\n<template>\n' + body + '\n</template>\n</doc-mock>';
 }
@@ -448,6 +454,13 @@ export function renderSpecPage(spec, options = {}) {
   const changes = spec.changes && typeof spec.changes === 'object'
     ? '<doc-changes' + attrOf('new', spec.changes.new) + attrOf('changed', spec.changes.changed) + attrOf('deleted', spec.changes.deleted) + '></doc-changes>'
     : '';
+  const scripts = (Array.isArray(spec.pageScript) ? spec.pageScript : (typeof spec.pageScript === 'string' ? [spec.pageScript] : []))
+    .filter((script) => typeof script === 'string' && script.trim());
+  const pageScript = scripts.length
+    ? '<script>\ndocument.addEventListener(\'DOMContentLoaded\', function () {\n'
+      + scripts.join('\n').replace(/<\/script/gi, '<\\/script')
+      + '\n});\n</script>'
+    : '';
   return [
     '<!doctype html>',
     '<html lang="' + escapeHtml(lang) + '">',
@@ -464,10 +477,11 @@ export function renderSpecPage(spec, options = {}) {
     '<main>',
     main,
     '</main>',
+    pageScript,
     '</body>',
     '</html>',
     '',
-  ].join('\n');
+  ].filter((line) => line !== '').join('\n') + '\n';
 }
 
 //endregion

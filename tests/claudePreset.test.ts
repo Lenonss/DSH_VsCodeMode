@@ -56,6 +56,14 @@ describe('bundle patch 的预设声明', () => {
     expect(declaredOffices(PATCH)).toEqual(['@deepseek-ai/dsh-tool-document'])
   })
 
+  it('delegation 只保留子代理，不再声明已移除的 workflow', () => {
+    expect(PATCH).not.toContain('workflow-ptc')
+    expect(PATCH).not.toContain('tool-workflow')
+    expect(PATCH).not.toContain('workflowEngine')
+    expect(PATCH).toMatch(/- id: tool-subagent\r?\n/)
+    expect(PATCH).toContain('- id: tool-subagent-fork')
+  })
+
   it('保留 preset id，历史默认值与会话继续有效', () => {
     expect(PATCH).toContain('id: claude-code')
   })

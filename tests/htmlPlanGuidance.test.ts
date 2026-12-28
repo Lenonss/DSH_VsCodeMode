@@ -30,6 +30,18 @@ describe('htmlPlanRulesText', () => {
     expect(text).toContain('沙箱')
   })
 
+  it('界面与交互任务默认必须给 live 可点原型，并说明高级字段与反例', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('【界面与交互原型：默认必须可点】')
+    expect(text).toContain('必须至少放一个 prototype 且 live: true')
+    expect(text).toContain('静态 doc-mock、流程图或文字不能代替')
+    expect(text).toContain('只有用户明确说不要视觉预览时才豁免')
+    expect(text).toContain('widths')
+    expect(text).toContain('pageScript')
+    expect(text).toContain('window.HtmlPlan.ui')
+    expect(text).toContain('没有就补，不能只用静态图交差')
+  })
+
   it('主流程用 slug + spec 提交或预览，写页不算提交', () => {
     const text = htmlPlanRulesText()
     expect(text).toContain('exit_html_plan_mode({ slug, spec })')

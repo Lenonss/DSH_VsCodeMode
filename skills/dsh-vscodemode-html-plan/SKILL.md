@@ -81,12 +81,19 @@
 | `machine` | `states`、`transitions`、`initial?`、`grid?`，也接受 `dsl` |
 | `calls` | `rows`（mark/depth/text/loc/note）或 `dsl`；可配 `caption` |
 | `schema` | `lang?`、`source`、`title?`、`caption?`、`diff?` |
-| `prototype` | `html`、`frame?`、`width?`、`theme?`、`live?`、`caption?`；界面稿扩展口 |
+| `prototype` | `html`、`live?`、`frame?`、`width?`、`widths?`、`fit?`、`thumbnail?`、`theme?`、`caption?`；可点界面原型 |
 | `attachments` | `files: [{ src, name? }]`、`label?`、`caption?` |
 
-流程图与状态机优先用结构化 nodes/edges/states/transitions，最多约 12 个节点；节点说明写在 caption 或节点 detail。界面稿优先用字段描述；字段覆盖不到时才写 `prototype.html`，它会在受控沙箱里运行，不要写整页布局、attachShadow、pointer capture 或 requestFullscreen。
+顶层可选 `pageScript`（字符串或字符串数组），在 `DOMContentLoaded` 后执行，可直接调用 `window.HtmlPlan.ui` 的 `mock / on / state / drag / scrub / inspect`。流程图与状态机优先用结构化 nodes/edges/states/transitions，最多约 12 个节点。
 
-### 2.3 界面稿与设计基线
+### 2.3 界面与交互原型默认必须可点
+
+只要计划涉及界面、布局、按钮、表单、弹窗、状态切换、拖拽、动画、编辑器或面板，**默认必须放至少一个 `prototype` 且 `live: true`**；静态 `doc-mock`、流程图或文字只能补充，不能代替可点原型。只有用户明确说不要视觉预览时才豁免。
+
+- 默认写 `theme: "dark light"`，按需要写 `widths`（多宽度预设）、`fit`（`width|natural`）、`thumbnail` 与 `caption`；caption 写清可以点什么、会看到什么变化。
+- 在 `prototype.html` 里放可运行 HTML/CSS/JS，写出 2~3 个核心可点交互。复杂拖拽、共享状态和检视用顶层 `pageScript` 调 `window.HtmlPlan.ui`，不要自己写 `attachShadow`、pointer capture 或 `requestFullscreen`。
+- 可复制示例见 [examples/ui-prototype-plan.spec.json](examples/ui-prototype-plan.spec.json) 与 [references/ui-design-baseline.md](references/ui-design-baseline.md)。
+- 提交前自检：计划里有没有一个可点原型？读者能否在原型里验证关键交互？没有就补，不能只放静态图或流程图。
 
 写 `prototype.html` 前，先看随技能发布的 [references/ui-design-baseline.md](references/ui-design-baseline.md)。其内容取自 [philomelcc/dsh-ui-design](https://github.com/philomelcc/dsh-ui-design)（MIT），覆盖墨白配色、明暗主题、提示块、决策卡、目录、进度和触屏/焦点规则。
 

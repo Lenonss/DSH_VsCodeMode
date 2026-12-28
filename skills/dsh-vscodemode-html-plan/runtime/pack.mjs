@@ -35,6 +35,8 @@ const lineOf = (idx) => html.slice(0, idx).split('\n').length;
 const attrs = (s) => { const o = {}; s.replace(/([\w:.-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g, (m, k, a, b, c) => { o[k.toLowerCase()] = a ?? b ?? c ?? ''; return ''; }); return o; };
 const unent = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const blockSrc = (inner) => { const m = inner.match(/<script\s+type=["']?text\/(?:plain|source)["']?\s*>([\s\S]*?)<\/script>/i); return NW.util.dedent(m ? m[1] : unent(inner.replace(/<doc-pin[\s\S]*?<\/doc-pin>|<template[\s\S]*?<\/template>|<[^>]+>/g, ''))); };
+/** @author ddj 2026年12月28号 @description: Check whether a source block wraps its body in a carrier the runtime reads. @param {string} inner Raw inner HTML. @returns {boolean} Whether it has a script or textarea.src carrier. */
+const hasSourceCarrier = (inner) => /<script\s+type=["']?text\/(?:plain|source)\b/i.test(inner) || /<textarea\b[^>]*\bclass\s*=\s*(?:"[^"]*\bsrc\b[^"]*"|'[^']*\bsrc\b[^']*'|src\b)[^>]*>/i.test(inner);
 // Everything pack reads ends up inside a page that may be published, so reads are fenced: a file must really live (symlinks resolved)
 // under a --root, the page's own folder, or the runtime's folder, and must not be a well-known secret file. Anything else is an error.
 const real = (p) => { try { return realpathSync(p); } catch { return null; } };
@@ -164,15 +166,15 @@ html = html.replace(/<(doc-(?!plan\b|claim\b)[a-z]+)\b([^>]*)>([\s\S]*?)<\/\1>/g
     else if (tag === 'doc-tree') { const m = NW.parseTree(blockSrc(inner)); if (!m.rows.length) err(`${at}: empty tree`); const longN = m.rows.filter((r) => r.note.length > 60); if (longN.length) warn(`${at}: ${longN.length} comment(s) over 60 chars (${longN.slice(0, 3).map((r) => r.name).join(', ')}…) — tree comments are one short clause; they truncate on phones. Explain below the tree`); m.rows.forEach((r) => { if (/\s[+~-]\s/.test(r.name)) warn(`${at}: row "${r.name.slice(0, 30)}" seems to hold several entries — one path per line`); }); }
     else if (tag === 'doc-text') {
       const filled = fillSourceBlock(tag, rawAttrs, a, inner, at); if (filled) return filled;
-      const hasScript = /<script\s+type=["']?text\/(plain|source)/i.test(inner);
-      if (!hasScript && /<(?!\/?doc-pin\b)[a-z]/i.test(inner)) err(`${at}: text contains "<" but isn't wrapped — put the source inside <script type="text/plain">…</script>`);
-      if (!hasScript && !inner.trim() && !a.src) err(`${at}: empty`);
+      const hasCarrier = hasSourceCarrier(inner);
+      if (!hasCarrier && /<(?!\/?doc-pin\b)[a-z]/i.test(inner)) err(`${at}: text contains "<" but isn't wrapped — put the source inside <script type="text/plain">…</script> or <textarea class="src">…</textarea>`);
+      if (!hasCarrier && !inner.trim() && !a.src) err(`${at}: empty`);
       const n = blockSrc(inner).split('\n').length; if (n > 120) warn(`${at}: ${n} lines — slice to the section or paragraph group that carries the point`);
     }
     else if (tag === 'doc-code' || tag === 'doc-schema') {
       const filled = fillSourceBlock(tag, rawAttrs, a, inner, at); if (filled) return filled;
-      const hasScript = /<script\s+type=["']?text\/(plain|source)/i.test(inner);
-      if (a.src && !hasScript) {
+      const hasCarrier = hasSourceCarrier(inner);
+      if (a.src && !hasCarrier) {
         let text, where;
         let sha = '';
         const g = a.ref ? gitShow(a.ref, a.src) : null;
@@ -190,21 +192,21 @@ html = html.replace(/<(doc-(?!plan\b|claim\b)[a-z]+)\b([^>]*)>([\s\S]*?)<\/\1>/g
         info.push(`filled <${tag} src="${a.src}"${a.lines ? ` lines=${a.lines}` : ''}> from ${where}`);
         return `<${tag}${rawAttrs}${extra}><script type="text/plain">${text.replace(/<\/script/gi, '<\\/script')}</script>${inner}</${tag}>`;
       }
-      if (!hasScript && /<(?!\/?doc-pin\b)[a-z]/i.test(inner)) err(`${at}: code contains "<" but isn't wrapped — put the source inside <script type="text/plain">…</script>`);
-      if (!hasScript && !inner.trim() && !a.src) err(`${at}: empty`);
-      const n = blockSrc(inner).split('\n').length; if (n > 120) warn(`${at}: ${n} lines — slice to the part that carries the point`); else if (n > 40 && !('collapsed' in a) && hasScript) warn(`${at}: ${n}-line block — over ~40 lines trim or add collapsed`);
+      if (!hasCarrier && /<(?!\/?doc-pin\b)[a-z]/i.test(inner)) err(`${at}: code contains "<" but isn't wrapped — put the source inside <script type="text/plain">…</script> or <textarea class="src">…</textarea>`);
+      if (!hasCarrier && !inner.trim() && !a.src) err(`${at}: empty`);
+      const n = blockSrc(inner).split('\n').length; if (n > 120) warn(`${at}: ${n} lines — slice to the part that carries the point`); else if (n > 40 && !('collapsed' in a) && hasCarrier) warn(`${at}: ${n}-line block — over ~40 lines trim or add collapsed`);
       if ('collapsed' in a && !/<doc-pin/.test(inner) && !a.caption) warn(`${at}: collapsed, no pins, no caption — if nothing in it is worth pointing at, cite file:lines inline instead`);
       if (a.file && / · |, /.test(a.file)) warn(`${at}: file="${a.file}" names two files — one block per file`);
       if (a.file && !a.lines && !a.start && !a.src && !('diff' in a) && n > 6) warn(`${at}: file= without lines=/start= — cite the range, or start="1" if this really is the whole file, or drop file= for a sketch`);
-      if (('diff' in a || /^(diff|patch)$/.test(a.lang || '')) && hasScript) { const body = blockSrc(inner);
+      if (('diff' in a || /^(diff|patch)$/.test(a.lang || '')) && hasCarrier) { const body = blockSrc(inner);
         if (tag === 'doc-code' && !/^@@ .*[-+]\d/m.test(body) && !a.start && !a.lines) warn(`${at}: diff without a real "@@ -a,b +c,d @@" header (or start=) — gutter will be unnumbered; paste the hunk header from gh pr diff`);
         let hdr = null, cntNew = 0, cntOld = 0, hl = 0; const check = () => { if (hdr && ((hdr.d != null && cntNew !== hdr.d) || (hdr.b != null && cntOld !== hdr.b))) (cntNew > hdr.d || cntOld > hdr.b ? err : warn)(`${at}: hunk "@@ -${hdr.a},${hdr.b ?? '?'} +${hdr.c},${hdr.d ?? '?'} @@" (block line ${hl}) is followed by ${cntOld}/${cntNew} old/new lines, header says ${hdr.b}/${hdr.d} — fine if you only cut the tail; if you removed LEADING or middle lines every gutter number after the cut is wrong (bump +${hdr.c} by the lines you dropped, or split into two @@ hunks)`); };
         body.split('\n').forEach((l, i) => { const mm = l.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/); if (l.startsWith('@@')) { check(); hdr = mm ? { a: +mm[1], b: mm[2] != null ? +mm[2] : null, c: +mm[3], d: mm[4] != null ? +mm[4] : null } : null; cntNew = cntOld = 0; hl = i + 1; if (mm && mm[5] && !/^\s/.test(mm[5])) warn(`${at}: hunk header at block line ${i + 1} has text jammed after "@@" ("${mm[5].slice(0, 20)}") — leftover from an edit?`); return; }
           if (/^\s*(…|\.\.\.)\s*$/.test(l)) { err(`${at}: "…" elision at block line ${i + 1} inside a diff hunk — the gutter can't know how many lines you cut; split into two hunks`); return; }
           if (l[0] === '+') cntNew++; else if (l[0] === '-') cntOld++; else { cntNew++; cntOld++; } }); check(); }
-      if (!a.src && hasScript && !('wrap' in a)) { const longL = blockSrc(inner).split('\n').filter((l) => l.length > 90).length; if (longL >= 3) warn(`${at}: ${longL} lines over 90 chars in code you pasted/wrote — a phone shows ~44 mono columns; reflow the sketch (or add wrap for prose-like text)`); }
+      if (!a.src && hasCarrier && !('wrap' in a)) { const longL = blockSrc(inner).split('\n').filter((l) => l.length > 90).length; if (longL >= 3) warn(`${at}: ${longL} lines over 90 chars in code you pasted/wrote — a phone shows ~44 mono columns; reflow the sketch (or add wrap for prose-like text)`); }
       { // pins must address a line number that the gutter will actually show
-        const body = blockSrc(a.src && !hasScript ? '' : inner); const isDiff = 'diff' in a || /^(diff|patch)$/.test(a.lang || ''); const st = +(a.start || (a.lines || '').match(/^\d+/)?.[0] || 1);
+        const body = blockSrc(a.src && !hasCarrier ? '' : inner); const isDiff = 'diff' in a || /^(diff|patch)$/.test(a.lang || ''); const st = +(a.start || (a.lines || '').match(/^\d+/)?.[0] || 1);
         const valid = new Set(), validOld = new Set(); let A = st, B = +(a['old-start'] || st);
         body.split('\n').forEach((l, i) => { if (!isDiff) { valid.add(st + i); return; } if (l.startsWith('@@')) { const ma = l.match(/\+(\d+)/), mb = l.match(/-(\d+)/); if (ma) A = +ma[1]; if (mb) B = +mb[1]; } else if (l[0] === '+') valid.add(A++); else if (l[0] === '-') validOld.add(B++); else { valid.add(A++); B++; } });
         for (const p of inner.matchAll(/<doc-pin\b([^>]*)>([\s\S]*?)<\/doc-pin>/g)) { const pa = attrs(p[1]); if (wc(stripTags(p[2])) > 20) warn(`${at}: pin at line ${pa.line || pa.old} is ${wc(stripTags(p[2]))} words — pins locate (a clause or two); the argument goes in prose or a numbered risk it links to`);
@@ -366,8 +368,8 @@ if (!quiet) {
   console.log(`\n${basename(inPath)}`);
   info.forEach((m) => console.log('  · ' + m));
   warns.forEach((m) => console.log('  ⚠ ' + m));
-  errors.forEach((m) => console.log('  ✗ ' + m));
 }
+errors.forEach((m) => console.log('  ✗ ' + m));
 if (errors.length) { console.log(`\n✗ ${errors.length} error(s), ${warns.length} warning(s) — fix and re-run.`); process.exit(1); }
 if (lintOnly) { console.log(`✓ lint clean${warns.length ? ` (${warns.length} warning${warns.length > 1 ? 's' : ''})` : ''}`); process.exit(0); }
 writeFileSync(outPath, packed);

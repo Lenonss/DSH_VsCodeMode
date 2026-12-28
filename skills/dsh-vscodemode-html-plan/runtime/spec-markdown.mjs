@@ -152,6 +152,18 @@ function checkBlock(block, path, errors) {
   }
   if (type === 'prototype') {
     if (typeof block.html !== 'string' || !block.html.trim()) addError(errors, path + '.html', 'prototype 需要 html 字符串');
+    if (block.widths != null) {
+      if (!Array.isArray(block.widths) || !block.widths.length) addError(errors, path + '.widths', 'widths 必须是非空数字数组');
+      else {
+        if (block.widths.length > 8) addError(errors, path + '.widths', 'widths 最多 8 个预设');
+        block.widths.forEach((width, index) => {
+          const value = Number(width);
+          if (!Number.isFinite(value) || value < 240 || value > 4000) addError(errors, path + '.widths[' + String(index) + ']', '宽度必须在 240 到 4000 之间');
+        });
+      }
+    }
+    if (block.fit != null && block.fit !== 'width' && block.fit !== 'natural') addError(errors, path + '.fit', 'fit 只能是 width 或 natural');
+    if (block.thumbnail != null && typeof block.thumbnail !== 'boolean') addError(errors, path + '.thumbnail', 'thumbnail 必须是布尔值');
     return;
   }
   if (type === 'attachments') {
@@ -239,6 +251,11 @@ export function validatePlanSpec(input) {
   if (spec.shared != null) checkClaim(spec.shared, 'spec.shared', 1, errors);
   if (spec.why != null && !Array.isArray(spec.why)) addError(errors, 'spec.why', 'why 必须是字符串数组');
   if (spec.summary != null && typeof spec.summary !== 'string' && !Array.isArray(spec.summary)) addError(errors, 'spec.summary', 'summary 必须是字符串或字符串数组');
+  if (spec.pageScript != null) {
+    const scripts = Array.isArray(spec.pageScript) ? spec.pageScript : [spec.pageScript];
+    if (scripts.some((script) => typeof script !== 'string')) addError(errors, 'spec.pageScript', 'pageScript 必须是字符串或字符串数组');
+    else if (scripts.reduce((total, script) => total + script.length, 0) > 64 * 1024) addError(errors, 'spec.pageScript', 'pageScript 总长度不能超过 64 KB');
+  }
   return { ok: errors.length === 0, errors };
 }
 
