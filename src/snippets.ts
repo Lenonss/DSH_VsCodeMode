@@ -25,6 +25,7 @@ import type {
   SnippetScope,
 } from './shared/snippets.js'
 import type { Ctx } from './store.js'
+import { listWorkspaceDirs } from './workspaceDirs.js'
 
 /** 文件名与模板的纯函数定义在 shared（host 与 client 共用，避免两处漂移），此处透传便于 host 调用方单点导入。 */
 export { normalizeSnippetFileName, snippetFileTemplate } from './shared/snippets.js'
@@ -302,14 +303,6 @@ async function listSnippetsDir(dir: string, scope: SnippetScope): Promise<Snippe
   return out
 }
 
-/** 已注册 workspace 列表（项目页与写入校验共用）。 */
-function workspaceList(ctx: Ctx): Array<{ path: string; title?: string }> {
-  const list = ctx.get('workspaceRegistry')?.list?.() ?? []
-  return (list as Array<{ path?: string; title?: string }>).filter(
-    (item): item is { path: string; title?: string } => Boolean(item) && typeof item.path === 'string' && item.path !== '',
-  )
-}
-
 /** 用户显式 GUI 写操作的策略：danger-full-access（照抄 rules.fullPolicy）。 */
 function fullPolicy(ctx: Ctx): unknown {
   const svc = ctx.get('sandboxPolicy')
@@ -325,7 +318,7 @@ function fullPolicy(ctx: Ctx): unknown {
  * @returns 命中的工作区项
  */
 function requireWorkspace(ctx: Ctx, workspacePath: string | undefined): { path: string; title?: string } {
-  const workspace = workspaceList(ctx).find((item) => item.path === workspacePath)
+  const workspace = listWorkspaceDirs(ctx).find((item) => item.path === workspacePath)
   if (!workspace) throw new Error('项目未注册为 DSH workspace，不能管理项目片段')
   return workspace as { path: string; title?: string }
 }
@@ -345,7 +338,7 @@ function dirOf(ctx: Ctx, scope: SnippetScope, workspacePath?: string): string {
 export async function snippetsList(ctx: Ctx): Promise<{ user: SnippetInfo[]; projects: SnippetProject[] }> {
   const user = await listSnippetsDir(userSnippetsDir(), 'user')
   const projects: SnippetProject[] = []
-  for (const workspace of workspaceList(ctx)) {
+  for (const workspace of listWorkspaceDirs(ctx)) {
     const dir = projectSnippetsDir(workspace.path)
     const exists = existsSync(dir)
     const files = exists ? await listSnippetsDir(dir, 'project') : []
@@ -421,7 +414,7 @@ export async function snippetsEntries(ctx: Ctx, workspacePath?: string): Promise
     }
   }
   await load(userSnippetsDir(), 'user')
-  const registered = workspaceList(ctx).some((item) => item.path === workspacePath)
+  const registered = listWorkspaceDirs(ctx).some((item) => item.path === workspacePath)
   if (workspacePath && registered) await load(projectSnippetsDir(workspacePath), 'project')
   return { entries: flattenSnippetEntries(loaded) }
 }

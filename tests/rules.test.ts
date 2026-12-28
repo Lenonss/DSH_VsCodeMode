@@ -15,6 +15,7 @@ import {
 import { ruleLibraryDir } from '../src/paths.js'
 import type { RuleInfo } from '../src/shared/rules.js'
 import { legacyRuleAliasKey } from '../src/shared/rules.js'
+import { fakeWorkspaces } from './workspaceFixture.js'
 
 const always = (body: string, enabled = true): string => `---\ndescription: d\nalwaysApply: true\nenabled: ${enabled}\n---\n${body}`
 
@@ -122,7 +123,7 @@ describe('注入渲染与分发匹配', () => {
     expect(ruleAppliesTo({ mode: 'workspaces', workspacePaths: ['D:/ws/A'] }, undefined)).toBe(false)
   })
   it('cwd 解析到已注册工作区，子目录也算命中；未注册目录只命中全局', () => {
-    const ctx = { get: (name: string) => name === 'workspaceRegistry' ? { list: () => [{ path: 'D:/ws/A', title: 'A' }] } : undefined }
+    const ctx = { get: (name: string) => name === 'workspaceRegistry' ? fakeWorkspaces([{ path: 'D:/ws/A', title: 'A' }]) : undefined }
     const scoped = { mode: 'workspaces' as const, workspacePaths: ['D:/ws/A'] }
     expect(ruleAppliesToCwd(ctx as any, scoped, 'D:/ws/A/packages/app')).toBe(true)
     expect(ruleAppliesToCwd(ctx as any, scoped, 'D:/ws/AB')).toBe(false)
@@ -150,7 +151,7 @@ describe('中央规则库 IO', () => {
 
   const workspaceCtx = (paths: string[]): any => ({
     get(name: string) {
-      if (name === 'workspaceRegistry') return { list: () => paths.map((path) => ({ path, title: path.split(/[\\/]/).pop() })) }
+      if (name === 'workspaceRegistry') return fakeWorkspaces(paths.map((path) => ({ path, title: path.split(/[\\/]/).pop() ?? '' })))
       return undefined
     },
   })
@@ -248,7 +249,7 @@ describe('旧规则迁移与注入', () => {
   let options: RuleHostOptions
   const makeCtx = (paths: string[], sessionCwd: Record<string, string> = {}): any => ({
     get(name: string) {
-      if (name === 'workspaceRegistry') return { list: () => paths.map((path) => ({ path, title: path === projectB ? '项目B' : path.split(/[\\/]/).pop() })) }
+      if (name === 'workspaceRegistry') return fakeWorkspaces(paths.map((path) => ({ path, title: path === projectB ? '项目B' : path.split(/[\\/]/).pop() ?? '' })))
       if (name === 'sessions') return { get: (id: string) => sessionCwd[id] ? { header: { cwd: sessionCwd[id] } } : undefined }
       return undefined
     },
@@ -365,7 +366,7 @@ describe('迁移失败回退', () => {
       writeFileSync(join(central, 'index.json'), '{broken', 'utf8')
       const ctx: any = {
         get(name: string) {
-          if (name === 'workspaceRegistry') return { list: () => [{ path: project, title: 'P' }] }
+          if (name === 'workspaceRegistry') return fakeWorkspaces([{ path: project, title: 'P' }])
           if (name === 'sessions') return { get: (id: string) => id === 's1' ? { header: { cwd: project } } : undefined }
           if (name === 'systemPrompt') return { section: (section: any) => { ctx.captured = section; return () => {} } }
           return undefined

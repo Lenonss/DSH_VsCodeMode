@@ -44,7 +44,7 @@ export function patchSettingsDoc(
  */
 export function probeSettingsDoc(ctx: { get: (name: string) => unknown }): object | undefined {
   try {
-    const service = ctx.get('remote.settings') as { openSettingsDocument?: unknown } | undefined
+    const service = ctx.get('remote:settings') as { openSettingsDocument?: unknown } | undefined
     return typeof service?.openSettingsDocument === 'function' ? service : undefined
   } catch {
     return undefined

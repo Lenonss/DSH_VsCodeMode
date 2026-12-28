@@ -441,7 +441,7 @@ function resultFixture() {
 /** @private @author ddj 2026年10月29号 @param receipt Selected RPC receipt. @returns Isolated remote channel and fallback trap. */
 function remoteFixture(receipt: unknown) {
   const remote = { prompt: vi.fn().mockResolvedValue(receipt) }
-  return { remote, ctx: { get: (name: string) => name === 'remote.session' ? remote : undefined } }
+  return { remote, ctx: { get: (name: string) => name === 'remote:session' ? remote : undefined } }
 }
 
 /** @private @author ddj 2026年10月29号 @param legacy Whether to exercise the old wrapper. @param outcome Receipt settled after abort. @returns Result from one real facade operation. */
@@ -518,7 +518,7 @@ describe('Task send results', () => {
       if (mode === 'submit-throw') shell.submit.mockImplementation(() => { throw new Error('unknown') })
       if (mode === 'draft-throw') shell.setDraft.mockImplementation(() => { throw new Error('locked') })
       const remote = { prompt: vi.fn() }, base = makeCtx(shell)
-      const actions = createAddToConversation({ get: (name) => name === 'remote.session' ? remote : base.get(name) })
+      const actions = createAddToConversation({ get: (name) => name === 'remote:session' ? remote : base.get(name) })
       const result = legacy ? await actions.sendTask('fixed', '任务') : await actions.sendTaskResult!('fixed', '任务')
       const status = mode === 'normal' ? 'submitted' : mode === 'submit-throw' ? 'unknown' : 'unavailable'
       expect(result).toEqual(legacy ? mode === 'normal' : { status, legacyOk: mode === 'normal' })
@@ -638,7 +638,7 @@ describe('Session Controller ownership', () => {
     shell.submit = vi.fn(() => { throw new Error('unknown receipt') })
     const remote = { prompt: vi.fn() }
     const base = makeCtx(shell)
-    const ctx = { get: (name: string) => name === 'remote.session' ? remote : base.get(name) }
+    const ctx = { get: (name: string) => name === 'remote:session' ? remote : base.get(name) }
     expect(await createAddToConversation(ctx).sendTask('fixed', '任务')).toBe(false)
     expect(shell.submit).toHaveBeenCalledTimes(1)
     expect(remote.prompt).not.toHaveBeenCalled()

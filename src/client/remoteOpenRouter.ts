@@ -48,7 +48,7 @@ export interface RemoteOpenRouterOptions {
  */
 export function probeRemoteOpen(ctx: { get: (name: string) => unknown }): object | undefined {
   try {
-    const service = ctx.get('remote.session') as { openWorkspacePath?: unknown } | undefined
+    const service = ctx.get('remote:session') as { openWorkspacePath?: unknown } | undefined
     if (!service || typeof service.openWorkspacePath !== 'function') return undefined
     return service
   } catch {

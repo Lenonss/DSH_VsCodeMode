@@ -383,7 +383,7 @@ async function sendLegacy(ctx: CtxLike, id: string, text: string, mode: TaskSend
     } catch { return { status: submitted ? 'unknown' : 'unavailable', legacyOk: false } }
   }
 
-  const remote = ctx.get('remote.session') as { prompt?: (req: unknown) => Promise<unknown> } | undefined
+  const remote = ctx.get('remote:session') as { prompt?: (req: unknown) => Promise<unknown> } | undefined
   if (typeof remote?.prompt !== 'function') return mode === 'steer' ? { status: 'unavailable', legacyOk: false } : httpTaskResult(id, text)
   try {
     const payload = { sessionId: id, mode, content: [{ type: 'text', text }] }
@@ -620,7 +620,7 @@ export async function newDraftSession(
   } catch { return { ok: false } }
   try {
     // Legacy Hosts select one known transport; never retry a non-idempotent create.
-    const remote = ctx.get('remote.session') as { create?: (req: unknown) => Promise<unknown> } | undefined
+    const remote = ctx.get('remote:session') as { create?: (req: unknown) => Promise<unknown> } | undefined
     if (typeof remote?.create === 'function') {
       const receipt = rpcOk(await remote.create(slotArg(payload)))
       const created = receipt.value as { sessionId?: unknown } | undefined

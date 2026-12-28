@@ -11,6 +11,7 @@ import { dshHome, skillLibraryDir } from './paths.js'
 import { isParsedSkill, parseSkillMd } from './skills.js'
 import { listSkillCatalog, skillRootsOf } from './skillCatalog.js'
 import { revealInExplorer } from './reveal.js'
+import { listWorkspaceDirs } from './workspaceDirs.js'
 import type { Ctx } from './store.js'
 import type { SkillInfo } from './shared/skillCatalog.js'
 import {
@@ -192,20 +193,6 @@ async function pathExists(path: string): Promise<boolean> {
 // --endregion
 
 // --region 工作区、分发与副本归属
-function workspaceList(ctx: Ctx): SkillWorkspace[] {
-  const list = ctx.get?.('workspaceRegistry')?.list?.() ?? []
-  const out: SkillWorkspace[] = []
-  const seen = new Set<string>()
-  for (const item of list as Array<{ path?: unknown; title?: unknown }>) {
-    if (!item || typeof item.path !== 'string' || item.path.trim() === '') continue
-    const key = pathKey(item.path)
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push({ path: item.path, title: typeof item.title === 'string' && item.title.trim() !== '' ? item.title : basename(item.path) })
-  }
-  return out
-}
-
 /**
  * 纯结构校验分发范围；不解析工作区是否注册。
  * @author ddj 2026年12月21号
@@ -519,7 +506,7 @@ export async function skillsList(ctx: Ctx, options?: SkillLibraryOptions): Promi
   const env = envOf(options)
   const index = await readIndex(env)
   const skills = await Promise.all(index.skills.map((record) => infoOf(env, record)))
-  return { skills, workspaces: workspaceList(ctx), revision: index.revision, root: env.root }
+  return { skills, workspaces: listWorkspaceDirs(ctx), revision: index.revision, root: env.root }
 }
 
 /**
@@ -552,7 +539,7 @@ export async function skillsSave(ctx: Ctx, input: SkillSaveInput, options?: Skil
     const existing = input.id ? requireRecord(index, input.id) : undefined
     if (existing && parsed.name !== existing.name) throw new Error('已创建技能的名称不可修改；需要新名字请新建技能')
     assertUniqueName(index, parsed.name, existing?.id)
-    const distribution = validateScope(input.distribution, workspaceList(ctx), existing?.distribution)
+    const distribution = validateScope(input.distribution, listWorkspaceDirs(ctx), existing?.distribution)
     const now = Date.now()
     const record: SkillRecord = existing
       ? { ...existing, distribution, enabled: input.enabled ?? existing.enabled, updatedAt: now }
@@ -586,7 +573,7 @@ export async function skillsAssign(ctx: Ctx, input: SkillAssignInput, options?: 
   return withLibraryLock(env.root, async () => {
     const index = await readIndex(env)
     const existing = requireRecord(index, input?.id)
-    const distribution = validateScope(input.distribution, workspaceList(ctx), existing.distribution)
+    const distribution = validateScope(input.distribution, listWorkspaceDirs(ctx), existing.distribution)
     const record: SkillRecord = { ...existing, distribution, updatedAt: Date.now() }
     const plan = await planDeployment(env, record)
     if (record.enabled) record.deployed = await commitDeployments(env, record, plan)
@@ -754,7 +741,7 @@ export async function skillsImport(ctx: Ctx, input: SkillImportInput, options?: 
     if (!content) throw new Error('读取待导入技能失败')
     const parsed = parseSaveContent(content)
     assertUniqueName(index, parsed.name)
-    const workspaces = workspaceList(ctx)
+    const workspaces = listWorkspaceDirs(ctx)
     const registeredRoot = picked.projectRoot ? workspaces.find((item) => pathKey(item.path) === pathKey(picked.projectRoot!)) : undefined
     const fallback: SkillDistribution = picked.source === 'project' && registeredRoot
       ? { mode: 'workspaces', workspacePaths: [registeredRoot.path] }

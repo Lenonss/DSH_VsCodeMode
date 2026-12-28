@@ -232,7 +232,7 @@ describe('SVN deep-analysis detailed-result regression', () => {
     const scope = { session: { prompt } }
     const sessions = { binding: vi.fn(() => ({ ctx: scope })), retain, prompt }
     const conversation = { input: { for: vi.fn(() => input) } }
-    const services = { sessions, conversation, 'remote.session': { prompt: remotePrompt } }
+    const services = { sessions, conversation, 'remote:session': { prompt: remotePrompt } }
     const ctx = { get: (name: string) => services[name as keyof typeof services] }
     expect(await createAddToConversation(ctx).appendText('current-session', '仅草稿任务')).toBe('ok')
     expect(sessions.binding).toHaveBeenCalledExactlyOnceWith('current-session')

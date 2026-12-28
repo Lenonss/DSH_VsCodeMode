@@ -21,6 +21,7 @@ import type {
 import type { Ctx } from './store.js'
 import { cwdOfSession } from './store.js'
 import { revealInExplorer } from './reveal.js'
+import { listWorkspaceDirs } from './workspaceDirs.js'
 
 // --region 常量与目录定位
 /** 单目录最多读取的规则文件数（防失控目录拖垮装配）。 */
@@ -334,20 +335,6 @@ function writeContentSync(env: RuleEnv, id: string, content: string): string {
 // --endregion
 
 // --region 工作区与分发范围
-function workspaceList(ctx: Ctx): RuleWorkspace[] {
-  const list = ctx.get('workspaceRegistry')?.list?.() ?? []
-  const out: RuleWorkspace[] = []
-  const seen = new Set<string>()
-  for (const item of list as Array<{ path?: unknown; title?: unknown }>) {
-    if (!item || typeof item.path !== 'string' || item.path.trim() === '') continue
-    const key = pathKey(item.path)
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push({ path: item.path, title: typeof item.title === 'string' && item.title.trim() !== '' ? item.title : basename(item.path) })
-  }
-  return out
-}
-
 function validateDistribution(input: RuleDistribution, registered: RuleWorkspace[], existing?: RuleDistribution): RuleDistribution {
   if (!input || typeof input !== 'object') throw new Error('请选择分发范围')
   if (input.mode === 'global') return { mode: 'global' }
@@ -382,7 +369,7 @@ function workspaceForCwd(ctx: Ctx, cwd: string): RuleWorkspace | undefined {
   if (current === '') return undefined
   let best: RuleWorkspace | undefined
   let bestLength = -1
-  for (const workspace of workspaceList(ctx)) {
+  for (const workspace of listWorkspaceDirs(ctx)) {
     const key = pathKey(workspace.path)
     if (current !== key && !current.startsWith(key + '\\')) continue
     if (key.length > bestLength) {
@@ -527,7 +514,7 @@ function scanWorkspaceLegacy(
 export function ensureRulesMigrated(ctx: Ctx, options?: RuleHostOptions): { index: RuleIndex; migrated: boolean } {
   const env = ruleEnv(options)
   const index = readIndexSync(env)
-  const registered = workspaceList(ctx)
+  const registered = listWorkspaceDirs(ctx)
   if (index.migration?.version === MIGRATION_VERSION) {
     const scanned = new Set(index.migration.scannedWorkspaces.map(pathKey))
     let changed = false
@@ -794,7 +781,7 @@ function buildInfo(env: RuleEnv, record: RuleRecord, content: string): RuleInfo 
  */
 export async function rulesList(ctx: Ctx, options?: RuleHostOptions): Promise<RuleListPayload> {
   const env = ruleEnv(options)
-  const workspaces = workspaceList(ctx)
+  const workspaces = listWorkspaceDirs(ctx)
   try {
     const { index } = ensureRulesMigrated(ctx, options)
     const rules = index.rules.map((record) => loadedFromRecord(env, record).info)
@@ -847,7 +834,7 @@ export async function rulesSave(ctx: Ctx, input: RuleSaveInput, options?: RuleHo
   const content = String(input.content ?? '')
   const existing = input.id ? requireRecord(index, input.id) : undefined
   assertUniqueFilename(index, filename, existing?.id)
-  const distribution = validateDistribution(input.distribution, workspaceList(ctx), existing?.distribution)
+  const distribution = validateDistribution(input.distribution, listWorkspaceDirs(ctx), existing?.distribution)
   const now = Date.now()
   const record: RuleRecord = existing
     ? { ...existing, filename, distribution, updatedAt: now }
@@ -869,7 +856,7 @@ export async function rulesAssign(ctx: Ctx, input: RuleAssignInput, options?: Ru
   const env = ruleEnv(options)
   const { index } = ensureRulesMigrated(ctx, options)
   const record = requireRecord(index, input?.id)
-  record.distribution = validateDistribution(input.distribution, workspaceList(ctx), record.distribution)
+  record.distribution = validateDistribution(input.distribution, listWorkspaceDirs(ctx), record.distribution)
   record.updatedAt = Date.now()
   index.revision += 1
   writeIndexSync(env, index)

@@ -17,7 +17,7 @@ function makeService(calls: unknown[]) {
 describe('probeSettingsDoc', () => {
   it('finds the optional remote settings document API', () => {
     const service = makeService([])
-    expect(probeSettingsDoc({ get: (name) => name === 'remote.settings' ? service : undefined })).toBe(service)
+    expect(probeSettingsDoc({ get: (name) => name === 'remote:settings' ? service : undefined })).toBe(service)
   })
 
   it('returns undefined when the service or method is absent', () => {

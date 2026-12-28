@@ -73,12 +73,12 @@ describe('peerDependencies', () => {
 
   it('开发期 DSH 版本独立固定，不随宽松 peer 自动漂移', () => {
     const expected = {
-      '@deepseek-ai/dsh-client-ui-primitives': '0.1.6-alpha.1',
-      '@deepseek-ai/dsh-client-ui-settings': '0.1.0-rc.8',
-      '@deepseek-ai/dsh-client-ui-slots': '0.0.1-rc.1',
-      '@deepseek-ai/dsh-llm': '0.0.1-rc.1',
-      '@deepseek-ai/dsh-settings': '0.1.0-rc.8',
-      '@deepseek-ai/dsh-tools': '0.0.1-rc.1',
+      '@deepseek-ai/dsh-client-ui-primitives': '0.4.0-rc.1',
+      '@deepseek-ai/dsh-client-ui-settings': '0.4.0-rc.1',
+      '@deepseek-ai/dsh-client-ui-slots': '0.4.0-rc.1',
+      '@deepseek-ai/dsh-llm': '0.4.0-rc.1',
+      '@deepseek-ai/dsh-settings': '0.4.0-rc.1',
+      '@deepseek-ai/dsh-tools': '0.4.0-rc.1',
     }
     for (const [name, version] of Object.entries(expected)) {
       expect(pkg.devDependencies?.[name], name).toBe(version)
@@ -113,24 +113,22 @@ describe('peerDependencies', () => {
 /**
  * engines.dsh 显式声明：DSH 的兼容闸门用 includePrerelease=true 求值，
  * 且一旦声明 engines.dsh，peerDependencies 就不参与判定（dsh-app-boot unmetRequirements）。
- * 0.48.0 起把下限定在 0.2.3-alpha.3：低于它的宿主由框架直接判 incompatible 并跳过，
- * 插件管理器的版本页会显示「新版本需要更新 DSH」，插件自身不再保留旧宿主分支。
- * 0.53.1 起去掉上限：`<0.3.0-0` 让 DSH 0.3.0-rc.1 判不兼容、装不上 0.53.0，
- * 现在只保留下限，0.3 起的新宿主放行（是否逐功能可用由运行期能力探测兜底）。
- * @author ddj 2026年10月19号 / 2026年11月30号 / 2026年12月14号
+ * 0.56.0 起只面向 0.4.0-rc.1 及以上：旧版 timer 服务键与工作区 path 均已变化，
+ * 低于 rc.1 的宿主由框架判 incompatible 并跳过，不再维护旧宿主分支。
+ * @author ddj 2026年10月19号 / 2026年11月30号 / 2026年12月14号 / 2026年12月28号
  */
 describe('engines.dsh', () => {
   const range = pkg.engines?.dsh
 
-  /** 下限及以上的版本必须放行，含 0.3 起的后续版本线。 */
+  /** rc.1 起的 0.4 版本线必须放行。 */
   const ACCEPTED = [
-    '0.2.3-alpha.3', '0.2.3-alpha.10', '0.2.3-rc.1', '0.2.3', '0.2.4-alpha.1', '0.2.3-alpha.4',
-    '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0', '1.0.0-rc.1', '9.0.0-alpha.1',
+    '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.1-alpha.1', '0.4.1', '0.4.9',
   ]
 
-  /** 低于下限的宿主必须拦住（管理器据此显示"需要更新 DSH"）。 */
+  /** rc.1 之前的宿主与下一主版本必须拦住（管理器据此显示"需要更新 DSH"）。 */
   const REJECTED = [
-    '0.0.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.1', '0.2.2', '0.2.2-rc.5', '0.2.3-alpha.2',
+    '0.0.1', '0.2.3-alpha.3', '0.3.0', '0.4.0-alpha.1', '0.4.0-alpha.3',
+    '0.5.0-alpha.1', '0.5.0', '1.0.0-rc.1',
   ]
 
   it('声明为字符串区间，不是空串或通配', () => {
@@ -139,8 +137,8 @@ describe('engines.dsh', () => {
     expect(range).not.toBe('*')
   })
 
-  it('不含上限，避免新 DSH 被旧声明挡住安装', () => {
-    expect(range).toBe('>=0.2.3-alpha.3')
+  it('下限对齐 0.4.0-rc.1，上限不跨到 0.5', () => {
+    expect(range).toBe('^0.4.0-rc.1')
   })
 
   it.each(ACCEPTED)('放行已适配版本 %s（DSH 闸门口径）', (version) => {

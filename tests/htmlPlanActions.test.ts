@@ -49,17 +49,17 @@ function fakeCtx(overrides: Record<string, unknown> = {}) {
           }),
         }
       }
-      if (name === 'remote.userQuestions' && overrides.questionsService !== null) {
+      if (name === 'remote:userQuestions' && overrides.questionsService !== null) {
         return { answer: async (...args: unknown[]) => { calls.answer.push(args); return overrides.answerResult ?? { ok: true, value: true } } }
       }
-      if (name === 'remote.commands' && overrides.commandsService !== null) {
+      if (name === 'remote:commands' && overrides.commandsService !== null) {
         return { execute: async (...args: unknown[]) => { calls.execute.push(args); return overrides.execResult ?? { ok: true } } }
       }
       if (name === 'userQuestionPanels' && overrides.panelsService !== null) {
         return { reveal: (...args: unknown[]) => { calls.reveal.push(args); return true } }
       }
       if (name === 'uiSession' && overrides.uiSession !== undefined) return overrides.uiSession
-      if (name === 'uiSession.sessionStatus' && overrides.statusService !== undefined) return overrides.statusService
+      if (name === 'uiSession:sessionStatus' && overrides.statusService !== undefined) return overrides.statusService
       return undefined
     },
   }
@@ -426,9 +426,9 @@ describe('submitPlanResponse（一键回复）', () => {
 })
 
 describe('可选服务读取绝不抛给渲染层（0.2.3 root hook 需要 inject）', () => {
-  it('uiSession.sessionStatus 属性读抛错时降级到投影', () => {
+  it('uiSession:sessionStatus 属性读抛错时降级到投影', () => {
     const hostile = Object.defineProperty({}, 'sessionStatus', {
-      get() { throw new Error('cannot get property "uiSession.sessionStatus" without inject') },
+      get() { throw new Error('cannot get property "uiSession:sessionStatus" without inject') },
       enumerable: true,
     })
     const { ctx } = fakeCtx({ questions: REVIEW, uiSession: hostile })

@@ -10,13 +10,13 @@
 
 ![同屏工作台：中央 AI 对话、右侧 Monaco 编辑器与底部差异操作条](docs/screenshots/workbench.png)
 
-- 📝 **同屏编辑**：DSH 0.1.5+ 官方右侧 Sidebar，AI 对话与文件编辑同屏
+- 📝 **同屏编辑**：DSH 0.4.0-rc.1+ 官方右侧 Sidebar，AI 对话与文件编辑同屏
 - 🔍 **差异审查**：只追踪 AI 文件工具真正改过的文件。AI 一动文件就开窗，窗口内 Unity、脚本、编辑器保存的改动都并进同一条差异；Keep / Undo 处理完就关窗，之后的改动不再冒记录。状态持久化重启不丢，同工作区所有对话共享列表与决定。
 - 🧠 **LSP 智能**：转到定义 / 查找引用 / Peek 多结果选择 / 智能补全（注释索引）/ 签名帮助
 - 🐞 **断点调试**：DAP 桥通用化，行内断点、`.dsh/launch.json`、四段调试面板
 - ⌨️ **命令面板**：`Ctrl+Shift+P`，19 条命令开箱即用，可编程扩展
 
-**安装**：`npm i dsh-vscode-mode`（需 DSH 0.1.5+，装完重启 DSH）→ 详见[安装](#安装)。
+**安装**：`npm i dsh-vscode-mode`（需 DSH 0.4.0-rc.1+，装完重启 DSH）→ 详见[安装](#安装)。
 
 **能力速览**
 
@@ -44,7 +44,7 @@
 
 ### 1. 侧边栏文件编辑（推荐形态）
 
-检测到 DSH 0.1.5+ 官方右侧 Sidebar（`ctx.sidebarRightTabs` / `ctx.sidebarRight`）时，
+检测到 DSH 0.4.0-rc.1+ 官方右侧 Sidebar（`ctx.sidebarRightTabs` / `ctx.sidebarRight`）时，
 编辑器注册为官方侧边栏 Tab，AI 对话（中央）与文件编辑（右侧）同屏，支持官方
 多标签 / 分栏 / 浮出 / 全屏，打开路由即开即展开，官方引导页提供入口。
 
@@ -358,29 +358,16 @@ cmaps 支持中文渲染）；工具条进入注释编辑：✎ 文本框 / 🖌
   全局注入，项目规则按会话工作区注入（单条 16KB / 单域 64KB 截断预算；旧版
   DSH 无该服务时自动降级为纯管理 UI）。RPC：`rules.list/read/save/remove/toggle`。
 
-### 11. MCP 管理（按 DSH 版本分线）
+### 11. MCP 管理（官方接管）
 
-**DSH `>= 0.2.3-alpha.3`：官方接管。** 设置 → VSCodeMode →「MCP」只剩映射页：一句现状说明、
+DSH 0.4.0-rc.1+ 由官方连接器接管 MCP。设置 → VSCodeMode →「MCP」只剩映射页：一句现状说明、
 「打开插件页的「连接器」」按钮，以及官方 `mcpManager` 的服务器状态只读列表，不再有新增、编辑、
-启停、删除。会话行的标记与悬浮详情也换成官方台账的全局健康摘要（有失败或连接中才出现标记）。
-这条线上插件不再读项目根目录的 `.mcp.json`，也不再注册 `discover_project_mcp`：
+启停、删除。会话行的标记与悬浮详情使用官方台账的全局健康摘要（有失败或连接中才出现标记）。
+插件不再读项目根目录的 `.mcp.json`，也不再注册 `discover_project_mcp`：
 要保留的服务器改到「插件 → 连接器 → 自定义 MCP 服务器」里配，凭据重新填（官方存自己的凭据库）。
-判定只看版本，探测不到版本时按旧版处理；官方连接器的界面、表单与授权都由 DSH 自己提供，本插件不复制。
+官方连接器的界面、表单与授权都由 DSH 自己提供，本插件不复制。0.56.0 起不再支持旧的插件自管 MCP 宿主。
 
-**低于 `0.2.3-alpha.3`：插件自管。** 子 Tab「我的 MCP」（profile 全局）+「项目 MCP」（各项目根 `.mcp.json`，
-对齐 Claude Code / Cursor，随仓库共享）：支持 stdio / streamable-http 的新增、刷新、启停、删除和运行状态查看。
-
-- **项目作用域**（v0.13.0）：工具、资源与服务器指令均按 agent 所属工作区隔离；
-  跨工作区子会话不会因继承父 scope 而获得外项目 MCP。全局 MCP 保持全局可用。
-- **实例与状态**：每个活动 agent、每个启用项目服务各有一个插件实例；没有活动
-  agent 时只保存配置（`configured`、实例数 0）。`instanceCount` 是挂载实例数，
-  `unverified` 表示没有公开连接状态证据，不能把 fiber ACTIVE 当成已连接。
-  零工具可能是合法的纯资源服务器。
-- **配置保护**：reconcile 尊重 `disabled`；读取/解析错误保留最后有效连接，
-  不把不可读文件当成空配置。保存保留未知字段和未改动的脱敏凭据。
-
-完整配置、迁移与排错见随包 [官方连接器 MCP 技能](skills/dsh-vscodemode-mcp-connectors/SKILL.md)
-（`>= 0.2.3-alpha.3`）与 [插件自管 MCP 技能](skills/dsh-vscodemode-mcp/SKILL.md)（旧版）。
+完整配置、迁移与排错见随包 [官方连接器 MCP 技能](skills/dsh-vscodemode-mcp-connectors/SKILL.md)。
 
 ### 12. 插件自带技能组（v0.3.3）
 
@@ -388,9 +375,8 @@ cmaps 支持中文渲染）；工具条进入注释编辑：✎ 文本框 / 🖌
 `ctx.skills.registerProvider`）——**装了本插件即可用**，无需手工放到
 `~/.dsh/skills`。当前收录五个技能：**`dsh-vscodemode-mcp-connectors`**
 （官方 MCP：连接器安装与账号授权 / 自定义服务器字段 / `@deepseek-ai/dsh-mcp-manager/server` 行
-写法 / 一个服务器顶多个仓库（`projectPath`）/ 工具名与按需加载 / 状态与排错 / `.mcp.json` 迁移，仅 `>= 0.2.3-alpha.3` 可见）、
-**`dsh-vscodemode-mcp`**（插件自管 MCP：两种作用域 / `.mcp.json` 写法 / `mcp.*` RPC /
-命名与冲突 / 工作区隔离 / 故障排查表，仅旧版可见）、
+写法 / 一个服务器顶多个仓库（`projectPath`）/ 工具名与按需加载 / 状态与排错 / `.mcp.json` 迁移）、
+**`dsh-vscodemode-mcp`**（旧宿主插件自管 MCP 的历史文档，0.56.0 起不再提供入口）、
 **`dsh-vscodemode-html-plan`**（HTML 计划页：主张树 + 图示 + 决策，运行时按上游
 html-plan 的 MIT 许可随包）、**`dsh-vscodemode-test-check`**（`/test-check` 测试验收模式：
 验收单 → 带证据的逐条结果 → 可交付快照）与 **`dsh-vscodemode-ui-kit`**
@@ -711,28 +697,24 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.55.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.56.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.55.1
+dsh plugin --profile web add dsh-vscode-mode@0.56.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.55.1/dsh-vscode-mode-0.55.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.56.0/dsh-vscode-mode-0.56.0.tgz
 ```
 
-> **DSH 版本政策（0.17.0 起，0.53.1 去掉上限）**：六项 DSH peer 仍统一声明为 `*`，另以
-> `engines.dsh: ">=0.2.3-alpha.3"` 显式声明支持的 DSH 运行时下限——
+> **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
+> `engines.dsh: "^0.4.0-rc.1"` 显式声明兼容基线——
 > `engines.dsh` 一旦声明就**单独决定**兼容性（官方实现：`An own engines.dsh range
 > decides alone and peerDependencies are ignored`），不满足时安装会被直接拒绝。
-> 该区间只卡下限：低于 `0.2.3-alpha.3` 的宿主装不上，`0.2.3-alpha.3` 及以后的版本
-> （含 0.3 起的预发布与正式版）一律放行。
-> DSH 自身以 `includePrerelease` 求值，故 alpha、rc 与正式版同等对待。
-> `0.53.0` 曾经写上界 `<0.3.0-0`，结果是 DSH `0.3.0-rc.1` 判不兼容、管理器显示
-> 「新版本需要更新 DSH」并把安装挡掉，`0.53.1` 已去掉上界。
-> 运行时仍按实际能力检查；允许安装不代表该版本已通过全功能验收。
-> 已发布包仍以其实际声明为准；npm 安装前应确认注册表中版本可查询。
+> 0.56.0 起只支持 DSH `0.4.0-rc.1` 及以上、`0.5.0` 以下的版本：
+> 客户端使用 `std:timer` 服务键，宿主侧工作区目录改读默认环境，均不再兼容旧版 DSH。
+> DSH 自身以 `includePrerelease` 求值，故 0.4 线的 rc 与正式版按同一区间判断。
+> 开发与类型检查依赖固定为 `0.4.0-rc.1`；实际发布包以注册表声明为准。
 > 替换已有包后需重启目标 DSH Host 并强制刷新原页面；仅刷新不会更新 Host。
-> 从 0.14.2 或更旧版本升级时，首次访问工作区会执行 0.14.3 引入的 SQLite 活跃记录迁移。
 >
 > `dsh plugin ...` 是 pnpm 转发器：git 安装会克隆仓库、执行该包 `prepare` 脚本
 > （tsdown 双面构建）后安装，再按 `dsh.bundle` 声明自动加入 profile 的 bundles
@@ -1107,6 +1089,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.56.0 | 适配 DSH 0.4.0-rc.1：客户端改用 `std:timer` 服务键，关联服务键统一为冒号写法；宿主侧规则、项目片段与技能库改从工作区默认环境读取主目录，不再依赖已删除的工作区 `path`。兼容范围收紧为 `^0.4.0-rc.1`，开发与类型检查依赖同步到 rc.1；新增版本契约、客户端服务键与工作区解析回归测试。 |
 | v0.55.1 | 新会话首屏的「技能」按钮并入官方工作区与模式选项行，不再占用输入卡片顶部预留空间，卡片内重复按钮自动隐藏；已有会话仍保留输入框顶部按钮，弹层搜索、键盘选择与写入草稿行为不变。 |
 | v0.55.0 | Agent 配置新增 `Skill` 技能库：中央保存一份 `SKILL.md` 与资源，启用后复制到 DSH 原生全局或指定工作区技能目录，停用、移出范围或移除时清理受管副本，支持从已有原生技能复制导入与同名保护；输入框顶部新增技能按钮，读取当前会话真实可用技能并支持搜索与键盘选择，选中只把 `/名称 ` 写入草稿、不自动发送。Lua 表字段声明处查找引用在 EmmyLua 只返回自身时，用工作区 `*.lua` 候选取词并经语义确认合并结果。规则列表新增打开文件夹与移除行内操作；编辑器跳转改为保留目标选区，混合换行文件仅换行不同不再被判定为内容变化；HTML 计划页订阅会话待审批状态、修正失败恢复时的「回复并执行」文案。 |
 | v0.54.2 | 规则改为中央库集中分发：每条规则保存稳定 ID、唯一正文与全局/指定工作区范围，首次升级迁移旧用户与工作区规则并保留原目录为备份；设置页顶级「MCP」改为「Agent 配置」，内置 `MCP / 规则 / AI 配置` 二级工具栏与统一规则管理界面；快捷菜单规则绑定改按稳定 ID 解析并复用新分发范围。 |

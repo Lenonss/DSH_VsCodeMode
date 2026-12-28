@@ -41,7 +41,7 @@ describe('open path router', () => {
   it('probes the live host before patching and skips a missing host', async () => {
     const remoteSession = { openPath: vi.fn(async () => {}) }
     const workspaces = { openPath: vi.fn(async () => {}) }
-    const services = { 'remote.session': remoteSession, workspaces }
+    const services = { 'remote:session': remoteSession, workspaces }
     expect(resolveOpenPathOwner({ get: (name) => services[name] })).toEqual({ owner: remoteSession, key: 'openPath' })
     expect(resolveOpenPathOwner({ get: () => undefined })).toBeUndefined()
 

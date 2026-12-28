@@ -114,7 +114,7 @@ export { setPanelImport as __setPanelImport }
 // web boot 直接失败（'1 entry did not activate'）。兼容层用 ctx.get 运行时探测 + 降级，不靠 inject。
 // 设置桥服务同理不进 inject（DSH 0.1.7 移除 settingsScope、新增 configForms，0.1.6 反之；
 // 写死任一桥名都会在另一版本停等）——设置桥由 compat.pickSettingsBinder 运行时探测三级降级。
-export const inject = ['slots', 'timer', 'locale', 'connection', 'remote', 'workspaces', 'sessions', 'conversation']
+export const inject = ['slots', 'std:timer', 'locale', 'connection', 'remote', 'workspaces', 'sessions', 'conversation']
 
 /** 指令桥单例（同一 document 重复 apply 只装配一次；HMR 重挂不重复注册）。 */
 let commandsBridge: CommandBridge | null = null
@@ -168,7 +168,7 @@ function setupCommands(ctx: any): CommandBridge {
 /**
  * 装配客户端：注册中央编辑区视图与 header 差异角标。
  * @author ddj 2026年08月20号
- * @param ctx 客户端根上下文（slots + timer 服务）
+ * @param ctx 客户端根上下文（slots + std:timer 服务）
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apply(ctx: any): Promise<void> {
@@ -537,7 +537,7 @@ export async function apply(ctx: any): Promise<void> {
 
   // 技能枚举是可选服务：按需动态注入，缺失时不影响悬浮按钮与其余功能（旧版 DSH 自然降级）。
   if (typeof ctx.inject === 'function') {
-    ctx.inject(['remote.skills'], (scope: { remote?: { skills?: typeof skillEnumerator } }) => {
+    ctx.inject(['remote:skills'], (scope: { remote?: { skills?: typeof skillEnumerator } }) => {
       skillEnumerator = scope.remote?.skills ?? null
       void quickMenuHost.store.refreshBindings(true)
     })

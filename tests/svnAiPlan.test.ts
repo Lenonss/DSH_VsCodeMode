@@ -444,7 +444,7 @@ describe('newDraftSession', () => {
     vi.unstubAllGlobals()
   })
 
-  it('wire 失败回落 remote.session.create（具名槽 {args:{request}} 形态解析）', async () => {
+  it('wire 失败回落 remote:session.create（具名槽 {args:{request}} 形态解析）', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })
     const calls: Array<Record<string, unknown>> = []
     const remote = {
@@ -453,7 +453,7 @@ describe('newDraftSession', () => {
         return { rpcId: 'x', result: { ok: true, value: { sessionId: 's-remote' } } }
       },
     }
-    expect(await newDraftSession(ctxOf({ 'remote.session': remote }), 'D:/wc'))
+    expect(await newDraftSession(ctxOf({ 'remote:session': remote }), 'D:/wc'))
       .toEqual({ ok: true, id: 's-remote' })
     // 具名槽形态优先：首参 {args:{request:{rpcId,payload}}}，payload 携 cwd
     const slot = calls[0].args as { request: { rpcId?: string; payload?: Record<string, unknown> } }
@@ -465,7 +465,7 @@ describe('newDraftSession', () => {
   it('remote 裸 RpcResult 形态（补丁面）同样兼容', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })
     const remote = { create: async () => ({ ok: true, value: { sessionId: 's-bare' } }) }
-    expect(await newDraftSession(ctxOf({ 'remote.session': remote }), 'D:/wc'))
+    expect(await newDraftSession(ctxOf({ 'remote:session': remote }), 'D:/wc'))
       .toEqual({ ok: true, id: 's-bare' })
     vi.unstubAllGlobals()
   })
@@ -521,7 +521,7 @@ describe('apiSessionPrompt（点击即发送 wire 投递）', () => {
         return { rpcId: 'x', result: { ok: true, value: { accepted: true } } }
       },
     }
-    const facade = createAddToConversation(ctxOf({ 'remote.session': remote }) as never)
+    const facade = createAddToConversation(ctxOf({ 'remote:session': remote }) as never)
     expect(await facade.sendTask('s-1', '任务')).toBe(true)
     // 具名槽形态优先：首参 {args:{request:{rpcId,payload}}}
     const slot = calls[0].args as { request: { rpcId?: string; payload?: Record<string, unknown> } }

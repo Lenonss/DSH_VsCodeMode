@@ -150,7 +150,7 @@ export function installHtmlPlanModeChip(ctx: unknown): (() => void) | null {
   async function exitHtmlPlanMode(sessionId: string): Promise<string | null> {
     if (!sessionId) return '当前没有活动会话'
     const remote = typeof client?.get === 'function'
-      ? client.get('remote.commands') as RemoteCommandsLike | undefined
+      ? client.get('remote:commands') as RemoteCommandsLike | undefined
       : undefined
     if (!remote || typeof remote.execute !== 'function') return '当前 DSH 不支持在插件内执行命令'
     try {

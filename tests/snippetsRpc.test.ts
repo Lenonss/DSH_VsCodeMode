@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildHandlers } from '../src/rpc.js'
 import { userSnippetsDir } from '../src/snippets.js'
+import { fakeWorkspaces } from './workspaceFixture.js'
 
 const SIDECAR = '.dsh-edit-review.json'
 const CWD = '/ws'
@@ -40,7 +41,7 @@ function fakeFs(files: Record<string, string> = {}): any {
 
 /** 无会话 / 有会话两种 ctx（片段分支不应依赖会话）。 */
 function fakeCtx(fs: any, opts: { withSession?: boolean; withWorkspace?: boolean } = {}): any {
-  const ws = opts.withWorkspace ? [{ path: CWD, title: 'WS' }] : []
+  const ws = fakeWorkspaces(opts.withWorkspace ? [{ path: CWD, title: 'WS' }] : [])
   const sessions = {
     get: (id: string) => (id === 's1' ? { id: 's1', header: { cwd: CWD } } : undefined),
     list: () => (opts.withSession ? [{ id: 's1', header: { cwd: CWD } }] : []),
@@ -49,7 +50,7 @@ function fakeCtx(fs: any, opts: { withSession?: boolean; withWorkspace?: boolean
     get: (name: string) => {
       if (name === 'fs') return fs
       if (name === 'sessions') return sessions
-      if (name === 'workspaceRegistry') return { list: () => ws }
+      if (name === 'workspaceRegistry') return ws
       if (name === 'sandboxPolicy') return { resolve: (r: { mode: string }) => ({ mode: r.mode }) }
       return undefined
     },

@@ -159,7 +159,7 @@ function statusServiceOf(ctx: PlanActionCtx): StatusServiceLike | undefined {
     value !== null && typeof value === 'object' ? value as StatusServiceLike : undefined
 
   // 0.2.3+：独立服务（首选，免 inject）
-  const direct = statusShape(serviceOf(ctx, 'uiSession.sessionStatus'))
+  const direct = statusShape(serviceOf(ctx, 'uiSession:sessionStatus'))
   if (direct) return direct
 
   // 旧版：uiSession 命名空间上的普通属性（0.2.3 读这里会抛错，由 probe 兜住）
@@ -415,7 +415,7 @@ export async function answerPlanReview(sessionId: string, approve: boolean): Pro
   if (!review) return await approveNoReview(sessionId, approve)
   const answer = reviewAnswerOf(review, approve)
   if (!answer) return fail(approve ? '该审批没有可用的批准选项' : '官方审批没有「继续规划」选项，请在对话中要求修改')
-  const questions = serviceOf(host.ctx, 'remote.userQuestions') as { answer?: (id: string, callId: string, value: unknown) => Promise<unknown> } | undefined
+  const questions = serviceOf(host.ctx, 'remote:userQuestions') as { answer?: (id: string, callId: string, value: unknown) => Promise<unknown> } | undefined
   if (!questions || typeof questions.answer !== 'function') {
     return fail('当前 DSH 不支持在插件内作答，请在对话审批卡片中操作')
   }
@@ -439,7 +439,7 @@ export async function answerPlanReview(sessionId: string, approve: boolean): Pro
 async function exitWithLine(sessionId: string, line: string, failure: string): Promise<PlanActionResult> {
   if (!host) return fail('计划动作桥未就绪，请点输入框里的模式 chip 退出')
   if (!sessionId) return fail('当前没有活动会话')
-  const commands = serviceOf(host.ctx, 'remote.commands') as { execute?: (id: string, line: string, attachments: unknown[]) => Promise<unknown> } | undefined
+  const commands = serviceOf(host.ctx, 'remote:commands') as { execute?: (id: string, line: string, attachments: unknown[]) => Promise<unknown> } | undefined
   if (!commands || typeof commands.execute !== 'function') {
     return fail('当前 DSH 不支持在插件内执行命令，请点输入框里的模式 chip 退出')
   }

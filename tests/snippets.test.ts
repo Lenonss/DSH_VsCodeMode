@@ -22,6 +22,7 @@ import {
   normalizeSnippetFileName, snippetFileNameFor, snippetFileTemplate,
 } from '../src/shared/snippets.js'
 import type { SnippetInfo } from '../src/shared/snippets.js'
+import { fakeWorkspaces } from './workspaceFixture.js'
 
 // --region 纯函数：文件名与语言推导
 describe('validateSnippetFile', () => {
@@ -214,7 +215,7 @@ function mockCtx(withWorkspace: boolean): any {
         }
       }
       if (name === 'sandboxPolicy') return { resolve: (r: { mode: string }) => ({ mode: r.mode }) }
-      if (name === 'workspaceRegistry') return { list: () => (withWorkspace ? [{ path: projectA, title: '项目A' }] : []) }
+      if (name === 'workspaceRegistry') return fakeWorkspaces(withWorkspace ? [{ path: projectA, title: '项目A' }] : [])
       return undefined
     },
     effect: (fn: () => unknown) => { fn(); return () => {} },
@@ -299,7 +300,7 @@ describe('snippets IO（项目域）', () => {
     const bare = join(home, 'projBare')
     await mkdir(bare, { recursive: true })
     const ctx = mockCtx(false)
-    ctx.get = (name: string) => (name === 'workspaceRegistry' ? { list: () => [{ path: bare, title: 'Bare' }] } : undefined)
+    ctx.get = (name: string) => (name === 'workspaceRegistry' ? fakeWorkspaces([{ path: bare, title: 'Bare' }]) : undefined)
     const list = await snippetsList(ctx)
     expect(list.projects[0]?.missingDir).toBe(true)
   })

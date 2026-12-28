@@ -10,6 +10,7 @@ import {
   importCandidates, managedCatalog, skillsAssign, skillsImport, skillsList, skillsRead, skillsRemove,
   skillsSave, skillsToggle,
 } from '../src/skillLibrary.js'
+import { fakeWorkspaces } from './workspaceFixture.js'
 
 const dirs: string[] = []
 afterAll(async () => {
@@ -33,7 +34,7 @@ const skillText = (name: string, description = '描述 ' + name, body = '按步�
 ].join('\n')
 
 const ctxWith = (workspaces: Array<{ path: string; title: string }> = []): any => ({
-  get: (name: string) => name === 'workspaceRegistry' ? { list: () => workspaces } : undefined,
+  get: (name: string) => name === 'workspaceRegistry' ? fakeWorkspaces(workspaces) : undefined,
 })
 
 async function exists(path: string): Promise<boolean> {

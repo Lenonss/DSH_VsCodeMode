@@ -1,9 +1,9 @@
-/** remote.session 文件链接路由测试（DSH 0.1.3+）：补丁拦截 / 透传回退 / 恢复。作者 ddj 2026年09月08号 */
+/** remote:session 文件链接路由测试（DSH 0.1.3+）：补丁拦截 / 透传回退 / 恢复。作者 ddj 2026年09月08号 */
 import { describe, expect, it } from 'vitest'
 import { createFileOpenerRegistry } from '../src/client/fileOpeners.js'
 import { openOriginal, patchRemoteOpen, probeRemoteOpen } from '../src/client/remoteOpenRouter.js'
 
-/** 复刻 DSH 0.1.3+ remote.session 形态：openWorkspacePath 为 getter-only accessor。 */
+/** 复刻 DSH 0.1.3+ remote:session 形态：openWorkspacePath 为 getter-only accessor。 */
 function makeRemoteService(originalLogs) {
   const service = {}
   Object.defineProperty(service, 'openWorkspacePath', {
@@ -24,9 +24,9 @@ const deps = (registry, selected = 'auto') => ({
 })
 
 describe('probeRemoteOpen', () => {
-  it('命中 remote.session 且方法存在时返回服务实例', () => {
+  it('命中 remote:session 且方法存在时返回服务实例', () => {
     const service = makeRemoteService([])
-    const ctx = { get: (name) => (name === 'remote.session' ? service : undefined) }
+    const ctx = { get: (name) => (name === 'remote:session' ? service : undefined) }
     expect(probeRemoteOpen(ctx)).toBe(service)
   })
 

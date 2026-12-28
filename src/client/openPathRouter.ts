@@ -19,7 +19,7 @@ export interface OpenPathTarget {
 }
 
 /** 探测候选：0.2.3 host 侧在前，旧版客户端服务在后。 */
-const OPEN_PATH_HOSTS = ['remote.session', 'workspaces'] as const
+const OPEN_PATH_HOSTS = ['remote:session', 'workspaces'] as const
 
 /**
  * 探测实际存在的 openPath 宿主；探测不到返回 undefined（调用方不得安装补丁）。
