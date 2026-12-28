@@ -705,13 +705,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.58.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.58.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.58.0
+dsh plugin --profile web add dsh-vscode-mode@0.58.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.58.0/dsh-vscode-mode-0.58.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.58.1/dsh-vscode-mode-0.58.1.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1097,6 +1097,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.58.1 | 修复 v0.58.0 结构化计划提交无法在计划预览打开的问题：`planState` 的实时 feed 与刷新找回除旧的 `args.plan` 外，也会从 `{ slug, spec }` 用浏览器可用的纯模块派生与宿主相同的计划 Markdown，恢复 `htmlPath` 与 `htmlPlanMode`，让其它对话里的计划页签重新进入预览。 |
 | v0.58.0 | HTML 计划模式新增 PlanSpec v1 结构化生成器：AI 只传 `{ slug, spec }`，生成器校验数据路径、写出 `plan.html` 与 `plan.spec.json`、派生审批 Markdown；支持主张树、提示、代码/文案引用、流程/状态机、数据结构与受控原型块，改计划只覆盖生成页、不碰手写页。计划页改用墨白校样视觉与独立深色主题，重做收益、提示、决策卡、目录、阅读进度、SVG 图标和原型分段工具条，并接收 DSH 明暗主题不重载内容；模式规则、技能文档与 `ui-design-baseline` 同步更新。 |
 | v0.57.0 | HTML 计划页新增「做完你能得到什么」收益模块，固定排在标题下方、主张树之前：标准页从 Markdown 的 `## 做完你能得到什么` 小节提取并渲染成 `<doc-gains>`，不再算作一条主张；作者页运行时新增 `doc-gains` 元素与主题化强调样式，骨架模板、规则文本与页面简报同步要求填写收益。`exit_html_plan_mode` 拒绝缺少收益小节的计划正文，`pack.mjs --lint-only` 对缺少或内容为空的 `doc-gains` 报错；旧计划页自动打包带兼容开关，不影响已生成的页面打开。 |
 | v0.56.0 | 适配 DSH 0.4.0-rc.1：客户端改用 `std:timer` 服务键，关联服务键统一为冒号写法；宿主侧规则、项目片段与技能库改从工作区默认环境读取主目录，不再依赖已删除的工作区 `path`。兼容范围收紧为 `^0.4.0-rc.1`，开发与类型检查依赖同步到 rc.1；新增版本契约、客户端服务键与工作区解析回归测试。 |

@@ -111,6 +111,29 @@ describe('HTML 计划模式提交', () => {
     expect(cachedPlan('dsh-resource://plan/s/hp')).toMatchObject({ htmlPlanMode: true })
   })
 
+  it('结构化提交在实时 feed 里派生正文并带 htmlPath', () => {
+    const feed = createPlanFeed('s', '/work')
+    feed.consume(windowOf(0, [], 'replace'))
+    const spec = {
+      version: 1,
+      title: '结构化计划',
+      gains: ['能直接看到计划页。'],
+      claims: [{ claim: '结构化数据也能恢复计划。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
+    }
+    const submission = entry(1, 'tool/call', { callId: 'hs', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'spec-plan', spec }) })
+    const opens = feed.consume(windowOf(1, [submission]))
+    expect(opens).toHaveLength(1)
+    expect(opens[0].plan).toMatchObject({
+      address: 'dsh-resource://plan/s/hs',
+      title: '计划：结构化计划',
+      htmlPath: 'plans/spec-plan/plan.html',
+      htmlPlanMode: true,
+    })
+    expect(opens[0].plan?.markdown).toContain('## 做完你能得到什么')
+    expect(opens[0].plan?.markdown).toContain('HTML 计划页：plans/spec-plan/plan.html')
+    expect(cachedPlan('dsh-resource://plan/s/hs')).toMatchObject({ htmlPath: 'plans/spec-plan/plan.html', htmlPlanMode: true })
+  })
+
   it('planDocument 保留 htmlPlanMode；官方 exit_plan_mode 提交不带该字段', () => {
     expect(planDocument('dsh-resource://plan/s/c', { markdown: '# 计划', htmlPlanMode: true })).toEqual({
       address: 'dsh-resource://plan/s/c', markdown: '# 计划', title: '计划', htmlPlanMode: true,
@@ -135,6 +158,33 @@ describe('planFromEntries / planCallIdOf', () => {
     const parsed = planFromEntries('s', address, official)
     expect(parsed).toMatchObject({ markdown: '# 计划：y' })
     expect(parsed && 'htmlPlanMode' in parsed).toBe(false)
+  })
+
+  it('刷新后按 callId 找回结构化提交的计划', () => {
+    const address = 'dsh-resource://plan/s/hp2'
+    const spec = {
+      version: 1,
+      title: '刷新找回',
+      gains: ['刷新后还能看到计划。'],
+      claims: [{ claim: '历史事件里能恢复结构化计划。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
+    }
+    const entries = [entry(1, 'tool/call', { callId: 'hp2', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'refresh-plan', spec }) })]
+    const parsed = planFromEntries('s', address, entries)
+    expect(parsed).toMatchObject({
+      address,
+      title: '计划：刷新找回',
+      htmlPath: 'plans/refresh-plan/plan.html',
+      htmlPlanMode: true,
+    })
+    expect(parsed?.markdown).toContain('HTML 计划页：plans/refresh-plan/plan.html')
+  })
+
+  it('非法 spec 或缺少 slug 不生成结构化计划', () => {
+    const address = 'dsh-resource://plan/s/hp3'
+    const badSpec = [entry(1, 'tool/call', { callId: 'hp3', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'bad-plan', spec: { version: 1, title: '', gains: [], claims: [] } }) })]
+    const missingSlug = [entry(1, 'tool/call', { callId: 'hp3', name: 'exit_html_plan_mode', arguments: JSON.stringify({ spec: { version: 1, title: 'x', gains: ['y'], claims: [{ claim: 'z', blocks: [] }] } }) })]
+    expect(planFromEntries('s', address, badSpec)).toBeUndefined()
+    expect(planFromEntries('s', address, missingSlug)).toBeUndefined()
   })
 
   it('callId 不匹配、工具不认识或正文缺标题时返回 undefined', () => {

@@ -8,12 +8,13 @@
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { writeFile } from './hostWrite.js'
+import { renderSpecPage } from '../skills/dsh-vscodemode-html-plan/runtime/generate-plan.mjs'
 import {
-  renderSpecPage,
   specToMarkdown,
+  submissionMarkdown,
   validatePlanSpec,
   type PlanSpecIssue,
-} from '../skills/dsh-vscodemode-html-plan/runtime/generate-plan.mjs'
+} from '../skills/dsh-vscodemode-html-plan/runtime/spec-markdown.mjs'
 
 //region 类型
 
@@ -166,7 +167,7 @@ export function formatPlanErrors(errors: readonly PlanSpecIssue[]): string {
 export async function generateSubmission(options: GeneratePlanOptions): Promise<{ ok: true; plan: string; pagePath: string } | { ok: false; error: string; errors?: PlanSpecIssue[] }> {
   const result = await generatePlanPage(options)
   if (!result.ok || !result.pagePath) return { ok: false, error: result.error ?? '计划页生成失败', errors: result.errors }
-  const plan = String(result.markdown ?? '').trimEnd() + '\n\nHTML 计划页：' + result.pagePath + '\n'
+  const plan = submissionMarkdown(options.spec as Record<string, unknown>, options.slug)
   return { ok: true, plan, pagePath: result.pagePath }
 }
 

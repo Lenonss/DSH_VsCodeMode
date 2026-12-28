@@ -1,5 +1,6 @@
 /** Plan identities and live-only event reduction. @author ddj 2026年10月08号 */
 import { HTML_PLAN_EXIT_TOOL, OFFICIAL_PLAN_EXIT_TOOL, planPagePathOf } from '../shared/htmlPlanMode.js'
+import { submissionMarkdown, validatePlanSpec } from '../../skills/dsh-vscodemode-html-plan/runtime/spec-markdown.mjs'
 
 export interface PlanDocument { address: string; markdown: string; title: string; htmlPath?: string; htmlPlanMode?: boolean }
 export interface PlanOpen { path?: string; plan?: PlanDocument }
@@ -17,6 +18,22 @@ function record(value: unknown): Record<string, unknown> {
 function argsOf(value: unknown): Record<string, unknown> {
   if (typeof value !== 'string') return record(value)
   try { return record(JSON.parse(value)) } catch { return {} }
+}
+/**
+ * Resolve the plan text carried by a tool call. Legacy calls store `plan`;
+ * structured submissions only carry `slug` and `spec`, so rebuild the same
+ * Markdown the host generator sends to plan review.
+ * @author ddj 2026年12月28号
+ * @param args Tool-call arguments.
+ * @param allowSpec Whether this tool accepts the structured format.
+ * @returns Complete Markdown or undefined when the payload is not a valid plan.
+ */
+function submittedMarkdown(args: Record<string, unknown>, allowSpec: boolean): unknown {
+  if (typeof args.plan === 'string' && args.plan.trim()) return args.plan
+  if (!allowSpec || !args.spec || typeof args.spec !== 'object') return undefined
+  const slug = typeof args.slug === 'string' ? args.slug.trim() : ''
+  if (!/^[a-z0-9][a-z0-9-]*$/i.test(slug) || !validatePlanSpec(args.spec).ok) return undefined
+  return submissionMarkdown(args.spec as Record<string, unknown>, slug)
 }
 /** @private @author ddj 2026年10月08号 @param path Path identity. @returns Slash-normalized, Windows-case-folded identity. */
 function pathKey(path: string): string {
@@ -82,7 +99,7 @@ export function planFromEntries(sessionId: string, address: unknown, entries: re
     const id = typeof data.callId === 'string' ? data.callId : (typeof data.subCallId === 'string' ? data.subCallId : '')
     if (id !== callId) continue
     const plan = planDocument(address as string, {
-      markdown: argsOf(data.arguments).plan,
+      markdown: submittedMarkdown(argsOf(data.arguments), data.name === HTML_PLAN_EXIT_TOOL),
       htmlPlanMode: data.name === HTML_PLAN_EXIT_TOOL,
     })
     if (plan) return plan
@@ -160,7 +177,8 @@ export function createPlanFeed(sessionId: string, cwd = '') {
     if (call.name === OFFICIAL_PLAN_EXIT_TOOL || call.name === HTML_PLAN_EXIT_TOOL) {
       if (event.type === 'tool/result') return undefined
       const address = 'dsh-resource://plan/' + encodeURIComponent(sessionId) + '/' + encodeURIComponent(id)
-      const plan = planDocument(address, { markdown: call.args.plan, htmlPlanMode: call.name === HTML_PLAN_EXIT_TOOL })
+      const markdown = submittedMarkdown(call.args, call.name === HTML_PLAN_EXIT_TOOL)
+      const plan = planDocument(address, { markdown, htmlPlanMode: call.name === HTML_PLAN_EXIT_TOOL })
       if (plan) { rememberPlan(plan); remember(id); return { plan } }
       return undefined
     }
