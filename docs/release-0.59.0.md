@@ -26,6 +26,13 @@
 
 发布前修复了一处测试：`tests/receiptState.test.ts` 的抽取式测试缺少 `EditorView` 新增的闭包依赖 `imageViewRef`，在测试状态里补齐后全量通过。
 
+## 发布记录
+
+- 发布提交 `714ba05bda1498c6c9c0b0a3268f12d7fcf32b48`，标签 `v0.59.0` 已推送。
+- GitHub Actions：CI `52472640499` 成功（2m17s）；Release `52472647516` attempt1 一次成功（10m52s，Publish 07:28:45Z 完成，Verify 07:36:20Z 通过）。
+- npm registry：`version=0.59.0`、`gitHead=714ba05…`、`latest=0.59.0`、`fileCount=927`、`unpackedSize=102,621,832`；实包 26,331,241 B，SRI/shasum 与元数据一致（sha256 `f44800ca…`），入口 `lib/index.js`、`lib/client.js`、`lib/client.model.js`、`lib/client.media.js` 齐全。
+- GitHub Release 资产 26,331,632 B，sha256 `06b44231…` 与 API digest 一致；npm 与 GitHub 两包各 927 条，仅 `lib/client.excel.js` 与 `lib/client.js` 字节不同（同为 minify/CSS 收集顺序差异），`lib/index.js`、`lib/client.model.js`、`lib/client.media.js` 与本机构建逐字节相同。
+
 ## 已知缺口与回退边界
 
 - 媒体播放依赖浏览器原生解码能力，具体容器或编码能否播放由浏览器决定；不做转码、字幕、播放列表或编辑。
