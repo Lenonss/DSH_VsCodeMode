@@ -21,6 +21,7 @@ import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 import { isExcelPath } from '../src/client/excel/model.js'
 import { isModelPath } from '../src/shared/modelPreview.js'
+import { isMediaPath } from '../src/shared/mediaPreview.js'
 
 /** @private @author ddj 2026年10月22号 @param name Production function name. @param dependencies Explicit isolated closure. @returns Transpiled real production function, never copied implementation. */
 async function editorFunction(name: string, dependencies: Record<string, unknown>): Promise<any> {
@@ -37,7 +38,7 @@ async function editorFunction(name: string, dependencies: Record<string, unknown
   const javascript = ts.transpileModule(found.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   // Extracted functions still need the production imports used by their format guards.
   // useOffice 是 v0.30.0 起 EditorView 的 Office 路由判定：本测试跑文本分页，统一按「非 Office」注入
-  const scope = { isExcelPath, isModelPath, useOffice: () => false, ...dependencies }
+  const scope = { isExcelPath, isModelPath, isMediaPath, useOffice: () => false, ...dependencies }
   return new Function(...Object.keys(scope), javascript + `;return ${name}`)(...Object.values(scope))
 }
 

@@ -32,6 +32,7 @@ import type { DapAction, DapAdapterInfo, DapBreakpointAck, DapBreakpointInput, D
 import { DAP_ACTIONS } from './dap.js'
 import { transportUrl } from './remoteChannel.js'
 import { modelMimeOf } from './modelPreview.js'
+import { mediaInfoOf } from './mediaPreview.js'
 import type { LoggerLevel } from './logger.js'
 import type { SvnViewRequest, SvnViewPayload } from './svnExplorer.js'
 import type { DecideReview, KeepAllItem, KeepAllResult, ReviewDetail, ReviewPage, ReviewRequest, UndoAllItem, UndoAllResult } from './review.js'
@@ -101,7 +102,7 @@ export const SESSION_MISSING_ERROR = '会话不存在'
 export const SESSION_NO_WORKSPACE_ERROR = '会话无工作区'
 
 /**
- * 路径 → 二进制预览 MIME：3D 模型与 PDF 特判，其余走图片表回退 octet-stream。
+ * 路径 → 二进制预览 MIME：PDF、3D 模型与音视频特判，其余走图片表回退 octet-stream。
  * @author ddj 2026年09月22号 / 2026年12月29号
  * @param path 文件路径（`/` 或 `\` 分隔均可）
  * @returns MIME 字符串
@@ -110,6 +111,8 @@ export function binaryMimeOf(path: string): string {
   const base = String(path || '').split(/[\\/]/).pop() || ''
   const dot = base.lastIndexOf('.')
   if (dot > 0 && base.slice(dot + 1).toLowerCase() === 'pdf') return PDF_MIME
+  const media = mediaInfoOf(path)
+  if (media) return media.mime
   const mime = modelMimeOf(path)
   return mime === 'application/octet-stream' ? imageMimeOf(path) : mime
 }

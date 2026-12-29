@@ -1,23 +1,22 @@
 /**
- * imagePreview 纯函数单测：扩展名判定（isImagePath/isSvgPath）、data URL 组装，
- * 与图片缩放纯逻辑（clampZoom/zoomStepOf/页签记忆键）。
+ * imagePreview 纯函数单测：格式判定、data URL、缩放边界与按会话+路径的查看位置记忆。
  * 断言全部使用字符串字面量，不依赖 path.join（CI ubuntu 平台陷阱，见 dsh-vscode-mode-dev 技能）。
- * @author ddj 2026年09月08号 / 2026年09月22号
+ * @author ddj 2026年09月08号 / 2026年12月29号
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   clampZoom,
-  clearZoomMem,
+  clearViewMem,
   dataUrlOf,
+  fitViewOf,
+  fitZoomOf,
   isImagePath,
   isSvgPath,
-  recallZoom,
-  rememberZoom,
+  recallView,
+  rememberView,
+  zoomKeyOf,
   ZOOM_MAX,
   ZOOM_MIN,
-  ZOOM_STEP,
-  zoomKeyOf,
-  zoomStepOf,
 } from '../src/client/imagePreview.js'
 import { imageMimeOf } from '../src/shared/rpc.js'
 
@@ -84,24 +83,18 @@ describe('dataUrlOf', () => {
   })
 })
 
-describe('zoom constants', () => {
-  it('pins step and clamp bounds (10%/档, 25%–400%)', () => {
-    expect(ZOOM_STEP).toBe(0.1)
-    expect(ZOOM_MIN).toBe(0.25)
-    expect(ZOOM_MAX).toBe(4)
-  })
-})
-
-describe('clampZoom', () => {
-  it('clamps below-min and above-max values', () => {
-    expect(clampZoom(0.1)).toBe(0.25)
-    expect(clampZoom(99)).toBe(4)
-    expect(clampZoom(1.5)).toBe(1.5)
+describe('zoom bounds', () => {
+  it('pins the supported range at 5%–3200%', () => {
+    expect(ZOOM_MIN).toBe(0.05)
+    expect(ZOOM_MAX).toBe(32)
   })
 
-  it('rounds float noise to whole percents', () => {
+  it('clamps and rounds float noise without losing small wheel steps', () => {
+    expect(clampZoom(0.01)).toBe(0.05)
+    expect(clampZoom(99)).toBe(32)
     expect(clampZoom(1.2000000000000002)).toBe(1.2)
     expect(clampZoom(0.26999999999999996)).toBe(0.27)
+    expect(clampZoom(1.161834)).toBe(1.1618)
   })
 
   it('treats non-finite input as 100%', () => {
@@ -110,45 +103,62 @@ describe('clampZoom', () => {
   })
 })
 
-describe('zoomStepOf', () => {
-  it('steps up and down by ZOOM_STEP', () => {
-    expect(zoomStepOf(1, 1)).toBe(1.1)
-    expect(zoomStepOf(1, -1)).toBe(0.9)
+describe('fit to window', () => {
+  it('fits a wide image inside the padded viewport and centers it', () => {
+    const view = fitViewOf({ w: 1600, h: 1000 }, { w: 800, h: 600 })
+    expect(view.mode).toBe('fit')
+    expect(view.zoom).toBeCloseTo(0.48, 6)
+    expect(view.centerX).toBe(800)
+    expect(view.centerY).toBe(500)
   })
 
-  it('clamps at 400% and 25%', () => {
-    expect(zoomStepOf(ZOOM_MAX, 1)).toBe(4)
-    expect(zoomStepOf(ZOOM_MIN, -1)).toBe(0.25)
+  it('uses the tighter height limit for a tall image', () => {
+    expect(fitZoomOf({ w: 400, h: 2000 }, { w: 800, h: 600 })).toBeCloseTo(568 / 2000, 6)
   })
 
-  it('keeps repeated steps exact (no float drift)', () => {
-    expect(zoomStepOf(zoomStepOf(1, 1), 1)).toBe(1.2)
+  it('never upscales a small image', () => {
+    expect(fitZoomOf({ w: 100, h: 80 }, { w: 800, h: 600 })).toBe(1)
+  })
+
+  it('falls back to 100% for invalid dimensions', () => {
+    expect(fitZoomOf({ w: 0, h: 100 }, { w: 800, h: 600 })).toBe(1)
+    expect(fitZoomOf({ w: 100, h: 100 }, { w: 0, h: 0 })).toBe(1)
   })
 })
 
-describe('zoom memory (会话+路径)', () => {
-  afterEach(() => clearZoomMem())
+describe('view memory (session + path)', () => {
+  afterEach(() => clearViewMem())
 
   it('builds a key that separates session and path without collisions', () => {
     expect(zoomKeyOf('s1', 'a.png')).toBe(zoomKeyOf('s1', 'a.png'))
     expect(zoomKeyOf('s1', 'a.png')).not.toBe(zoomKeyOf('s2', 'a.png'))
     expect(zoomKeyOf('s1', 'a.png')).not.toBe(zoomKeyOf('s1', 'b.png'))
-    // NUL 分隔防撞：朴素 "::" 拼接下 ('s1', 's1::b') 与 ('s1::s1', 'b') 会同键
     expect(zoomKeyOf('s1', 's1::b')).not.toBe(zoomKeyOf('s1::s1', 'b'))
   })
 
-  it('roundtrips explicit zoom and fit (null)', () => {
+  it('roundtrips zoom, center and fit mode', () => {
     const key = zoomKeyOf('s1', 'a.png')
-    expect(recallZoom(key)).toBe(null) // 无记忆 = 初始适应宽度
-    rememberZoom(key, 1.5)
-    expect(recallZoom(key)).toBe(1.5)
-    rememberZoom(key, null) // 用户点「适应宽度」
-    expect(recallZoom(key)).toBe(null)
+    expect(recallView(key)).toBe(null)
+    rememberView(key, { mode: 'manual', zoom: 1.5, centerX: 320, centerY: 180 })
+    expect(recallView(key)).toEqual({ mode: 'manual', zoom: 1.5, centerX: 320, centerY: 180 })
+    rememberView(key, { mode: 'fit', zoom: 0.4, centerX: 500, centerY: 300 })
+    expect(recallView(key)?.mode).toBe('fit')
   })
 
-  it('clearZoomMem empties every remembered tab', () => {
-    rememberZoom(zoomKeyOf('s1', 'a.png'), 2)
-    clearZoomMem()
-    expect(recallZoom(zoomKeyOf('s1', 'a.png'))).toBe(null)
+  it('returns copies so callers cannot mutate remembered state', () => {
+    const key = zoomKeyOf('s1', 'a.png')
+    const saved = { mode: 'manual' as const, zoom: 2, centerX: 10, centerY: 20 }
+    rememberView(key, saved)
+    saved.zoom = 3
+    const recalled = recallView(key)
+    expect(recalled?.zoom).toBe(2)
+    if (recalled) recalled.centerX = 99
+    expect(recallView(key)?.centerX).toBe(10)
+  })
+
+  it('clearViewMem empties every remembered tab', () => {
+    rememberView(zoomKeyOf('s1', 'a.png'), { mode: 'manual', zoom: 2, centerX: 10, centerY: 20 })
+    clearViewMem()
+    expect(recallView(zoomKeyOf('s1', 'a.png'))).toBe(null)
   })
 })

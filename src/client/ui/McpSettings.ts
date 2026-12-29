@@ -16,7 +16,7 @@ import { openOfficialShortcuts } from '../shortcutsOfficial.js'
 import { normalizeSidebarMinWidth, SIDEBAR_MIN_DEFAULT } from '../sidebarMin.js'
 import { EDITOR_LIMIT_CEIL, EDITOR_LIMIT_DEFAULT, normalizeMaxOpenEditors } from '../../shared/editorLimit.js'
 import { TORTOISE_DIR_DEFAULT } from '../../shared/svn.js'
-import { DEFAULT_NATIVE_CSV } from '../../shared/nativeOpen.js'
+import { DEFAULT_NATIVE_CSV, cleanNativeCsv } from '../../shared/nativeOpen.js'
 import { LspSettings } from './LspSettings.js'
 import { PerfSettings } from './PerfSettings.js'
 import { IntegrationSettings } from './IntegrationSettings.js'
@@ -80,7 +80,7 @@ function GeneralSettings({ registry, getShortcuts, groups = GENERAL_GROUPS }) {
       setMinW(normalizeSidebarMinWidth(snap?.value?.sidebarMinWidth))
       setLimit(normalizeMaxOpenEditors(snap?.value?.maxOpenEditors))
       const native = snap?.value?.nativeOpenExts
-      setNativeSaved(typeof native === 'string' && native.trim() ? native : DEFAULT_NATIVE_CSV)
+      setNativeSaved(cleanNativeCsv(native))
       setRefIntakeOn(snap?.value?.refIntake !== false)
       setSearchReplaceOn(snap?.value?.searchReplace !== false)
       setExtWatchOn(snap?.value?.externalWatch !== false)
@@ -125,9 +125,9 @@ function GeneralSettings({ registry, getShortcuts, groups = GENERAL_GROUPS }) {
     setLimitDraft(null)
     saveLimit(limitDraft)
   }
-  /** 提交原生打开范围（逗号分隔后缀；空串回落默认让位清单后持久化）。 */
+  /** 提交原生打开范围（清理插件已支持音视频后缀；空串回落默认让位清单后持久化）。 */
   const saveNative = (raw) => {
-    const next = String(raw ?? '').trim() || DEFAULT_NATIVE_CSV
+    const next = cleanNativeCsv(raw)
     setNativeSaved(next); setNativeDraft(null); setBusyKey('nativeOpenExts'); setError('')
     if (!settings?.set) { setError('设置服务不可用'); setBusyKey(''); return }
     settings.set('nativeOpenExts', next).catch((e) => setError(String(e))).finally(() => setBusyKey(''))

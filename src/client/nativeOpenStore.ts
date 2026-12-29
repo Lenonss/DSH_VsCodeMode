@@ -8,7 +8,7 @@
  * 单例模块级状态：值变更经 CustomEvent 广播（跨组件按需订阅；消费方多为每调用读缓存）。
  * @author ddj 2026年09月22号
  */
-import { DEFAULT_NATIVE_CSV, DEFAULT_NATIVE_EXT, inNativeOpen, parseExtCsv } from '../shared/nativeOpen.js'
+import { DEFAULT_NATIVE_CSV, DEFAULT_NATIVE_EXT, cleanNativeCsv, inNativeOpen, parseExtCsv } from '../shared/nativeOpen.js'
 
 /** 设置值变化广播事件名（mountSettingsSyncs 推送时派发；幂等值不派发）。 */
 export const NATIVE_OPEN_EVENT = 'edrv:native-open-exts-change'
@@ -41,17 +41,16 @@ export function inNativePath(path: unknown): boolean {
 }
 
 /**
- * 推送设置值（mountSettingsSyncs 每拍调用）：解析为集合，值变化才更新并广播。
- * 非法/空输入 → 回落默认集（与 host schema default 同源）。
- * @author ddj 2026年09月22号
+ * 推送设置值（mountSettingsSyncs 每拍调用）：清理旧设置中的已支持媒体后缀，
+ * 值变化才更新并广播。空输入回落默认集（与 host schema default 同源）。
+ * @author ddj 2026年09月22号 / 2026年12月29号
  * @param value 设置原值（unknown，兼容旧版 undefined）
  */
 export function setNativeCsv(value: unknown): void {
-  const next = typeof value === 'string' && value.trim() ? value : DEFAULT_NATIVE_CSV
+  const next = cleanNativeCsv(value)
   if (next === csv) return
   csv = next
   exts = parseExtCsv(next)
-  if (exts.size === 0) exts = new Set(DEFAULT_NATIVE_EXT)
   try {
     window.dispatchEvent(new CustomEvent(NATIVE_OPEN_EVENT, { detail: { value: csv } }))
   } catch {

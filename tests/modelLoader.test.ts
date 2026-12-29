@@ -2,10 +2,11 @@
  * GLB 解析入口测试：用最小合法 GLB 验证场景产出与错误传递。
  * @author ddj 2026年12月29号
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LoadingManager } from 'three'
 import type { Mesh } from 'three'
 import { loadModel } from '../src/client/model/loader.js'
+import { makeAssetManager } from '../src/client/model/resources.js'
 
 /**
  * 构造只有一个三角面、无贴图的最小 GLB 2.0。
@@ -55,6 +56,51 @@ describe('3D model loader', () => {
     expect(meshes).toHaveLength(1)
     expect(meshes[0].geometry.attributes.position.count).toBe(3)
     expect(loaded.animations).toEqual([])
+  })
+
+  it('parses OBJ geometry without an MTL file', async () => {
+    const source = 'o triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'
+    const loaded = await loadModel('obj', new TextEncoder().encode(source), new LoadingManager())
+    const meshes: Mesh[] = []
+    loaded.object.traverse((node) => { if ((node as Mesh).isMesh) meshes.push(node as Mesh) })
+    expect(meshes).toHaveLength(1)
+    expect(meshes[0].geometry.attributes.position.count).toBe(3)
+    expect(loaded.animations).toEqual([])
+  })
+
+  it('loads mtllib material definitions through the managed resource route', async () => {
+    const originalFetch = globalThis.fetch
+    const calls: string[] = []
+    vi.stubGlobal('document', { baseURI: 'https://app.local/' })
+    vi.stubGlobal('ProgressEvent', class ProgressEvent {
+      type: string
+      lengthComputable = false
+      loaded = 0
+      total = 0
+      constructor(type: string, init: Record<string, unknown> = {}) {
+        this.type = type
+        Object.assign(this, init)
+      }
+    })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(input instanceof Request ? input.url : String(input))
+      return new Response('newmtl red\nKd 1 0 0\n', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }))
+    try {
+      const source = 'mtllib hero.mtl\no triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n'
+      const manager = makeAssetManager({ sessionId: 's1', modelPath: 'models/prop.obj', onMissing: () => {} })
+      const loaded = await loadModel('obj', new TextEncoder().encode(source), manager)
+      const meshes: Mesh[] = []
+      loaded.object.traverse((node) => { if ((node as Mesh).isMesh) meshes.push(node as Mesh) })
+      expect(meshes).toHaveLength(1)
+      const material = Array.isArray(meshes[0].material) ? meshes[0].material[0] : meshes[0].material
+      expect((material as { color?: { r: number; g: number } }).color?.r).toBeCloseTo(1)
+      expect((material as { color?: { r: number; g: number } }).color?.g).toBeCloseTo(0)
+      expect(calls.some((url) => url.includes('/edrv/model-asset') && url.includes('relative=hero.mtl'))).toBe(true)
+    } finally {
+      globalThis.fetch = originalFetch
+      vi.unstubAllGlobals()
+    }
   })
 
   it('rejects malformed model bytes with an error', async () => {

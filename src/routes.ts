@@ -9,7 +9,9 @@ import type { Ctx } from './store.js'
 import { VENDOR_PREFIX, imageDirOf, vendorDirOf } from './paths.js'
 import { admitRoute, readRpc, replyJson } from './httpGuard.js'
 import { serveModelAsset } from './modelAsset.js'
+import { serveMediaStream } from './mediaStream.js'
 import { MODEL_ASSET_PATH } from './shared/modelPreview.js'
+import { MEDIA_STREAM_PATH } from './shared/mediaPreview.js'
 
 const IMG_ROUTES = [
   { url: '/edrv/assets/compare-idle.png', file: 'compare_idle.png' },
@@ -186,6 +188,12 @@ export function registerRoutes(ctx: Ctx, config: unknown, handleRpc: RpcHandler,
     path: MODEL_ASSET_PATH,
     methods: ['GET', 'HEAD'],
     handler: (req, res) => serveModelAsset(ctx, req, res),
+  }, onWarning)
+  mountRoute(ctx, {
+    kind: 'exact',
+    path: MEDIA_STREAM_PATH,
+    methods: ['GET', 'HEAD'],
+    handler: (req, res) => serveMediaStream(ctx, req, res),
   }, onWarning)
   const images = imageDirOf(config, import.meta.url)
   for (const image of IMG_ROUTES) {

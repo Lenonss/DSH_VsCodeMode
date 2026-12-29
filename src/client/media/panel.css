@@ -1,0 +1,157 @@
+/* 音视频播放器：沿用 DSH 主题色，按需加载后才安装这些样式。 */
+.edrv-media-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.edrv-media-host > .edrv-media {
+  position: absolute;
+  inset: 0;
+}
+
+.edrv-media {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #1f2328);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.edrv-media-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, #e0e6e8);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.edrv-media-name {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.edrv-media-badge {
+  padding: 1px 8px;
+  border: 1px solid var(--dsw-alias-border-l1, #e0e6e8);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, #8a94a3);
+  white-space: nowrap;
+}
+
+.edrv-media-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, #8a94a3);
+  white-space: nowrap;
+}
+
+.edrv-media-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(127, 145, 170, 0.16), transparent 62%),
+    linear-gradient(180deg, rgba(127, 145, 170, 0.04), transparent);
+}
+
+.edrv-media-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: rgba(8, 10, 14, 0.92);
+}
+
+.edrv-media-stage-audio {
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.edrv-media-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(100%, 560px);
+  padding: 18px;
+  border: 1px solid var(--dsw-alias-border-l1, #e0e6e8);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.edrv-media-art {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--dsw-alias-border-l1, #e0e6e8);
+  border-radius: 14px;
+  color: var(--dsw-alias-brand-primary, #1f55d6);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #1f55d6) 10%, transparent);
+}
+
+.edrv-media-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.edrv-media-card-name {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.edrv-media-card-hint {
+  color: var(--dsw-alias-label-tertiary, #8a94a3);
+  font-size: 11px;
+}
+
+.edrv-media-audio-el {
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.edrv-media-el:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #1f55d6);
+  outline-offset: 2px;
+}
+
+@media (max-width: 620px) {
+  .edrv-media-meta {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .edrv-media-card {
+    align-items: flex-start;
+    padding: 14px;
+  }
+
+  .edrv-media-art {
+    width: 48px;
+    height: 48px;
+  }
+}

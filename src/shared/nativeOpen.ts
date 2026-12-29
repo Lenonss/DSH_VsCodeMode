@@ -9,6 +9,7 @@
  * 但编辑器可编辑性优先，仅用户显式加入 nativeOpenExts 才让位（同 avif 例外先例）。
  * 作者 ddj 2026年09月22号
  */
+import { mediaInfoOf } from './mediaPreview.js'
 
 /**
  * Office 文档后缀：官方 `dsh-client-ui-sidebar-documentpreview` 的 Office 渲染器
@@ -23,13 +24,14 @@ export const OFFICE_EXT: readonly string[] = ['doc', 'docx', 'xls', 'xlsx', 'ppt
  * `dsh-client-ui-sidebar-documentpreview/lib/client.js`）。这些后缀官方会给出
  * 「无法预览」提示；本插件让位官方，避免把二进制当文本读成乱码。
  *
- * ⚠️ 刻意例外：官方清单含 `avif`，但本插件图片预览支持 avif（浏览器原生解码），
- * 故从本表**移除** `avif` —— 保留本插件的图片预览优于官方的「不可预览」。
- * @author ddj 2026年09月18号
+ * ⚠️ 刻意例外：官方清单含 `avif`，但本插件图片预览支持 avif（浏览器原生解码）；
+ * 官方清单里的已支持音视频（mp4/mov/webm/m4v/mp3/wav/flac/ogg/m4a/aac/opus）
+ * 也由本插件播放器接管，故从本表移除。尚未支持的 avi/mkv 等仍保留让位。
+ * @author ddj 2026年09月18号 / 2026年12月29号
  */
 export const BLIND_EXT: readonly string[] = [
-  // 媒体
-  'mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'wmv', 'm4v', 'mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma', 'opus',
+  // 尚未由本插件支持的媒体容器
+  'avi', 'mkv', 'flv', 'wmv', 'wma',
   // 归档
   'zip', 'gz', 'tgz', 'bz2', 'xz', 'zst', '7z', 'rar', 'tar', 'jar',
   // 可执行与库
@@ -78,14 +80,45 @@ export function parseExtCsv(csv: unknown): Set<string> {
 }
 
 /**
+ * 判断后缀是否由本插件媒体播放器支持。
+ * @author ddj 2026年12月29号
+ * @param ext 无点小写后缀
+ * @returns 是否为插件已支持的音视频后缀
+ */
+function isMediaExt(ext: string): boolean {
+  return mediaInfoOf('file.' + ext) !== null
+}
+
+/**
+ * 清理原生预览设置：移除插件已支持的音视频后缀，保留其它后缀并去重。
+ * 空值回落默认原生预览清单。
+ * @author ddj 2026年12月29号
+ * @param value 设置原值
+ * @returns 清理后的逗号分隔后缀串
+ */
+export function cleanNativeCsv(value: unknown): string {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return DEFAULT_NATIVE_CSV
+  const tokens = raw.split(',').map((item) => item.trim().replace(/^\./, '').toLowerCase()).filter(Boolean)
+  if (tokens.length === 0) return DEFAULT_NATIVE_CSV
+  const kept: string[] = []
+  for (const ext of tokens) {
+    if (isMediaExt(ext) || kept.includes(ext)) continue
+    kept.push(ext)
+  }
+  return kept.join(',')
+}
+
+/**
  * 该路径是否命中「原生打开」范围（仅看用户配置集合；默认集语义由调用方
  * 与 deferToOfficial 取并，保持两判定各司其职）。
- * @author ddj 2026年09月22号
+ * 插件已支持的音视频即使出现在旧设置里也不命中，始终由插件播放器接管。
+ * @author ddj 2026年09月22号 / 2026年12月29号
  * @param path 文件路径
  * @param exts 已解析的后缀集合（parseExtCsv 产物）
  * @returns 是否命中
  */
 export function inNativeOpen(path: unknown, exts: ReadonlySet<string>): boolean {
   const ext = suffixOf(path)
-  return ext !== '' && exts.has(ext)
+  return ext !== '' && !isMediaExt(ext) && exts.has(ext)
 }

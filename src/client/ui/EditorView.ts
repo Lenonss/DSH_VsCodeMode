@@ -42,7 +42,8 @@ import { FLUSH_ALL_EVENT } from '../editorFlush.js'
 import { langOf, loadMonaco, snippetLanguageOf } from '../monaco/loader.js'
 import { bindEditActions, runEditAction } from '../monaco/editActions.js'
 import { addReloadGuard } from '../pageReload.js'
-import { clampZoom, clearZoomMem, dataUrlOf, isImagePath, isSvgPath, recallZoom, rememberZoom, zoomKeyOf, zoomStepOf } from '../imagePreview.js'
+import { clearViewMem, dataUrlOf, isImagePath, isSvgPath } from '../imagePreview.js'
+import { createImageViewer } from '../imageViewer.js'
 import { isMarkdownPath } from '../markdownPreview.js'
 import { hasOfficialHtmlPreview, isHtmlPath } from '../htmlPreview.js'
 import { HtmlPlanPanel } from '../htmlPlan/HtmlPlanPanel.js'
@@ -75,7 +76,9 @@ import {
 import { useFileWatch } from './useFileWatch.js'
 import { createPdfPanel } from '../pdf/pdfPanel.js'
 import { isModelPath, modelFormatOf } from '../../shared/modelPreview.js'
+import { isMediaPath, mediaInfoOf, mediaUrlOf } from '../../shared/mediaPreview.js'
 import { mountModel } from '../model/mountModel.js'
+import { mountMedia } from '../media/mountMedia.js'
 import { SvnDiffPanel } from './SvnDiffPanel.js'
 import { applyOfficial, editorFont, registerThemes, themeNameOf } from '../monaco/theme.js'
 import { createDiffRenderer } from '../monaco/diffRender.js'
@@ -374,8 +377,8 @@ export function EditorView(props) {
   const [imageSrc, setImageSrc] = React.useState(null) // 图片预览 data URL（图片 tab 专用，文本 tab 恒为 null）
   const [imgSize, setImgSize] = React.useState(null) // 图片自然尺寸 { w, h }（路径栏 meta）
   const [imgBroken, setImgBroken] = React.useState(false) // 图片解码失败（onError），显示占位与重试
-  const [imgZoom, setImgZoom] = React.useState(null) // 图片缩放比例（null=适应宽度；会话+路径级记忆，见 imagePreview.zoomKeyOf）
-  const imgElRef = React.useRef(null) // 预览 <img> 元素（适应宽度态下步进取实测缩放基准）
+  const imageHostRef = React.useRef(null) // 图片查看器外壳 div（命令式控制器接管）
+  const imageViewRef = React.useRef(null) // 当前图片查看器句柄（打开回执检查就绪状态）
   const svgTextRef = React.useRef(new Set()) // 强制以文本打开的 SVG 路径集合（toggleSvgText 维护）
   const mdPreviewRef = React.useRef(new Set()) // 处于预览态的 Markdown 路径集合（toggleMdPreview 维护；不持久化）
   const [pdfBytes, setPdfBytes] = React.useState(null) // 当前 PDF tab 的原始字节（null=加载中/非 PDF）
@@ -385,6 +388,9 @@ export function EditorView(props) {
   const [modelLoad, setModelLoad] = React.useState(null) // { path, sessionId, sequence, bytes, format }：当前模型页签的原始字节
   const [modelReady, setModelReady] = React.useState(null) // { path, sessionId, sequence }：首个 3D 画面已渲染
   const modelHostRef = React.useRef(null) // 3D 查看器外壳 div（按需加载的模型脚本接管）
+  const [mediaLoad, setMediaLoad] = React.useState(null) // { path, sessionId, sequence, kind, mime, label, streamUrl }：媒体流信息
+  const [mediaReady, setMediaReady] = React.useState(null) // { path, sessionId, sequence }：媒体元数据已就绪
+  const mediaHostRef = React.useRef(null) // 音视频播放器外壳 div（按需加载的媒体脚本接管）
   const [status, setStatus] = React.useState('')
   const [lspServers, setLspServers] = React.useState([])
   // AI 补全状态（底部状态栏段）：{ state: idle|busy|ok|error, detail, enabled }
@@ -698,8 +704,10 @@ export function EditorView(props) {
   const isImageActive = !!active && isImagePath(active) && !svgTextRef.current.has(active)
   // 当前 tab 是否为 PDF 面板（与 loadContent 分派条件同源）
   const isPdfActive = !!active && isPdfPath(active)
-  // 当前 tab 是否为 GLB/FBX 只读 3D 模型（与 loadContent 分派条件同源）
+  // 当前 tab 是否为 GLB/FBX/OBJ 只读 3D 模型（与 loadContent 分派条件同源）
   const isModelActive = !!active && isModelPath(active)
+  // 当前 tab 是否为音频/视频只读播放器（与 loadContent 分派条件同源）
+  const isMediaActive = !!active && isMediaPath(active)
   const univer = useUniver(sessionId ?? '')
   const [officeFallback, setOfficeFallback] = React.useState(new Set())
   const [officeExplicit, setOfficeExplicit] = React.useState(new Set())
@@ -1484,6 +1492,11 @@ export function EditorView(props) {
       loadModelFile(path, sid, seq, version)
       return
     }
+    // 音频/视频走 Range 流式播放器，不整文件读入，也不创建文本 model
+    if (isMediaPath(path)) {
+      loadMediaView(path, sid, seq)
+      return
+    }
     const cachedModel = force || missingRef.current.has(path) ? null : modelsRef.current.get(path)
     if (cachedModel) {
       // model 命中：直接显示其内容（切 tab 零等待），后台静默校验
@@ -1668,7 +1681,7 @@ export function EditorView(props) {
     readBinaryPreview(rpc, { sessionId: sid, path }).then((out) => {
       if (!loadCurrent(path, seq)) return
       const format = modelFormatOf(path)
-      if (!format) { failLoad(path, sid, seq, '仅支持 GLB 和 FBX 模型预览'); return }
+      if (!format) { failLoad(path, sid, seq, '仅支持 GLB、FBX 和 OBJ 模型预览'); return }
       let bytes = null
       if (out.ok && out.via === 'binary') bytes = out.bytes
       else {
@@ -1694,6 +1707,34 @@ export function EditorView(props) {
       if (!loadCurrent(path, seq)) return
       failLoad(path, sid, seq, '读取模型异常：' + String(error))
     })
+  }
+
+  /**
+   * 准备音频/视频播放器信息；真实字节由宿主 Range 路由按需流式返回。
+   * @author ddj 2026年12月29号
+   * @param path 媒体文件路径
+   * @param sid 会话 id
+   * @param seq 加载序号
+   */
+  const loadMediaView = (path, sid, seq) => {
+    setMediaLoad(null)
+    setMediaReady(null)
+    const info = mediaInfoOf(path)
+    if (!info) { failLoad(path, sid, seq, '仅支持常见音频或视频文件'); return }
+    setLoadError(null)
+    setError(null)
+    setLoadStage({ progress: 80, message: '加载' + info.label + '信息…' })
+    setStatus('正在加载' + info.label + '…')
+    setMediaLoad({
+      path,
+      sessionId: sid,
+      sequence: seq,
+      kind: info.kind,
+      mime: info.mime,
+      label: info.label,
+      streamUrl: mediaUrlOf(sid, path),
+    })
+    stampLoad(path, sid, seq)
   }
 
   // 挂载：接入会话级共享订阅（单定时器由 recordsFeed 持有，本组件不再自建 interval）
@@ -1732,7 +1773,7 @@ export function EditorView(props) {
     // 文件树同步：目录缓存按该路径失效并强制重列（外部新增/删除/改名都能看到）
     const eventId = emitFileChanged(change.path, { scope, kind: change.kind === 'deleted' ? 'structure' : 'text' })
     if (change.kind === 'modified' && change.path !== activeRef.current) {
-      if (isModelPath(change.path)) return
+      if (isModelPath(change.path) || isMediaPath(change.path)) return
       const currentScope = scope, map = modelsRef.current
       void rpc('edrv.read', { sessionId, path: change.path }).then((result) => {
         if (!result?.ok || map !== modelsRef.current || dirtyRef.current[change.path]) return
@@ -1782,7 +1823,7 @@ export function EditorView(props) {
    * @returns 比对结果；模型不可用/读失败 → null（按「需要重载」处理）
    */
   function readDiskCompare(path) {
-    if (isExcelPath(path) || useOffice(path) || isModelPath(path)) return Promise.resolve({ equal: false })
+    if (isExcelPath(path) || useOffice(path) || isModelPath(path) || isMediaPath(path)) return Promise.resolve({ equal: false })
     // A read-only page has no full Monaco buffer to compare. Acknowledge the observed
     // version as changed so polling advances its baseline instead of invalidating every reread.
     if (path === activeRef.current && (paging || pageChanged === pageIdentity)) return Promise.resolve({ equal: false })
@@ -2452,6 +2493,8 @@ export function EditorView(props) {
     setPdfBytes(null)
     setModelLoad(null)
     setModelReady(null)
+    setMediaLoad(null)
+    setMediaReady(null)
     setLoadError(null)
     setLoadStage({ progress: 10, message: '准备读取文件…' })
     setStatus('加载中…')
@@ -2488,6 +2531,8 @@ export function EditorView(props) {
     setPdfBytes(null)
     setModelLoad(null)
     setModelReady(null)
+    setMediaLoad(null)
+    setMediaReady(null)
     setLoadError(null)
   }
 
@@ -2641,8 +2686,8 @@ export function EditorView(props) {
   warmRef.current = (path) => {
     if (!path) return Promise.resolve(false)
     if (modelsRef.current.get(path)) return Promise.resolve(true)
-    // 图片/PDF/3D 模型不建文本 model（各自走预览控件），预热对它们没有意义
-    if (useOffice(path) || isExcelPath(path) || isImagePath(path) || isPdfPath(path) || isModelPath(path)) return Promise.resolve(false)
+    // 图片/PDF/3D 模型/音视频不建文本 model（各自走预览控件），预热对它们没有意义
+    if (useOffice(path) || isExcelPath(path) || isImagePath(path) || isPdfPath(path) || isModelPath(path) || isMediaPath(path)) return Promise.resolve(false)
     const sid = sessionId
     if (!sid) return Promise.resolve(false)
 
@@ -2671,7 +2716,7 @@ export function EditorView(props) {
    */
   const flushSave = (path) => {
     const target = path ?? active
-    if (isExcelPath(target) || isModelPath(target)) return false
+    if (isExcelPath(target) || isModelPath(target) || isMediaPath(target)) return false
     if (target && readSync(scope, target)) return false
     saveTimerRef.current?.flush()
     if (docRef.current) void docRef.current.flush(target)
@@ -2839,6 +2884,7 @@ export function EditorView(props) {
     }
     if (isImageActive) { setStatus('图片只读预览'); return }
     if (isModelActive) { if (!silent) setStatus('3D 模型只读预览'); return }
+    if (isMediaActive) { if (!silent) setStatus('音频/视频只读预览'); return }
     if (!silent) setStatus('保存中…')
     void saveDocument(active, !silent)
   }
@@ -2992,6 +3038,71 @@ export function EditorView(props) {
     }
   }, [isModelActive, active, sessionId, modelLoad, receiptLoad?.sequence])
 
+  // 音视频播放器装配：只给活动媒体页签挂一个原生播放器；切页签/关闭时停止播放并释放。
+  React.useEffect(() => {
+    const host = mediaHostRef.current
+    const data = mediaLoad
+    if (!isMediaActive || !data || !host || data.path !== active || data.sessionId !== sessionId) return
+    if (!acceptsLoad(receiptLoad, sessionId, data.path, data.sequence, loadSeqRef.current)) return
+    let alive = true
+    let handle = null
+    setMediaReady(null)
+    /** @author ddj 2026年12月29号 @param message 媒体加载或解码失败的原因。 */
+    function onMediaError(message) {
+      if (!alive || !loadCurrent(data.path, data.sequence)) return
+      setMediaLoad(null)
+      failLoad(data.path, sessionId, data.sequence, message)
+    }
+    void mountMedia(host, {
+      path: data.path,
+      sessionId,
+      kind: data.kind,
+      mime: data.mime,
+      label: data.label,
+      streamUrl: data.streamUrl,
+      onStatus: (text) => { if (alive) setStatus(text) },
+      onReady: () => {
+        if (!alive || !loadCurrent(data.path, data.sequence)) return
+        setMediaReady({ path: data.path, sessionId, sequence: data.sequence })
+        setLoadStage({ progress: 100, message: data.label + '已就绪' })
+      },
+      onError: onMediaError,
+    }).then((mounted) => {
+      if (!alive) { mounted.destroy(); return }
+      handle = mounted
+    }, (error) => {
+      onMediaError('媒体播放器加载失败：' + String(error))
+    })
+    return () => {
+      alive = false
+      handle?.destroy()
+      handle = null
+    }
+  }, [isMediaActive, active, sessionId, mediaLoad, receiptLoad?.sequence])
+
+  // 图片查看器装配：只给活动图片页签挂一个画布；切页签、解码失败或重新加载时销毁监听与手势。
+  React.useEffect(() => {
+    const host = imageHostRef.current
+    const sequence = receiptLoad?.sequence
+    if (!isImageActive || !imageSrc || !host || imgBroken) return
+    if (!acceptsLoad(receiptLoad, sessionId, active, sequence, loadSeqRef.current)) return
+    const handle = createImageViewer(host, {
+      src: imageSrc,
+      path: active,
+      sessionId,
+      showTextToggle: isSvgPath(active),
+      onSize: (nextSize) => setImgSize(nextSize),
+      onError: () => imageFailed(),
+      onReload: () => reloadFile(),
+      onToggleText: () => toggleSvgText(active),
+    })
+    imageViewRef.current = handle
+    return () => {
+      if (imageViewRef.current === handle) imageViewRef.current = null
+      handle.destroy()
+    }
+  }, [isImageActive, imageSrc, active, sessionId, imgBroken, receiptLoad?.sequence, receiptLoad?.status, receiptLoad?.path])
+
   // 行内差异自绘（decorations / view zones / minus overlay）→ diffRenderer
   // ⚠️ 依赖含 mdPreviewing：切回源码时编辑器实例被重建（见上方 model 同步 effect 的说明），
   // 不重跑则新实例上没有任何差异装饰，表现为「差异标记全部消失」。
@@ -3016,7 +3127,7 @@ export function EditorView(props) {
     // model 不在此销毁：跨挂载缓存按作用域存活（modelCache 切作用域时统一释放）
     for (const ctl of pdfCtlRef.current.values()) ctl.destroy()
     pdfCtlRef.current.clear()
-    clearZoomMem() // 图片缩放记忆随 EditorView 卸载清空（会话级生命周期，不持久化）
+    clearViewMem() // 图片查看位置记忆随 EditorView 卸载清空（会话级生命周期，不持久化）
     const root = editorRef.current && editorRef.current.getDomNode ? editorRef.current.getDomNode() : null
     if (root) {
       const ov = root.querySelector('.edrv-minus-overlay')
@@ -3554,34 +3665,6 @@ export function EditorView(props) {
     if (!tryNativeOpen(path)) { setStatus('打开官方 HTML 预览失败，请在对话中打开该文件'); return }
     setStatus('已在官方查看器打开网页预览')
   }
-  /** 当前图片的会话+路径级缩放记忆键（页签切换回来保留同一缩放）。 */
-  const imgZoomKey = zoomKeyOf(sessionId, active)
-
-  // 页签/会话切换时恢复该图片的记忆缩放（无记忆 = 初始适应宽度，等价 PDF page-width）
-  React.useEffect(() => { setImgZoom(recallZoom(imgZoomKey)) }, [imgZoomKey])
-
-  /**
-   * 应用图片缩放并写入页签记忆（null = 适应宽度；数值经 clampZoom 收敛 25%–400%）。
-   * @author ddj 2026年09月22号
-   * @param next 目标缩放（null = 适应宽度）
-   */
-  const applyImgZoom = (next) => {
-    const value = next === null ? null : clampZoom(next)
-    setImgZoom(value)
-    rememberZoom(imgZoomKey, value)
-  }
-
-  /**
-   * 图片缩放步进（10%/档，clamp 25%–400%）；适应宽度态先按渲染尺寸实测当前缩放作基准。
-   * @author ddj 2026年09月22号
-   * @param dir 方向：1 放大 / -1 缩小
-   */
-  const stepImgZoom = (dir) => {
-    const el = imgElRef.current
-    const measured = el && el.naturalWidth ? el.clientWidth / el.naturalWidth : 1
-    applyImgZoom(zoomStepOf(imgZoom ?? measured, dir))
-  }
-
   /**
    * Preserve image UI behavior while attributing decoder failure to its rendered load.
    * @private @author ddj 2026年09月28号
@@ -3593,51 +3676,25 @@ export function EditorView(props) {
   }
 
   /**
-   * 图片预览面板：工具条（尺寸 meta / 缩放 −＋适应宽度 / SVG 文本切换 / 刷新）+ 棋盘底图片。
-   * 初始适应宽度（等价 PDF page-width，0.1.7 官方统一缩放）；按钮样式与 PDF 工具条同款。
-   * @author ddj 2026年09月08号 / 2026年09月22号
+   * 图片解码失败时的占位面板，保留 SVG 文本切换与重新加载入口。
+   * @author ddj 2026年12月29号
+   * @returns 错误占位元素
    */
-  const imagePanel = () => React.createElement('div', { className: 'edrv-imgview' },
-    React.createElement('div', { className: 'edrv-imgview-bar' },
-      React.createElement('span', { className: 'edrv-imgview-meta' },
-        imgBroken ? '图片无法显示' : (imgSize ? imgSize.w + '×' + imgSize.h : '…')),
-      React.createElement('span', { style: { flex: 1 } }),
-      React.createElement('span', { className: 'edrv-pdf-page' },
-        imgZoom === null ? '适应' : Math.round(imgZoom * 100) + '%'),
-      React.createElement('button', {
-        className: 'edrv-pill edrv-pill-ghost edrv-pdf-zoom', title: '缩小（10%/档）',
-        onClick: () => stepImgZoom(-1),
-      }, '−'),
-      React.createElement('button', {
-        className: 'edrv-pill edrv-pill-ghost edrv-pdf-zoom', title: '放大（10%/档）',
-        onClick: () => stepImgZoom(1),
-      }, '＋'),
-      React.createElement('button', {
-        className: 'edrv-pill edrv-pill-ghost', title: '恢复适应宽度',
-        disabled: imgZoom === null, onClick: () => applyImgZoom(null),
-      }, '适应宽度'),
-      (isSvgPath(active) ? React.createElement('button', {
-        className: 'edrv-pill edrv-pill-ghost', title: '以文本方式查看/编辑（SVG 为文本格式）',
-        onClick: () => toggleSvgText(active),
-      }, '以文本打开') : null),
-      React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', title: '重新加载图片', onClick: () => reloadFile() }, '⟳ 刷新')),
-    React.createElement('div', { className: 'edrv-imgview-stage' },
-      (imgBroken
-        ? React.createElement('div', { className: 'edrv-imgview-broken' },
-            React.createElement('div', null, '图片解码失败，文件可能已损坏'),
-            React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', onClick: () => reloadFile() }, '重试'))
-        : React.createElement('img', {
-            className: 'edrv-imgview-img',
-            ref: imgElRef,
-            key: active + ':' + (receiptLoad?.sequence ?? 0),
-            src: imageSrc,
-            alt: active || '',
-            style: (imgZoom !== null && imgSize)
-              ? { width: Math.round(imgSize.w * imgZoom) + 'px', maxWidth: 'none', maxHeight: 'none' }
-              : undefined,
-            onLoad: (e) => { setImgBroken(false); setImgSize({ w: e.target.naturalWidth, h: e.target.naturalHeight }) },
-            onError: imageFailed,
-          }))))
+  function brokenImagePanel() {
+    return React.createElement('div', { className: 'edrv-imgview' },
+      React.createElement('div', { className: 'edrv-imgview-bar' },
+        React.createElement('span', { className: 'edrv-imgview-meta' }, '图片无法显示'),
+        React.createElement('span', { className: 'edrv-imgview-spacer' }),
+        (isSvgPath(active) ? React.createElement('button', {
+          className: 'edrv-pill edrv-pill-ghost', title: '以文本方式查看/编辑（SVG 为文本格式）',
+          onClick: () => toggleSvgText(active),
+        }, '以文本打开') : null),
+        React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', title: '重新加载图片', onClick: () => reloadFile() }, '⟳ 刷新')),
+      React.createElement('div', { className: 'edrv-imgview-stage edrv-imgview-broken-stage' },
+        React.createElement('div', { className: 'edrv-imgview-broken' },
+          React.createElement('div', null, '图片解码失败，文件可能已损坏'),
+          React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', onClick: () => reloadFile() }, '重试'))))
+  }
 
   /**
    * 关闭当前差异浮窗并清理 hover 锚点。
@@ -4728,16 +4785,17 @@ export function EditorView(props) {
       const actual = ed.getPosition()
       positionMatches = actual?.lineNumber === expected.lineNumber && actual?.column === expected.column
     }
-    const image = imgElRef.current
     return {
       sessionId, cwd, active, sequence: loadSeqRef.current, load: receiptLoad,
       mounted: Boolean(viewRootRef.current), blocked: false,
-      kind: isImageActive ? 'image' : isPdfActive ? 'pdf' : isModelActive ? 'model' : mdPreviewing ? 'markdown' : 'text',
+      kind: isImageActive ? 'image' : isPdfActive ? 'pdf' : isModelActive ? 'model' : isMediaActive ? 'media' : mdPreviewing ? 'markdown' : 'text',
       contentPath, contentReady, modelMatches, positionMatches,
-      imageLoaded: Boolean(imageSrc && !imgBroken && image?.getAttribute('src') === imageSrc && image.complete && image.naturalWidth > 0),
+      imageLoaded: Boolean(imageSrc && !imgBroken && imageViewRef.current?.isReady()),
       pdfLoaded: Boolean(pdfBytes && pdfHostRef.current?.querySelector('.page[data-loaded="true"]')),
       modelLoaded: Boolean(modelReady && modelReady.path === active && modelReady.sessionId === sessionId
         && modelReady.sequence === receiptLoad?.sequence && modelHostRef.current?.querySelector('canvas.edrv-model-canvas')),
+      mediaLoaded: Boolean(mediaReady && mediaReady.path === active && mediaReady.sessionId === sessionId
+        && mediaReady.sequence === receiptLoad?.sequence && mediaHostRef.current?.querySelector('.edrv-media-el')),
       engineError: monacoErr ? String(monacoErr) : null,
     }
   }
@@ -4812,8 +4870,8 @@ export function EditorView(props) {
   function openPath() {
     const p = (pathDraft || '').trim()
     if (!p) return
-    // 图片/PDF/3D 模型跳过文本读探测（二进制会被 host 拒绝），直接进 tab 由专用预览接管
-    if (isExcelPath(p) || isImagePath(p) || isPdfPath(p) || isModelPath(p)) {
+    // 图片/PDF/3D 模型/音视频跳过文本读探测（二进制会被 host 拒绝），直接进 tab 由专用预览接管
+    if (isExcelPath(p) || isImagePath(p) || isPdfPath(p) || isModelPath(p) || isMediaPath(p)) {
       openFile(p, false)
       setOpenInput(false); setPathDraft(''); setStatus('已打开'); setError(null)
       return
@@ -5002,6 +5060,10 @@ export function EditorView(props) {
     }
     if (isModelPath(path)) {
       host.textContent = '3D 模型 · 点击此编辑组继续查看'
+      return () => host.removeEventListener('pointerdown', focus)
+    }
+    if (isMediaPath(path)) {
+      host.textContent = '音频/视频 · 点击此编辑组继续查看'
       return () => host.removeEventListener('pointerdown', focus)
     }
     host.textContent = '加载中…'
@@ -5445,8 +5507,10 @@ export function EditorView(props) {
     body = React.createElement(ExcelHost, { key: excelScope + active, state: excelState(excelScope, active), path: active, cwd })
   } else if (isExcelActive) {
     body = loadingBody(loadStage.message || '读取 Excel…', loadStage.progress)
-  } else if (isImageActive && imageSrc) {
-    body = imagePanel()
+  } else if (isImageActive && imageSrc && !imgBroken) {
+    body = React.createElement('div', { className: 'edrv-imgview-host', ref: imageHostRef })
+  } else if (isImageActive && imgBroken) {
+    body = brokenImagePanel()
   } else if (isImageActive) {
     body = loadingBody(loadStage.message || '读取图片…', loadStage.progress)
   } else if (isPdfActive && pdfBytes) {
@@ -5461,6 +5525,14 @@ export function EditorView(props) {
     })
   } else if (isModelActive) {
     body = loadingBody(loadStage.message || '读取 3D 模型…', loadStage.progress)
+  } else if (isMediaActive && mediaLoad && mediaLoad.path === active && mediaLoad.sessionId === sessionId) {
+    body = React.createElement('div', {
+      className: 'edrv-media-host',
+      ref: mediaHostRef,
+      key: active + ':' + mediaLoad.sequence,
+    })
+  } else if (isMediaActive) {
+    body = loadingBody(loadStage.message || '加载媒体…', loadStage.progress)
   } else if (mdPreviewing && contentReady) {
     // Markdown 预览（需求 4）：复用已加载的文本内容渲染，不额外请求；编辑仍在源码态完成
     body = React.createElement(MarkdownPanel, {

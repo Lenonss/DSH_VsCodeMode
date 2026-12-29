@@ -13,6 +13,7 @@ import { log } from './log.js'
 import { setEnsureSideEditor } from './sidebarBridge.js'
 import { CACHE_KEY } from './paths.js'
 import { OFFICE_EXT, BLIND_EXT, suffixOf } from '../shared/nativeOpen.js'
+import { isMediaPath } from '../shared/mediaPreview.js'
 import { inNativePath } from './nativeOpenStore.js'
 import { hasOfficialHtmlPreview, isHtmlPath } from './htmlPreview.js'
 import { univerCapability } from './univer/store.js'
@@ -59,6 +60,7 @@ const DEFER_EXT_SET: Set<string> = new Set([...OFFICE_EXT, ...BLIND_EXT])
  */
 export function deferToOfficial(path: unknown): boolean {
   const ext = suffixOf(path)
+  if (isMediaPath(String(path ?? ''))) return false
   if (ext === 'html' || ext === 'htm') return hasOfficialHtmlPreview()
   return ext !== 'xlsx' && DEFER_EXT_SET.has(ext)
 }

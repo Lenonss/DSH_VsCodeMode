@@ -5,7 +5,7 @@
  */
 
 /** 支持的模型格式。 */
-export type ModelFormat = 'glb' | 'fbx'
+export type ModelFormat = 'glb' | 'fbx' | 'obj'
 
 /** 单个模型文件的最大读取字节数。 */
 export const MODEL_READ_CAP = 256 * 1024 * 1024
@@ -22,6 +22,7 @@ export const MODEL_PLACEHOLDER_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhE
 const MODEL_INFO: Record<ModelFormat, { label: string; mime: string }> = {
   glb: { label: 'GLB', mime: 'model/gltf-binary' },
   fbx: { label: 'FBX', mime: 'application/octet-stream' },
+  obj: { label: 'OBJ', mime: 'text/plain; charset=utf-8' },
 }
 
 const ASSET_MIME: Record<string, string> = {
@@ -34,6 +35,7 @@ const ASSET_MIME: Record<string, string> = {
   avif: 'image/avif',
   svg: 'image/svg+xml',
   bin: 'application/octet-stream',
+  mtl: 'text/plain; charset=utf-8',
 }
 
 /** 外部引用分类：inline=原样放行，local=读取模型目录内文件，blocked=拒绝。 */
@@ -58,18 +60,18 @@ function extensionOf(path: string): string {
  * 识别可预览的模型格式。
  * @author ddj 2026年12月29号
  * @param path 文件路径（`/` 或 `\` 分隔均可）
- * @returns 模型格式；不是 GLB/FBX 时返回 null
+ * @returns 模型格式；不是 GLB/FBX/OBJ 时返回 null
  */
 export function modelFormatOf(path: string): ModelFormat | null {
   const ext = extensionOf(path)
-  return ext === 'glb' || ext === 'fbx' ? ext : null
+  return ext === 'glb' || ext === 'fbx' || ext === 'obj' ? ext : null
 }
 
 /**
  * 判断路径是否为可预览的 3D 模型。
  * @author ddj 2026年12月29号
  * @param path 文件路径
- * @returns 是否为 GLB 或 FBX 文件
+ * @returns 是否为 GLB、FBX 或 OBJ 文件
  */
 export function isModelPath(path: string): boolean {
   return modelFormatOf(path) !== null
@@ -79,7 +81,7 @@ export function isModelPath(path: string): boolean {
  * 模型文件响应使用的 MIME。
  * @author ddj 2026年12月29号
  * @param path 模型文件路径
- * @returns GLB 为 model/gltf-binary；FBX 等其余情况为 application/octet-stream
+ * @returns 模型对应 MIME；未知格式回退 octet-stream
  */
 export function modelMimeOf(path: string): string {
   const format = modelFormatOf(path)
@@ -90,7 +92,7 @@ export function modelMimeOf(path: string): string {
  * 模型格式在界面上的显示名称。
  * @author ddj 2026年12月29号
  * @param path 模型文件路径
- * @returns GLB、FBX 或空串
+ * @returns GLB、FBX、OBJ 或空串
  */
 export function modelLabelOf(path: string): string {
   const format = modelFormatOf(path)
@@ -98,7 +100,7 @@ export function modelLabelOf(path: string): string {
 }
 
 /**
- * 判断同目录资源是否属于允许读取的贴图或外部缓冲类型。
+ * 判断同目录资源是否属于允许读取的贴图、材质库或外部缓冲类型。
  * @author ddj 2026年12月29号
  * @param path 资源路径或相对引用
  * @returns 是否为允许读取的资源

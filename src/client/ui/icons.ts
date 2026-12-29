@@ -12,6 +12,9 @@ import React from 'react'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import { classifyFileType, FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { EdrvIconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import { mediaInfoOf } from '../../shared/mediaPreview.js'
+import { modelFormatOf } from '../../shared/modelPreview.js'
+import { isUniverPath } from '../../shared/univer.js'
 
 /** 图标组件形状（与垫片 EdrvIconProps 兼容）。 */
 type IconComponent = (props: EdrvIconProps) => unknown
@@ -136,6 +139,125 @@ const fileIconCache = new Map<string, React.ReactElement | null>()
 /** 目录图标元素（闭合/展开各一份，理由同上）。 */
 const dirIconCache = new Map<string, React.ReactElement>()
 
+/** 本地补充图标类型：官方分类器归为 other、但插件支持预览或编辑的文件。 */
+type LocalIconKind = 'audio' | 'model' | 'univer' | 'text'
+/** 补充类型：本地绘制类型加上需要显式指定官方 kind 的类型。 */
+type ExtraIconKind = LocalIconKind | 'video' | 'markdown' | 'json'
+
+const TEXT_EXTENSIONS = new Set(['txt', 'log', 'conf'])
+const EXTRA_EXT_KINDS: ReadonlyMap<string, 'markdown' | 'json'> = new Map([
+  ['mdc', 'markdown'],
+  ['code-snippets', 'json'],
+])
+
+/** 官方文件页轮廓路径（与 FileTypeIcon 同形，本地图标沿用同一轮廓）。 */
+const FILE_BODY_PATH = 'M8.49 28H19.51C21.65 28 22.72 28 23.56 27.65C24.68 27.19 25.58 26.29 26.04 25.17C26.39 24.33 26.39 23.26 26.39 21.12V8.79C26.39 8.33 26.39 8.1 26.35 7.88C26.29 7.58 26.17 7.3 26.01 7.05C25.88 6.86 25.72 6.7 25.39 6.37L20.06 1.01C19.73 0.68 19.57 0.52 19.38 0.39C19.13 0.22 18.84 0.1 18.55 0.04C18.33 0 18.09 0 17.62 0H8.49C6.35 0 5.28 0 4.44 0.35C3.32 0.81 2.42 1.71 1.96 2.83C1.61 3.67 1.61 4.74 1.61 6.88V21.12C1.61 23.26 1.61 24.33 1.96 25.17C2.42 26.29 3.32 27.19 4.44 27.65C5.28 28 6.35 28 8.49 28Z'
+const FILE_FOLD_PATH = 'M26.39 7.37L19.05 0V3.77C19.05 4.89 19.05 5.45 19.24 5.89C19.48 6.48 19.95 6.95 20.53 7.19C20.98 7.37 21.53 7.37 22.65 7.37H26.39Z'
+
+/**
+ * 取路径末段的小写扩展名。
+ * @author ddj 2026年12月29号
+ * @param path 文件路径或文件名
+ * @returns 无点小写扩展名；无扩展名返回空串
+ */
+function lowerExtension(path: string): string {
+  const base = String(path || '').split(/[\\/]/).pop() || ''
+  const dot = base.lastIndexOf('.')
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
+}
+
+/**
+ * 识别插件支持但官方分类器漏掉的文件类型。
+ * 媒体与模型格式复用 shared 判定，避免扩展名表在图标模块重复维护。
+ * @author ddj 2026年12月29号
+ * @param path 文件路径或文件名
+ * @returns 补充图标类型；不属于补充范围返回 null
+ */
+function extraKindOf(path: string): ExtraIconKind | null {
+  const media = mediaInfoOf(path)
+  if (media) return media.kind === 'audio' ? 'audio' : 'video'
+  if (modelFormatOf(path)) return 'model'
+  if (isUniverPath(path)) return 'univer'
+  const ext = lowerExtension(path)
+  if (TEXT_EXTENSIONS.has(ext)) return 'text'
+  return EXTRA_EXT_KINDS.get(ext) ?? null
+}
+
+/**
+ * 判断补充类型是否需要本地绘制图标。
+ * @author ddj 2026年12月29号
+ * @param kind 补充图标类型
+ * @returns 是否为本地图标类型
+ */
+function isLocalKind(kind: ExtraIconKind): kind is LocalIconKind {
+  return kind === 'audio' || kind === 'model' || kind === 'univer' || kind === 'text'
+}
+
+/**
+ * 构造本地图标的内部标记（白色线条或色块）。
+ * @author ddj 2026年12月29号
+ * @param kind 本地图标类型
+ * @returns 标记节点
+ */
+function localMarks(kind: LocalIconKind): React.ReactNode {
+  if (kind === 'audio') {
+    return React.createElement('g', { fill: '#fff' },
+      React.createElement('rect', { key: 'a', x: 9.2, y: 14.8, width: 1.6, height: 4.4, rx: 0.8 }),
+      React.createElement('rect', { key: 'b', x: 11.9, y: 12.6, width: 1.6, height: 8.8, rx: 0.8 }),
+      React.createElement('rect', { key: 'c', x: 14.6, y: 14, width: 1.6, height: 6, rx: 0.8 }),
+      React.createElement('rect', { key: 'd', x: 17.3, y: 12.2, width: 1.6, height: 9.6, rx: 0.8 }))
+  }
+  if (kind === 'model') {
+    return React.createElement('path', {
+      d: 'M14 10.2l4.8 2.7v5.4L14 21l-4.8-2.7v-5.4zM9.2 12.9L14 15.6l4.8-2.7M14 15.6V21',
+      fill: 'none', stroke: '#fff', strokeWidth: 1.25, strokeLinejoin: 'round',
+    })
+  }
+  if (kind === 'univer') {
+    return React.createElement(React.Fragment, null,
+      React.createElement('path', { key: 'top', d: 'M9.2 13.4L14 11l4.8 2.4L14 15.8z', fill: '#fff' }),
+      React.createElement('path', {
+        key: 'stack',
+        d: 'M9.2 16.6L14 19l4.8-2.4M9.2 19.2L14 21.6l4.8-2.4',
+        fill: 'none', stroke: '#fff', strokeWidth: 1.25, strokeLinecap: 'round',
+      }))
+  }
+  return React.createElement('path', {
+    d: 'M10 13.2h8M10 16h8M10 18.8h5',
+    fill: 'none', stroke: '#fff', strokeWidth: 1.3, strokeLinecap: 'round',
+  })
+}
+
+/**
+ * 渲染本地补充文件图标（沿用官方文件页轮廓与 16px 尺寸）。
+ * @author ddj 2026年12月29号
+ * @param kind 本地图标类型
+ * @returns 图标元素
+ */
+function localIconEl(kind: LocalIconKind): React.ReactElement {
+  return React.createElement('svg', {
+    width: 16, height: 16, viewBox: '0 0 28 28', fill: 'none',
+    className: 'edrv-tree-icon edrv-file-icon edrv-file-icon-' + kind,
+    'aria-hidden': true, focusable: false,
+  },
+  React.createElement('path', { key: 'body', d: FILE_BODY_PATH, fill: 'currentColor' }),
+  React.createElement('path', { key: 'fold', d: FILE_FOLD_PATH, fill: '#fff', fillOpacity: 0.7 }),
+  localMarks(kind))
+}
+
+/**
+ * 写入文件图标缓存，超限时整体重置。
+ * @author ddj 2026年12月29号
+ * @param key 图标缓存键
+ * @param el 图标元素或 null
+ * @returns 写入的元素
+ */
+function cacheFileIcon(key: string, el: React.ReactElement | null): React.ReactElement | null {
+  if (fileIconCache.size >= FILE_ICON_CACHE_MAX) fileIconCache.clear()
+  fileIconCache.set(key, el)
+  return el
+}
+
 /**
  * 目录图标元素（官方 IconFolderClose16/Open16，与文件树同一套原语）。
  * @author ddj 2026年09月10号 / 2026年11月23号
@@ -154,17 +276,31 @@ export function dirIconEl(isOpen = false): React.ReactElement | null {
 }
 
 /**
- * 文件图标元素（官方 FileTypeIcon + classifyFileType 分类，未知类型为 other）。
- * 文件树、SVN 变更行与提交/更新窗口共用；元素按分类缓存，重复渲染不重建。
- * @author ddj 2026年09月23号 / 2026年11月23号
+ * 文件图标元素（插件补充类型优先，其余走官方 FileTypeIcon 分类）。
+ * 文件树、SVN 变更行与提交/更新窗口共用；元素按最终类型缓存，重复渲染不重建。
+ * @author ddj 2026年09月23号 / 2026年11月23号 / 2026年12月29号
  * @param name 文件名（含扩展名；目录由调用方走目录图标）
- * @returns 图标元素；原语缺失或分类异常返回 null
+ * @returns 图标元素；官方原语缺失或分类异常时按类型回退
  */
 export function fileIconEl(name: string): React.ReactElement | null {
-  if (typeof FileTypeIcon !== 'function' || typeof classifyFileType !== 'function') return null
-  let kind: ReturnType<typeof classifyFileType>
+  const path = String(name ?? '')
+  let extra: ExtraIconKind | null = null
   try {
-    kind = classifyFileType(String(name ?? ''))
+    extra = extraKindOf(path)
+  } catch (error) {
+    extra = null
+  }
+
+  if (extra && isLocalKind(extra)) {
+    const key = 'local:' + extra
+    if (fileIconCache.has(key)) return fileIconCache.get(key) ?? null
+    return cacheFileIcon(key, localIconEl(extra))
+  }
+
+  if (typeof FileTypeIcon !== 'function') return null
+  let kind: string
+  try {
+    kind = extra ?? (typeof classifyFileType === 'function' ? classifyFileType(path) : 'other')
   } catch (error) {
     return null
   }
@@ -178,9 +314,7 @@ export function fileIconEl(name: string): React.ReactElement | null {
   } catch (error) {
     el = null
   }
-  if (fileIconCache.size >= FILE_ICON_CACHE_MAX) fileIconCache.clear()
-  fileIconCache.set(cacheKey, el)
-  return el
+  return cacheFileIcon(cacheKey, el)
 }
 
 /**

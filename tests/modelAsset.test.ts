@@ -27,6 +27,7 @@ async function setup() {
   const modelDir = join(root, 'models')
   await mkdir(join(modelDir, 'textures'), { recursive: true })
   await writeFile(join(modelDir, 'hero.fbx'), Buffer.from('fbx'))
+  await writeFile(join(modelDir, 'hero.mtl'), Buffer.from('newmtl body\nKd 1 0 0\n'))
   await writeFile(join(modelDir, 'huge.glb'), Buffer.from('glb'))
   await writeFile(join(modelDir, 'wood.png'), Buffer.from([1, 2, 3]))
   await writeFile(join(modelDir, 'textures', 'steel.jpg'), Buffer.from([4, 5]))
@@ -87,6 +88,14 @@ describe('model asset route', () => {
     expect(out.headers.get('content-type')).toBe('image/jpeg')
     expect(out.headers.get('cache-control')).toBe('no-store')
     expect(Buffer.from(out.body as Buffer)).toEqual(await readFile(join(modelDir, 'textures', 'steel.jpg')))
+  })
+
+  it('serves a same-directory material library for an OBJ model', async () => {
+    const { ctx } = await setup()
+    const out = await requestAsset(ctx, { ...modelQuery, relative: 'hero.mtl' })
+    expect(out.status).toBe(200)
+    expect(out.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(String(out.body)).toBe('newmtl body\nKd 1 0 0\n')
   })
 
   it('maps an absolute local reference to the same-directory basename', async () => {

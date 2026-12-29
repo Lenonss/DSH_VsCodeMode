@@ -282,7 +282,11 @@ describe('registerOfficialFileClaim', () => {
     expect(canOpen('dsh-resource://file/session/s1/a.xlsx')).toBe(true)
     expect(canOpen('dsh-resource://file/session/s1/a.pptx')).toBe(false)
     expect(canOpen('dsh-resource://file/session/s1/a.zip')).toBe(false)
-    expect(canOpen('dsh-resource://file/session/s1/a.mp4')).toBe(false)
+    expect(canOpen('dsh-resource://file/session/s1/a.avi')).toBe(false)
+    // 已支持的音视频改由插件播放器接管
+    expect(canOpen('dsh-resource://file/session/s1/a.mp4')).toBe(true)
+    expect(canOpen('dsh-resource://file/session/s1/a.wav')).toBe(true)
+    expect(canOpen('dsh-resource://file/session/s1/a.mp3')).toBe(true)
     // 自研保留：文本/代码/图片/PDF/Markdown 仍归本插件编辑器
     expect(canOpen('dsh-resource://file/session/s1/a.md')).toBe(true)
     expect(canOpen('dsh-resource://file/session/s1/a.png')).toBe(true)
@@ -315,6 +319,11 @@ describe('registerOfficialFileClaim', () => {
     expect(canOpen('dsh-resource://file/session/s1/notes.md')).toBe(false)
     expect(canOpen('dsh-resource://file/session/s1/other.mdx')).toBe(false)
     expect(canOpen('dsh-resource://file/session/s1/a.ts')).toBe(true)
+    // 旧设置里残留的媒体后缀被清理，不会把音视频重新交给官方预览
+    setNativeCsv('wav,mp3,mp4,md')
+    expect(canOpen('dsh-resource://file/session/s1/a.wav')).toBe(true)
+    expect(canOpen('dsh-resource://file/session/s1/a.mp4')).toBe(true)
+    expect(canOpen('dsh-resource://file/session/s1/notes.md')).toBe(false)
     // 复位默认 → 恢复认领（防状态泄漏到后续用例）
     resetNativeOpen()
     expect(canOpen('dsh-resource://file/session/s1/notes.md')).toBe(true)
@@ -328,10 +337,13 @@ describe('deferToOfficial（G2：Office / 不可预览后缀让位官方）', ()
     for (const ext of OFFICE_EXT) expect(deferToOfficial('a.' + ext)).toBe(ext !== 'xlsx')
   })
 
-  it('官方不可预览二进制容器让位', () => {
+  it('官方不可预览二进制容器让位，已支持音视频不让位', () => {
     for (const ext of BLIND_EXT) expect(deferToOfficial('a.' + ext)).toBe(true)
     expect(deferToOfficial('dir/sub/a.zip')).toBe(true)
-    expect(deferToOfficial('D:\\w\\a.mp4')).toBe(true)
+    expect(deferToOfficial('D:\\w\\a.avi')).toBe(true)
+    for (const ext of ['mp4', 'mov', 'webm', 'm4v', 'mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus']) {
+      expect(deferToOfficial('a.' + ext), ext).toBe(false)
+    }
   })
 
   it('大小写不敏感，且无后缀/隐藏文件不误判', () => {
@@ -367,10 +379,10 @@ describe('deferToOfficial（G2：Office / 不可预览后缀让位官方）', ()
   })
 
   it('清单取自官方常量（防止漏抄）：计数与去重自洽', () => {
-    // 官方 UNVIEWABLE_BINARY_EXTENSIONS 共 64 项；本表移除 Office 类后缀（已入 OFFICE_EXT 让位）
-    // 与 avif（本插件支持图片预览）→ 64 - 11 - 1 = 52。
+    // 官方 UNVIEWABLE_BINARY_EXTENSIONS 共 64 项；本表移除 Office 类后缀（已入 OFFICE_EXT 让位）、
+    // avif（本插件支持图片预览）与已支持音视频 11 项 → 64 - 11 - 1 - 11 = 41。
     expect(OFFICE_EXT.length).toBe(11)
-    expect(BLIND_EXT.length).toBe(52)
+    expect(BLIND_EXT.length).toBe(41)
     const all = [...OFFICE_EXT, ...BLIND_EXT]
     expect(new Set(all).size).toBe(all.length)
     expect(all.every((e) => /^[a-z0-9]+$/.test(e))).toBe(true)

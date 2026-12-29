@@ -44,7 +44,7 @@ function refuseAsset(res: ServerResponse, status: number, error: string): void {
  */
 async function modelDirOf(ctx: Ctx, sessionId: string | undefined, modelPath: string):
 Promise<{ dir: string } | { error: string; status: number }> {
-  if (!isModelPath(modelPath)) return { error: '仅支持读取 GLB/FBX 模型的同目录资源', status: 400 }
+  if (!isModelPath(modelPath)) return { error: '仅支持读取模型文件的同目录资源', status: 400 }
   const sc = await resolveScope(ctx, sessionId)
   if ('err' in sc) return { error: sc.err, status: 404 }
   const fs = ctx.get('fs')
@@ -79,7 +79,7 @@ export async function serveModelAsset(ctx: Ctx, req: IncomingMessage, res: Serve
 
   const ref = modelRefOf(query.get('relative') ?? '')
   if (ref.kind !== 'local' || !ref.path || !isModelAsset(ref.path)) {
-    refuseAsset(res, 403, '仅允许读取模型目录内的贴图或 .bin 文件')
+    refuseAsset(res, 403, '仅允许读取模型目录内的材质库、贴图或 .bin 文件')
     return
   }
 

@@ -35,12 +35,14 @@ const CHUNK_KEYS: Record<string, string[]> = {
   'client.excel.js': ['editExcel', 'exportExcel', 'notifyExcel', 'openOriginal'],
   'client.excelcodec.js': [],
   'client.model.js': [],
+  'client.media.js': [],
 }
 
 /** Chunk stylesheet each chunk must declare (only the engine carries CSS today). */
 const CHUNK_STYLES: Record<string, string | undefined> = {
   'client.excel.js': 'src/client/excel/panel.css',
   'client.model.js': 'src/client/model/viewer.css',
+  'client.media.js': 'src/client/media/panel.css',
 }
 
 /**
@@ -71,6 +73,7 @@ async function fixture(): Promise<string> {
     writeFile(join(directory, 'client.excel.js'), chunk('client.excel.js', 'excelPanel')),
     writeFile(join(directory, 'client.excelcodec.js'), `window.__ModuleLoader__.load({id:'${OWNER}',chunk:'client.excelcodec.js',factory:(require)=>({decodeExcel:function(){return 1},downloadExcel:function(){return 1}})${metaOf()}});`),
     writeFile(join(directory, 'client.model.js'), chunk('client.model.js', 'modelPanel')),
+    writeFile(join(directory, 'client.media.js'), chunk('client.media.js', 'mediaPanel')),
   ])
   return directory
 }
@@ -82,9 +85,9 @@ async function cleanup(): Promise<void> {
 afterEach(cleanup)
 
 describe('client artifact registration contract', () => {
-  it('accepts the root and all five native package-local chunk wrappers', async () => {
+  it('accepts the root and all six native package-local chunk wrappers', async () => {
     const result = await checkArtifacts(await fixture(), undefined, { engineFloor: 0 })
-    expect(Object.keys(result.bytes)).toEqual(['index.js', 'client.js', 'client.rules.js', 'client.debug.js', 'client.excel.js', 'client.excelcodec.js', 'client.model.js'])
+    expect(Object.keys(result.bytes)).toEqual(['index.js', 'client.js', 'client.rules.js', 'client.debug.js', 'client.excel.js', 'client.excelcodec.js', 'client.model.js', 'client.media.js'])
     expect(result.native).toHaveProperty('skipped')
   })
   it('rejects a root bundle that re-inlined an engine chunk', async () => {
