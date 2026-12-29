@@ -33,7 +33,7 @@ import { hasOfficial } from './reviewDb.js'
 import { log } from './log.js'
 import { planRuntimeAssets, renderAutoPlanPage } from './planAutoPage.js'
 import { wrapAuthoredHtml } from './planPageShell.js'
-import { packPlanPage } from './planPagePack.js'
+import { packPlanPage, repairableOf } from './planPagePack.js'
 import { beginOperation } from './slowLog.js'
 import type { Registry, SessionScope } from './registry.js'
 import { bucketOf, cwdOfSession, resolveScope, sessionOf } from './registry.js'
@@ -53,6 +53,7 @@ import { patchLauncher, readQuickMenu, saveQuickMenu } from './quickMenu.js'
 import { managerPort } from './mcpManagerBridge.js'
 import { officialMcpInfo } from './officialMcp.js'
 import { normalizeFileOpenTool, FILE_OPEN_DEFAULT, FILE_OPEN_SETTINGS_NS, sectionOf, updateSection } from './fileOpenSettings.js'
+import type { OpenSettingsHandle } from './fileOpenSettings.js'
 import { INTEGRATION_BASE_DEFAULT } from './shared/integration.js'
 import { shellMenuRegister, shellMenuRemove, shellMenuStatus } from './integrate.js'
 import { unityAdd, unityInstall, unityList, unityRemove } from './unityBridge.js'
@@ -805,6 +806,7 @@ export function buildHandlers(
   fileVersions?: FileVersions,
   svnHandlers?: Partial<RpcHandlerMap>,
   dapHandlers?: Partial<RpcHandlerMap>,
+  settings?: OpenSettingsHandle,
 ): RpcHandlerMap {
   return {
     // edrv.lsp.* 由 createLspRpc 一次性提供（tracker 跨请求保留），这里并入。
@@ -938,7 +940,13 @@ export function buildHandlers(
         const assets = await planRuntimeAssets()
         return { ok: true, html: wrapAuthoredHtml(packed, assets.shell, assets) }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        const repairable = repairableOf(error)
+        const canRepair = repairable && settings?.planRepair?.() === true
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          ...(repairable ? { repairable: true, pagePath: String(args.path ?? ''), ...(canRepair ? { canRepair: true } : {}) } : {}),
+        }
       }
     },
     'edrv.accept': async (args) => {
@@ -2173,10 +2181,11 @@ export async function handleRpc<M extends RpcMethod>(
   fileVersions?: FileVersions,
   svnHandlers?: Partial<RpcHandlerMap>,
   dapHandlers?: Partial<RpcHandlerMap>,
+  settings?: OpenSettingsHandle,
 ): Promise<RpcResult<M>> {
   const done = beginOperation('rpc:' + String(method))
   try {
-    const handlers = buildHandlers(ctx, registry, searcher, contentSearcher, lspHandlers, aiHandlers, fileVersions, svnHandlers, dapHandlers)
+    const handlers = buildHandlers(ctx, registry, searcher, contentSearcher, lspHandlers, aiHandlers, fileVersions, svnHandlers, dapHandlers, settings)
     const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined
     if (typeof handler !== 'function') return { ok: false, error: '未知方法: ' + String(method) } as RpcResult<M>
     return await handler(args)

@@ -27,12 +27,13 @@ export function AiSettings() {
   const [busy, setBusy] = React.useState(false)
 
   React.useEffect(() => {
-    Promise.all([rpc('edrv.ai.configGet', {}), rpc('edrv.ai.models', {})])
-      .then(([c, d]) => {
+    Promise.all([rpc('edrv.ai.configGet', {}), rpc('edrv.ai.models', {}), rpc('edrv.planRepair.configGet', {})])
+      .then(([c, d, r]) => {
         if (c.ok) {
           setCfg({
             enabled: c.enabled, provider: c.provider, model: c.model, effort: c.effort,
             taskProvider: c.taskProvider || '', taskModel: c.taskModel || '', taskEffort: c.taskEffort || '',
+            repairEnabled: r?.ok === true && r.enabled === true,
           })
         } else setError(c.error || '配置读取失败')
         if (d.ok) setDir(d)
@@ -60,10 +61,11 @@ export function AiSettings() {
     try {
       const res = await rpc('edrv.ai.configUpdate', patch)
       if (!res.ok) throw new Error(res.error || '保存失败')
-      setCfg({
+      setCfg((prev) => ({
         enabled: res.enabled, provider: res.provider, model: res.model, effort: res.effort,
         taskProvider: res.taskProvider || '', taskModel: res.taskModel || '', taskEffort: res.taskEffort || '',
-      })
+        repairEnabled: prev?.repairEnabled === true,
+      }))
       setAiInlineEnabled(res.enabled)
       setNote('已保存')
       window.dispatchEvent(new CustomEvent('edrv:ai-config', { detail: { enabled: res.enabled } }))
@@ -75,6 +77,22 @@ export function AiSettings() {
   }
 
   const toggle = () => save({ enabled: !cfg.enabled })
+
+  /** 切换「计划页打包失败自动修复」开关。 */
+  const toggleRepair = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const res = await rpc('edrv.planRepair.configUpdate', { enabled: !cfg.repairEnabled })
+      if (!res.ok) throw new Error(res.error || '保存失败')
+      setCfg((prev) => ({ ...prev, repairEnabled: res.enabled === true }))
+      setNote('已保存')
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   /** 下拉值 `provider/model` → 换模型 patch（档位不属新模型时一并清空；补全/任务两组共用）。 */
   const patchOfModel = (value, keys) => {
@@ -140,6 +158,14 @@ export function AiSettings() {
           React.createElement('option', { value: '' }, '跟随默认'),
           taskEfforts.map((e) => React.createElement('option', { key: e.id, value: e.id }, e.name))),
       ) : null,
+    ),
+    React.createElement('h3', null, '计划页打包修复'),
+    React.createElement('p', { className: 'vsm-lsp-note' },
+      '作者页打包失败时，用 DSH 辅助模型自动修复页面：修复版通过重新打包后才写回原页，原文件备份为 plan.html.bak；修复失败时计划页签改用标准页显示。',
+      '所用模型在「设置 → 模型 → 辅助模型」的「计划页修复」任务里选择。修复会把页面内容和打包报错发给该模型所在的提供方，可能产生费用。'),
+    React.createElement('div', { className: 'vsm-lsp-row' },
+      React.createElement(Button, { variant: cfg.repairEnabled ? 'primary' : 'outline', size: 'sm', 'aria-pressed': cfg.repairEnabled, disabled: busy, onClick: () => { void toggleRepair() } },
+        cfg.repairEnabled ? '已开启（点击关闭）' : '已关闭（点击开启）'),
     ),
     React.createElement(SettingNotice, { message: note }),
     React.createElement(SettingNotice, { message: error, error: true }),

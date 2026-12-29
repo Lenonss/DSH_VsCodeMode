@@ -613,6 +613,11 @@ export interface RpcRequestMap {
   'edrv.planPage.render': { sessionId?: string; markdown: string }
   /** HTML 计划模式：把作者页用技能 pack.mjs 打包成单文件 HTML（只写系统临时文件）。 */
   'edrv.planPage.pack': { sessionId?: string; path: string }
+  /** HTML 计划模式：打包失败后用 DSH 辅助模型修复作者页，校验通过才写回原页并备份。 */
+  'edrv.planPage.repair': { sessionId?: string; path: string; error: string; manual?: boolean }
+  /** HTML 计划模式：读取/写入「打包失败自动修复」开关。 */
+  'edrv.planRepair.configGet': {}
+  'edrv.planRepair.configUpdate': { enabled: boolean }
   /** 测试验收模式：读派生视图（页签与 chip 轮询；force 跳过缓存）。 */
   'edrv.testCheck.get': { sessionId?: string; id?: string; force?: boolean }
   /** 测试验收模式：手动上报一条结果（页签工具栏；summary 就是证据）。 */
@@ -931,6 +936,9 @@ export interface RpcOkMap {
   'edrv.uiState.set': object
   'edrv.planPage.render': { html: string }
   'edrv.planPage.pack': { html: string }
+  'edrv.planPage.repair': { html: string; backup?: string }
+  'edrv.planRepair.configGet': { enabled: boolean }
+  'edrv.planRepair.configUpdate': { enabled: boolean }
   'edrv.testCheck.get': { view: TestCheckView }
   'edrv.testCheck.report': { view: TestCheckView; filed: string }
   'edrv.testCheck.snapshot': { path: string; view: TestCheckView }
@@ -971,7 +979,7 @@ export type MissingRefusal = 'official-covered' | 'official-decided' | 'no-recor
 /** 统一响应：{ok:true, ...payload} 或 {ok:false, error}。 */
 export type RpcResult<M extends RpcMethod> =
   | ({ ok: true } & RpcOkMap[M])
-  | { ok: false; error: string; code?: 'file-too-large' | 'file-missing' | 'invalid-utf8' | 'not-repairable' | 'enc-conflict' | 'receipt-unavailable' | MissingRefusal; reason?: Extract<import('./textPages.js').TextPageResult, { ok: false }>['reason'] }
+  | { ok: false; error: string; code?: 'file-too-large' | 'file-missing' | 'invalid-utf8' | 'not-repairable' | 'enc-conflict' | 'receipt-unavailable' | MissingRefusal; reason?: Extract<import('./textPages.js').TextPageResult, { ok: false }>['reason']; repairable?: boolean; canRepair?: boolean; pagePath?: string }
 
 /** 每个方法的 handler 签名（host 分发表与 client 类型检查共用）。 */
 export type RpcHandler<M extends RpcMethod> = (

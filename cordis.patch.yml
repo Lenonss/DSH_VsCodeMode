@@ -35,6 +35,9 @@
 - insert:
     - id: dsh-vscode-mode
       name: 'dsh-vscode-mode'
+    # 计划页打包失败自动修复：在「设置 → 模型 → 辅助模型」里单独配置所用模型。
+    - id: auxiliary-model-html-plan-repair
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
 
 # ── 内置 Claude Code 预设 ───────────────────────────────────────────────────
 # 这条声明原先来自第三方包 dsh-claude-preset。DSH 0.2.3-alpha.2 把 Office 工具包

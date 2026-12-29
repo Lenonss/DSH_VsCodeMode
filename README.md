@@ -99,6 +99,10 @@
   已有代码/文案用 `ref` 围栏或 `<doc-code>` / `<doc-text>` 只写位置，插件在打开页面时从工作区读取原文；
   长引用默认折叠、超限显示错误卡，作者页带引用时不走缓存，文件改动后重新打开即可看到最新内容。
   附件：`/html-plan` 把图片/文件复制到 `plans/<slug>/assets/`，页面用 `<doc-attach>` 引用，自动打包内联成 data URI。
+  打包失败自动修复（默认开启，设置页「AI 配置」可关）：宿主把作者页源码和打包报错交给 DSH 辅助模型的
+  「计划页修复」任务（`auxiliary-model-html-plan-repair`，在「设置 → 模型 → 辅助模型」里选模型），最多修 2 次；
+  修复版只在系统临时目录重新打包，通过后才备份原页为 `plan.html.bak` 并写回原文件。修复失败时页签改用标准页显示，
+  并保留「重试修复」按钮（手动重试只试一次，不受开关影响）。
 - **DSH 计划模式接入**：工作区 `plans/`、DSH `.dsh/plans/` 下的 Markdown 计划文件，
   以及成功生成且以 `# 计划：` / `# 计划:` 标题显式关联的 Markdown，默认以预览打开；
   指定行号的链接仍进入源码定位，普通 Markdown 的既有打开方式不变。
@@ -712,13 +716,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.59.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.60.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.59.0
+dsh plugin --profile web add dsh-vscode-mode@0.60.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.59.0/dsh-vscode-mode-0.59.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.60.0/dsh-vscode-mode-0.60.0.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1104,6 +1108,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.60.0 | HTML 计划模式新增作者页打包失败自动修复：宿主把作者页源码与打包报错交给 DSH 辅助模型的「计划页修复」任务（`auxiliary-model-html-plan-repair`，可在「设置 → 模型 → 辅助模型」里选模型），默认开启、可在插件「AI 配置」页签关闭；最多修 2 次，候选页先在系统临时目录重新打包，通过后才把原页备份为 `plan.html.bak` 并写回，修复失败时计划页签自动改用标准页显示并保留「重试修复」按钮（手动重试只试一次，不受开关影响）。模型可顺带润色文案与排版，但须保留原有主张与决策。 |
 | v0.59.0 | 编辑器新增 OBJ 只读 3D 模型预览（读取同目录 `mtllib` 指向的 `.mtl` 与贴图，缺 MTL 时仍显示基础几何体）和音频/视频只读播放页签（`.mp3`、`.wav`、`.ogg`、`.m4a`、`.aac`、`.flac`、`.opus` 与 `.mp4`、`.m4v`、`.mov`、`.webm`、`.ogv`，经宿主 `/edrv/media` 的 Range 分片路由流式读取，不整文件载入内存）；图片预览支持滚轮/触控板围绕指针缩放、放大后拖动、双击切换适应窗口与实际大小、工具条与键盘操作，切页签保留查看位置；文件树、SVN 变更行与提交/更新窗口补齐音频、3D 模型、`.ogv`、`.univer` 与插件支持的文本、规则、代码片段图标。 |
 | v0.58.5 | 编辑器新增 GLB/FBX 只读 3D 模型预览：支持旋转、缩放、平移、重置、线框、自动旋转、动画播放和模型统计；同目录贴图与 `.bin` 经受限路由读取并拦截目录穿越与网络地址，单模型上限 256MB；查看器按需加载并正确释放画布、几何体、材质和贴图。 |
 | v0.58.4 | 修复生成的 HTML 计划页直接打开时高级效果不渲染：生成器与骨架工具写入 `plan.html` 时，把 `runtime/htmlplan.css` 与 `runtime/htmlplan.js` 一并复制到 `plans/<slug>/runtime/`，流程图、交互原型、工具条与主题样式在直接打开本地 HTML 时也完整生效。同步更新技能说明与回归测试。 |

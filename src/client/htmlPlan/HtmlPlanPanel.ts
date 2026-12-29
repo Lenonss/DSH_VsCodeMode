@@ -137,6 +137,11 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const [reloadToken, setReloadToken] = React.useState(0)
   const [missing, setMissing] = React.useState(false)
   const [repairing, setRepairing] = React.useState(false)
+  /** 辅助模型正在修复作者页（与让 agent 生成页面的 repairing 分开）。 */
+  const [modelRepairing, setModelRepairing] = React.useState(false)
+  /** 打包失败后保留手动重试入口（自动开关关闭或自动修复失败后都可用）。 */
+  const [retry, setRetry] = React.useState<{ path: string; error: string } | null>(null)
+  const retryRef = React.useRef<(() => void) | null>(null)
   /** 模型写的作者页（HTML 计划模式下保留，供「看作者页 / 用标准页」切换）。 */
   const [authored, setAuthored] = React.useState<string | null>(null)
   /** 页面显示偏好：auto=有结构就显示作者页、否则标准页；authored=只看作者页；standard=只看标准页。 */
@@ -187,11 +192,33 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
    * @param path 页面路径
    * @returns 打包后的 HTML 或错误
    */
-  async function packPage(path: string): Promise<{ ok: boolean; html?: string; error?: string }> {
+  async function packPage(path: string): Promise<{ ok: boolean; html?: string; error?: string; repairable?: boolean; canRepair?: boolean }> {
     try {
       const raw = await rpc('edrv.planPage.pack', { sessionId, path })
-      const result = raw as { ok?: boolean; html?: string; error?: string }
-      return result?.ok === true ? { ok: true, html: String(result.html ?? '') } : { ok: false, error: String(result?.error ?? '打包失败') }
+      const result = raw as { ok?: boolean; html?: string; error?: string; repairable?: boolean; canRepair?: boolean }
+      return result?.ok === true
+        ? { ok: true, html: String(result.html ?? '') }
+        : { ok: false, error: String(result?.error ?? '打包失败'), repairable: result?.repairable === true, canRepair: result?.canRepair === true }
+    } catch (cause) {
+      return { ok: false, error: String(cause) }
+    }
+  }
+
+  /**
+   * 调 host 用 DSH 辅助模型修复打包失败的作者页。
+   * @author ddj 2026年12月29号
+   * @param path 页面路径
+   * @param error 打包报错
+   * @param manual 是否手动重试（只试一次，不受自动开关影响）
+   * @returns 修复后的 HTML、备份路径或错误
+   */
+  async function repairPage(path: string, error: string, manual: boolean): Promise<{ ok: boolean; html?: string; backup?: string; error?: string }> {
+    try {
+      const raw = await rpc('edrv.planPage.repair', { sessionId, path, error, manual })
+      const result = raw as { ok?: boolean; html?: string; backup?: string; error?: string }
+      return result?.ok === true
+        ? { ok: true, html: String(result.html ?? ''), backup: typeof result.backup === 'string' ? result.backup : undefined }
+        : { ok: false, error: String(result?.error ?? '修复失败') }
     } catch (cause) {
       return { ok: false, error: String(cause) }
     }
@@ -229,6 +256,9 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     setStaleRefs([])
     setMissing(false)
     setNotice('')
+    setRetry(null)
+    setModelRepairing(false)
+    retryRef.current = null
 
     let alive = true
     const isAlive = (): boolean => alive && aliveRef.current
@@ -320,13 +350,77 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
           await applyPage(packed.html, 'packed', [], '已自动打包计划页')
           return
         }
-        // 打包失败但作者页本身读得到：原样展示并保留告警，不吞掉内容。
+        const packError = String(packed.error ?? '未知原因')
+        const retryItem = packed.repairable === true ? { path: target, error: packError } : null
+        setRetry(retryItem)
+
+        /** 修复失败：HTML 计划模式下自动切到标准页显示；否则保留原页与报错。 */
+        const afterRepairFailed = async (reason: string, prefix: string): Promise<void> => {
+          if (htmlPlanMode) {
+            const rendered = await renderAutoPage()
+            if (!isAlive()) return
+            if (rendered.ok && rendered.html !== undefined) {
+              setAuthored(read === 'ok' ? rawText : null)
+              setHtml(rendered.html)
+              setStaleRefs([])
+              setSource('auto')
+              setMissing(false)
+              setNotice(prefix + reason + '；已改用标准页显示')
+              return
+            }
+          }
+          if (read === 'ok') {
+            await applyPage(rawText, 'authored', rawRefs, prefix + reason)
+            return
+          }
+          setNotice(prefix + reason)
+        }
+
+        if (retryItem) {
+          /** 手动重试一次：不受自动修复开关影响。 */
+          const runManual = async (): Promise<void> => {
+            if (!isAlive()) return
+            setModelRepairing(true)
+            setNotice('正在用辅助模型修复（手动重试，只试一次）…')
+            const repaired = await repairPage(retryItem.path, retryItem.error, true)
+            setModelRepairing(false)
+            if (!isAlive()) return
+            if (repaired.ok && repaired.html !== undefined) {
+              setRetry(null)
+              retryRef.current = null
+              const backupText = repaired.backup ? '，原文件已备份为 ' + repaired.backup : ''
+              await applyPage(repaired.html, 'packed', [], '已修复并写回原页' + backupText)
+              return
+            }
+            await afterRepairFailed(String(repaired.error ?? '修复失败'), '修复失败：')
+          }
+          retryRef.current = () => { void runManual() }
+        }
+
+        if (packed.canRepair === true) {
+          setModelRepairing(true)
+          setNotice('打包失败，正在用辅助模型自动修复…')
+          const repaired = await repairPage(target, packError, false)
+          setModelRepairing(false)
+          if (!isAlive()) return
+          if (repaired.ok && repaired.html !== undefined) {
+            setRetry(null)
+            retryRef.current = null
+            const backupText = repaired.backup ? '，原文件已备份为 ' + repaired.backup : ''
+            await applyPage(repaired.html, 'packed', [], '已自动修复并写回原页' + backupText)
+            return
+          }
+          await afterRepairFailed(String(repaired.error ?? '修复失败'), '自动修复失败：')
+          return
+        }
+
+        // 开关关闭或不可修复：打包失败但作者页本身读得到时原样展示并保留告警，不吞掉内容。
         if (read === 'ok') {
-          await applyPage(rawText, 'authored', rawRefs, '自动打包失败：' + String(packed.error ?? '未知原因'))
+          await applyPage(rawText, 'authored', rawRefs, '自动打包失败：' + packError)
           return
         }
         // 否则继续走兜底/报错。
-        setNotice('自动打包失败：' + String(packed.error ?? '未知原因'))
+        setNotice('自动打包失败：' + packError)
       }
 
       if (decision.action === 'auto') {
@@ -736,7 +830,13 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       onClick: () => { setCopied(''); reloadPage() },
     }, '⟳'))
 
-  const noticeLine = notice ? React.createElement('div', { className: 'edrv-htmlplan-notice' }, notice) : null
+  const noticeLine = notice ? React.createElement('div', { className: 'edrv-htmlplan-notice' },
+    React.createElement('span', null, notice),
+    (retry !== null ? React.createElement('button', {
+      className: 'edrv-pill edrv-pill-ghost', style: { marginLeft: 8 }, disabled: modelRepairing,
+      title: '手动用辅助模型再修一次（只试一次，不受自动修复开关影响）',
+      onClick: () => { retryRef.current?.() },
+    }, modelRepairing ? '修复中…' : '重试修复') : null)) : null
 
   let stage
   if (error) {

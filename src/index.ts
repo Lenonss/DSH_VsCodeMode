@@ -39,6 +39,8 @@ import { createLspManager } from './lsp/manager.js'
 import { createLspRpc } from './lsp/rpc.js'
 import { disposeAllServers, hookExitReclaim } from './lsp/transport.js'
 import { createAiRpc } from './ai/rpc.js'
+import { createRepairer } from './planPageRepair.js'
+import { createRepairRpc } from './planRepairRpc.js'
 import { aiModels } from './ai/inline.js'
 import { createThinkRpc } from './think/rpc.js'
 import { installThinkScheduler } from './think/apply.js'
@@ -78,10 +80,12 @@ function createRuntime(ctx: Ctx, config: unknown) {
   const lspRpc = createLspRpc({ ctx, pluginConfig: config, manager: lspManager })
   const aiRpc = createAiRpc({ ctx, settings })
   const thinkRpc = createThinkRpc({ settings, models: () => aiModels(ctx) })
+  const repairer = createRepairer(ctx)
+  const repairRpc = createRepairRpc({ ctx, settings, repair: repairer.repair })
   const svnRpc = createSvnRpc({ ctx, settings })
   const dapRpc = createDapRpc(ctx)
   const fileVersions = createFileVersions(ctx)
-  return { registry, searcher, contentSearcher, lspManager, lspRpc, aiRpc, thinkRpc, svnRpc, dapRpc, fileVersions, settings }
+  return { registry, searcher, contentSearcher, lspManager, lspRpc, aiRpc, thinkRpc, repairer, repairRpc, svnRpc, dapRpc, fileVersions, settings }
 }
 
 /**
@@ -208,10 +212,10 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   if (!installCheckMode(ctx)) log.warn('/test-check 未调度：DSH 未提供 ctx.inject')
   /** @author ddj 2026年09月28号 @param method RPC name. @param args Typed request. @returns RPC result. */
   function dispatch<M extends RpcMethod>(method: M, args: RpcRequestMap[M]) {
-    const { registry, searcher, contentSearcher, lspRpc, aiRpc, thinkRpc, fileVersions, svnRpc, dapRpc } = runtime
-    const aiHandlers = { ...aiRpc.handlers, ...thinkRpc.handlers }
+    const { registry, searcher, contentSearcher, lspRpc, aiRpc, thinkRpc, repairRpc, fileVersions, svnRpc, dapRpc, settings } = runtime
+    const aiHandlers = { ...aiRpc.handlers, ...thinkRpc.handlers, ...repairRpc.handlers }
     return handleRpc(ctx, registry, method, args, searcher, contentSearcher, lspRpc.handlers,
-      aiHandlers, fileVersions, svnRpc.handlers as Partial<RpcHandlerMap>, dapRpc.handlers)
+      aiHandlers, fileVersions, svnRpc.handlers as Partial<RpcHandlerMap>, dapRpc.handlers, settings)
   }
   /** @author ddj 2026年09月28号 @param warning Startup compatibility diagnostic. */
   function noteWarning(warning: string): void { warnings.push(warning) }

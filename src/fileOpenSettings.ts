@@ -58,6 +58,8 @@ export interface FileOpenSettings {
   thinkJudge?: boolean
   /** AI 评估最多等多久（毫秒，默认 1500）。 */
   thinkJudgeWaitMs?: number
+  /** 作者页打包失败时用 DSH 辅助模型自动修复（默认 true）。 */
+  planRepair?: boolean
 }
 export interface FileOpenSettingsState { value: string; revision?: number; update: (value: string, expectedRevision?: number) => Promise<void> }
 
@@ -464,6 +466,8 @@ export function buildSettingsSchema(z: SettingsDeps['z'], options?: { volatile?:
     aiTaskProvider: withVol(z.string().default(AI_CONFIG_DEFAULT.taskProvider)),
     aiTaskModel: withVol(z.string().default(AI_CONFIG_DEFAULT.taskModel)),
     aiTaskEffort: withVol(z.string().default(AI_CONFIG_DEFAULT.taskEffort)),
+    // 计划页打包失败时用 DSH 辅助模型自动修复（默认开；关闭后失败时仍可手动重试一次）
+    planRepair: withVol(z.boolean().default(true)),
     // 自动思考强度（低/中/高三档）：总开关 + 每模型映射表（JSON 字符串，键 provider/model）
     thinkAuto: withVol(z.boolean().default(false)),
     thinkModelMap: withVol(z.string().default('')),
@@ -747,6 +751,10 @@ export interface OpenSettingsHandle extends FileOpenSettingsState {
   think: () => PluginThinkSettings
   /** 写自动思考强度设置。 */
   thinkUpdate: (patch: ThinkConfigPatch, expectedRevision?: number) => Promise<PluginThinkSettings>
+  /** 作者页打包失败自动修复开关。 */
+  planRepair: () => boolean
+  /** 写作者页打包失败自动修复开关。 */
+  planRepairUpdate: (enabled: boolean) => Promise<boolean>
 }
 
 /**
@@ -810,6 +818,12 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
     watch: boolValueOf(config, 'externalWatch', true),
     scan: boolValueOf(config, 'externalScan', true),
   }
+  /** 计划页打包失败自动修复开关（默认开；settings 未就绪回退配置值）。 */
+  let planRepairCurrent = boolValueOf(config, 'planRepair', true)
+  const planRepairSync = (stored: unknown): void => {
+    if (stored === undefined) return
+    planRepairCurrent = boolValueOf(stored, 'planRepair', true)
+  }
   const svnSync = (stored: unknown): void => {
     svnCurrent = {
       svnPath: svnPathValueOf(stored),
@@ -847,12 +861,14 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
     thinkScoreConfig: thinkCurrent.scoreText ?? '',
     thinkJudge: thinkCurrent.judge === true,
     thinkJudgeWaitMs: thinkCurrent.judgeWaitMs ?? THINK_JUDGE_WAIT_DEFAULT,
+    planRepair: planRepairCurrent,
   }, {
     setSource: (source) => {
       notify(source().fileOpenTool)
       aiCurrent = aiValueOf(source())
       svnSync(source())
       thinkSync(source())
+      planRepairSync(source())
       syncRevision()
     },
     onChange: settingsChange,
@@ -866,6 +882,7 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
     aiCurrent = stored !== undefined ? aiValueOf(stored) : aiCurrent
     svnSync(stored)
     thinkSync(stored)
+    planRepairSync(stored)
     syncRevision()
   })
 
@@ -927,6 +944,14 @@ export function setupOpenSettings(ctx: Ctx, config: unknown, onChange: (value: s
       }
       thinkSync(readSectionValue(provider, FILE_OPEN_SETTINGS_NS))
       return thinkCurrent
+    },
+    planRepair: () => planRepairCurrent,
+    planRepairUpdate: async (enabled: boolean): Promise<boolean> => {
+      planRepairCurrent = enabled
+      const result = await updateSection(provider, FILE_OPEN_SETTINGS_NS, { planRepair: enabled })
+      if (!result.ok) return planRepairCurrent
+      planRepairSync(readSectionValue(provider, FILE_OPEN_SETTINGS_NS))
+      return planRepairCurrent
     },
   }
 }
