@@ -20,7 +20,7 @@
 
 **不再手写整页 HTML。** 主 Agent 把计划写成 PlanSpec v1（JSON 对象），交给固定生成器：
 
-- 直接提交：`exit_html_plan_mode({ slug, spec })`。生成器校验字段、写出 `plans/<slug>/plan.html` 和 `plan.spec.json`，自动派生审批 Markdown，再走官方 plan-review。
+- 直接提交：`exit_html_plan_mode({ slug, spec })`。生成器校验字段、写出 `plans/<slug>/plan.html`、`plan.spec.json` 和 `runtime/htmlplan.css`、`runtime/htmlplan.js`，自动派生审批 Markdown，再走官方 plan-review。运行时文件随计划放在同目录，直接打开 `plan.html` 也能完整渲染。
 - 先预览：`html_plan_page({ slug, spec })`。只生成页面；确认后再调用退出工具。修改计划沿用原 slug，重新传完整 spec；生成器只覆盖带生成标记的页面。
 - 旧的 `exit_html_plan_mode({ plan: markdown })` 和手写 `plan.html` 继续可用，走兼容路径。
 

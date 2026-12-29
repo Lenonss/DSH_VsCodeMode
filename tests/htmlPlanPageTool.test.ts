@@ -49,6 +49,8 @@ describe('writePlanSkeleton', () => {
     expect(text).toContain('<h1>加个模式</h1>')
     expect(text).toContain('<doc-gains>')
     expect(text).toContain('<doc-plan>')
+    expect(existsSync(join(cwd, 'plans', 'demo', 'runtime', 'htmlplan.css'))).toBe(true)
+    expect(existsSync(join(cwd, 'plans', 'demo', 'runtime', 'htmlplan.js'))).toBe(true)
     expect(result.hint).toContain('HTML 计划页：plans/demo/plan.html')
   })
 

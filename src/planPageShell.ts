@@ -6,7 +6,9 @@
  * 换成同一份框架。作者页的头部与正文原样保留，页级样式与脚本作为附加块带过去。
  * @author ddj 2026年11月27号
  */
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { writeFile } from './hostWrite.js'
 import { skillsDirOf } from './paths.js'
 
 //region 常量
@@ -94,6 +96,47 @@ export function escapeHtml(text: string): string {
  */
 export function escapeScriptText(script: string): string {
   return String(script ?? '').replace(/<\/script/gi, '<\\/script')
+}
+
+//endregion
+
+//region 运行时文件
+
+/** 计划页运行时文本。 */
+export interface PlanRuntimeText {
+  /** htmlplan.css 原文。 */
+  css: string
+  /** htmlplan.js 原文。 */
+  js: string
+}
+
+/**
+ * 读取技能自带的运行时样式与脚本原文。
+ * @author ddj 2026年12月28号
+ * @returns 样式与脚本原文
+ */
+export async function readPlanRuntime(): Promise<PlanRuntimeText> {
+  const [css, js] = await Promise.all([
+    readFile(planSkillFile('runtime/htmlplan.css'), 'utf8'),
+    readFile(planSkillFile('runtime/htmlplan.js'), 'utf8'),
+  ])
+  return { css, js }
+}
+
+/**
+ * 把运行时样式与脚本复制到计划目录的 `runtime/`，让页面直接打开也能渲染。
+ * @author ddj 2026年12月28号
+ * @param pageDir 计划页所在目录
+ * @returns 写完即 resolve
+ */
+export async function writePlanRuntime(pageDir: string): Promise<void> {
+  const runtime = await readPlanRuntime()
+  const runtimeDir = join(pageDir, 'runtime')
+  await mkdir(runtimeDir, { recursive: true })
+  await Promise.all([
+    writeFile(join(runtimeDir, 'htmlplan.css'), runtime.css, 'utf8'),
+    writeFile(join(runtimeDir, 'htmlplan.js'), runtime.js, 'utf8'),
+  ])
 }
 
 //endregion

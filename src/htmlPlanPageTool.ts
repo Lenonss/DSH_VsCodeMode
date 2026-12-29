@@ -10,7 +10,7 @@ import { writeFile } from './hostWrite.js'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { loadHostModule } from './hostImport.js'
 import { log } from './log.js'
-import { escapeHtml, planSkillFile, PLAN_SKELETON_FILE } from './planPageShell.js'
+import { escapeHtml, planSkillFile, writePlanRuntime, PLAN_SKELETON_FILE } from './planPageShell.js'
 import { existingPlanFile, samePlanPath, workspacePlanPath } from './htmlPlanPageGuard.js'
 import { htmlPlanStateOf, sessionIdOf } from './htmlPlanState.js'
 import { generatePlanPage } from './planGenerator.js'
@@ -161,6 +161,7 @@ export async function writePlanSkeleton(options: PlanPageScaffold): Promise<Plan
   if (!template.trim()) return { ok: false, error: '技能模板缺失：' + PLAN_SKELETON_FILE }
 
   await mkdir(dirname(absolute), { recursive: true })
+  await writePlanRuntime(dirname(absolute))
   await writeFile(absolute, skeletonText(template, options.title ?? ''), 'utf8')
   return {
     ok: true,

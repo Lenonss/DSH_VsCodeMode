@@ -6,8 +6,9 @@
  * @author ddj 2026年12月28号
  */
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { writeFile } from './hostWrite.js'
+import { writePlanRuntime } from './planPageShell.js'
 import { renderSpecPage } from '../skills/dsh-vscodemode-html-plan/runtime/generate-plan.mjs'
 import {
   specToMarkdown,
@@ -136,6 +137,7 @@ export async function generatePlanPage(options: GeneratePlanOptions): Promise<Ge
 
   const serialized = JSON.stringify(options.spec, null, 2) + '\n'
   await mkdir(resolve(resolve(options.cwd), 'plans', String(options.slug).trim()), { recursive: true })
+  await writePlanRuntime(dirname(paths.absolute))
   await writeFile(paths.specPath, serialized, 'utf8')
   await writeFile(paths.absolute, built.html + '\n', 'utf8')
   return {

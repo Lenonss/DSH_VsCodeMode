@@ -18,6 +18,7 @@ import {
   escapeScriptText,
   fillPlanShell,
   planSkillFile,
+  readPlanRuntime,
   PLAN_SHELL_FILE,
 } from './planPageShell.js'
 import { CONTENT_REF_PAGE_BYTES, resolveContentRef } from '../skills/dsh-vscodemode-html-plan/runtime/content-ref.mjs'
@@ -179,10 +180,9 @@ let assetsCache: Promise<PlanRuntimeAssets> | null = null
 export function planRuntimeAssets(): Promise<PlanRuntimeAssets> {
   if (!assetsCache) {
     assetsCache = Promise.all([
-      readFile(planSkillFile('runtime/htmlplan.css'), 'utf8'),
-      readFile(planSkillFile('runtime/htmlplan.js'), 'utf8'),
+      readPlanRuntime(),
       readFile(planSkillFile(PLAN_SHELL_FILE), 'utf8').catch(() => BUILTIN_PLAN_SHELL),
-    ]).then(([css, js, shell]) => ({ css, js, shell })).catch((error: unknown) => {
+    ]).then(([runtime, shell]) => ({ css: runtime.css, js: runtime.js, shell })).catch((error: unknown) => {
       assetsCache = null
       throw error
     })
