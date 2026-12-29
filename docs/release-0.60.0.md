@@ -25,7 +25,10 @@ HTML 计划模式下，手写或旧格式的作者页打包失败时，页签只
 
 ## 发布记录
 
-- 待 CI 完成后补充。
+- 发布提交 `7aa2bc4d6cb4580c478ec7c5f443408196e441e9`，标签 `v0.60.0` 已推送。
+- GitHub Actions：CI `52493069296` 成功（2m03s）；Release `52493075474` attempt1 一次成功（12m10s：Publish 09:42:34Z 开始、09:43:01Z 完成，Verify 09:43:01Z→09:51:38Z 通过）。
+- npm registry：`version=0.60.0`、`gitHead=7aa2bc4…`、`latest=0.60.0`、`fileCount=929`、`unpackedSize=102,705,805`；实包 26,353,551 B，SRI/shasum 与元数据一致（sha256 `4031458c…`），入口 `lib/index.js`、`lib/client.js`、`lib/client.model.js`、`lib/client.media.js` 齐全，含 `html-plan-repair`、`planRepair`、`edrv.planPage.repair` 与页签新文案。
+- GitHub Release 资产 26,353,637 B，sha256 `0c98df5a…` 与 API digest 一致；npm 与 GitHub 两包各 929 条，仅 `lib/client.js` 字节不同（minify/CSS 收集顺序差异），`lib/index.js`、`lib/client.model.js`、`lib/client.media.js`、`package.json` 逐字节相同。
 
 ## 已知缺口与回退边界
 
