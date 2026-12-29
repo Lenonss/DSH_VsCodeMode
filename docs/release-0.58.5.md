@@ -20,6 +20,7 @@
 | 项 | 结果 |
 | --- | --- |
 | TypeScript | `pnpm typecheck` 通过，0 error |
+| 全量测试 | `pnpm test`：Vitest 391 个文件通过、1 个跳过，4739 通过、15 跳过（共 4754 例），42.61s；`node --test` 9/9 通过，18.51s |
 | 目标测试 | `tests/modelPreview.test.ts`、`tests/modelAsset.test.ts`、`tests/modelLoader.test.ts`、`tests/receiptState.test.ts`、`tests/clientArtifacts.test.ts`、`tests/binaryRead.test.ts`、`tests/routes.test.ts`：92 通过、2 跳过（环境条件跳过） |
 | 构建 | `pnpm build` 通过；`lib/index.js` 约 1.82MB、`lib/client.js` 约 1.28MB、`lib/client.model.js` 约 742KB |
 | 浏览器冒烟 | 无头 Chromium 实测真实 FBX、带动画 FBX、带同目录外部贴图的 GLB：渲染、拖动、缩放、线框、自动旋转、动画播放、提示与销毁清理均通过；确认请求 `tex_Card07.png` 和 `wood.png` |
