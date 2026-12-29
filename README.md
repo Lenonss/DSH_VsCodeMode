@@ -27,7 +27,7 @@
 | 懂代码 | LSP：定义 / 引用 / Peek / 补全 / 签名帮助，按文件语言自动选后端 |
 | 调问题 | DAP：断点、调用堆栈、变量、监视、调试控制台 REPL（Lua attach / .NET） |
 | 管文件 | 活动栏 + 资源管理器 + 右键菜单 + 工作区搜索 + SVN 状态徽标 + 远程下载 |
-| 看文档 | Markdown 预览、HTML 网页预览（官方渲染器）、HTML 计划页、PDF 注释编辑、Excel 基础编辑与只读数据预览 |
+| 看文档 | Markdown 预览、HTML 网页预览（官方渲染器）、HTML 计划页、PDF 注释编辑、Excel 基础编辑、只读数据预览与 GLB/FBX 3D 模型预览 |
 
 ## 目录
 
@@ -107,6 +107,11 @@
   页签（最多保留 32 份，退出编辑器后不持久化虚拟正文），不写磁盘、不接入 LSP/SVN/保存；
   审批仍使用对话中的官方控件。打开失败可点击「在官方计划查看器打开」，不影响原审批。
   缺少官方 Sidebar/计划服务的旧版 DSH 保留原查看器；自动生成检测需要 Session 事件源。
+- **3D 模型预览**（v0.58.5）：打开 `.glb` / `.fbx` 后进入只读 3D 页签，支持左键拖动旋转、
+  滚轮缩放、右键拖动平移、重置视角、线框、自动旋转和内置动画片段播放；显示网格数、三角面数与动画数。
+  模型页签不进入文本编辑、自动保存或文本差异流程，切走或关闭时释放画布与贴图资源。
+  模型引用的同目录贴图和 `.bin` 文件经受限路由读取（拒绝目录穿越、符号链接逃逸、网络地址和非白名单文件），
+  缺失时给出提示；单模型读取上限为 `256MB`。查看器 `lib/client.model.js` 按需加载，不影响普通文件打开速度。
 - **Monaco Editor**：语法高亮 / 行号 / `Ctrl+F` / `Ctrl+G` / `Ctrl+S` /
   700ms 防抖自动保存；顶部工具栏显示 路径 / 语言 / Ln,Col / 保存状态，提供
   差异 / 侧边栏 / 刷新入口。
@@ -705,13 +710,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.58.4
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.58.5
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.58.4
+dsh plugin --profile web add dsh-vscode-mode@0.58.5
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.58.4/dsh-vscode-mode-0.58.4.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.58.5/dsh-vscode-mode-0.58.5.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1097,6 +1102,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.58.5 | 编辑器新增 GLB/FBX 只读 3D 模型预览：支持旋转、缩放、平移、重置、线框、自动旋转、动画播放和模型统计；同目录贴图与 `.bin` 经受限路由读取并拦截目录穿越与网络地址，单模型上限 256MB；查看器按需加载并正确释放画布、几何体、材质和贴图。 |
 | v0.58.4 | 修复生成的 HTML 计划页直接打开时高级效果不渲染：生成器与骨架工具写入 `plan.html` 时，把 `runtime/htmlplan.css` 与 `runtime/htmlplan.js` 一并复制到 `plans/<slug>/runtime/`，流程图、交互原型、工具条与主题样式在直接打开本地 HTML 时也完整生效。同步更新技能说明与回归测试。 |
 | v0.58.3 | 提升界面计划的原型生成：涉及界面、布局、交互、状态切换、拖拽、动画或面板时，默认要求 `prototype` 且 `live: true`，静态图不再算完成；PlanSpec 新增 `widths`、`fit`、`thumbnail` 与顶层 `pageScript`，可在 `DOMContentLoaded` 后调用 `HtmlPlan.ui`，并附可直接复制的界面计划示例。同步修复生成页 `doc-code` 的 `textarea.src` 载体打包兼容，以及随包 `cordis.patch.yml` 中已移除的 workflow 声明，避免 Web 端 Claude Code 预设被判无效。 |
 | v0.58.2 | 快捷菜单根列顶部新增「HTML 计划」开关：点击切换当前会话的 HTML 计划模式（开启执行 `/html-plan`，关闭执行 `/html-plan off`），状态读取并订阅当前会话的 `html-plan` 投影，与输入框 chip、命令和计划审批保持同步；无活动会话或当前 DSH 不支持时禁用并说明原因，切换中忽略重复点击，命令失败或 2 秒未确认时回滚并提示，切换会话后旧会话结果不影响新会话。 |

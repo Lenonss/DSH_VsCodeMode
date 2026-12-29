@@ -74,6 +74,8 @@ import {
 } from '../watchDecision.js'
 import { useFileWatch } from './useFileWatch.js'
 import { createPdfPanel } from '../pdf/pdfPanel.js'
+import { isModelPath, modelFormatOf } from '../../shared/modelPreview.js'
+import { mountModel } from '../model/mountModel.js'
 import { SvnDiffPanel } from './SvnDiffPanel.js'
 import { applyOfficial, editorFont, registerThemes, themeNameOf } from '../monaco/theme.js'
 import { createDiffRenderer } from '../monaco/diffRender.js'
@@ -380,6 +382,9 @@ export function EditorView(props) {
   const pdfB64CacheRef = React.useRef(new Map()) // path → base64（tab 切回免重读；FIFO 上限防内存膨胀）
   const pdfCtlRef = React.useRef(new Map()) // path → PDF 面板控制器（mount 产出，关闭/卸载销毁）
   const pdfHostRef = React.useRef(null) // PDF 面板外壳 div（命令式控制器接管）
+  const [modelLoad, setModelLoad] = React.useState(null) // { path, sessionId, sequence, bytes, format }：当前模型页签的原始字节
+  const [modelReady, setModelReady] = React.useState(null) // { path, sessionId, sequence }：首个 3D 画面已渲染
+  const modelHostRef = React.useRef(null) // 3D 查看器外壳 div（按需加载的模型脚本接管）
   const [status, setStatus] = React.useState('')
   const [lspServers, setLspServers] = React.useState([])
   // AI 补全状态（底部状态栏段）：{ state: idle|busy|ok|error, detail, enabled }
@@ -693,6 +698,8 @@ export function EditorView(props) {
   const isImageActive = !!active && isImagePath(active) && !svgTextRef.current.has(active)
   // 当前 tab 是否为 PDF 面板（与 loadContent 分派条件同源）
   const isPdfActive = !!active && isPdfPath(active)
+  // 当前 tab 是否为 GLB/FBX 只读 3D 模型（与 loadContent 分派条件同源）
+  const isModelActive = !!active && isModelPath(active)
   const univer = useUniver(sessionId ?? '')
   const [officeFallback, setOfficeFallback] = React.useState(new Set())
   const [officeExplicit, setOfficeExplicit] = React.useState(new Set())
@@ -1472,6 +1479,11 @@ export function EditorView(props) {
       loadPdf(path, sid, seq, force === true, version)
       return
     }
+    // GLB/FBX 模型走只读 3D 查看器：原始字节交给按需加载的查看器，不建 Monaco model
+    if (isModelPath(path)) {
+      loadModelFile(path, sid, seq, version)
+      return
+    }
     const cachedModel = force || missingRef.current.has(path) ? null : modelsRef.current.get(path)
     if (cachedModel) {
       // model 命中：直接显示其内容（切 tab 零等待），后台静默校验
@@ -1641,6 +1653,49 @@ export function EditorView(props) {
     })
   }
 
+  /**
+   * 读取 GLB/FBX 原始字节并交给按需加载的 3D 查看器；不把模型当文本解析或保存。
+   * @author ddj 2026年12月29号
+   * @param path 模型文件路径
+   * @param sid 会话 id
+   * @param seq 加载序号（过期响应丢弃）
+   * @param version 已知磁盘版本
+   */
+  const loadModelFile = (path, sid, seq, version) => {
+    setModelLoad(null)
+    setModelReady(null)
+    setLoadStage({ progress: monaco ? 72 : 12, message: '读取 3D 模型…' })
+    readBinaryPreview(rpc, { sessionId: sid, path }).then((out) => {
+      if (!loadCurrent(path, seq)) return
+      const format = modelFormatOf(path)
+      if (!format) { failLoad(path, sid, seq, '仅支持 GLB 和 FBX 模型预览'); return }
+      let bytes = null
+      if (out.ok && out.via === 'binary') bytes = out.bytes
+      else {
+        noteBinFallback(sid, out)
+        if (out.ok && out.via === 'base64') bytes = base64ToBytes(out.content)
+      }
+      if (!bytes) {
+        const base = out.error ? String(out.error) : '读取模型失败'
+        const message = out.resolvedPath ? base + '：' + String(out.resolvedPath) : base
+        failLoad(path, sid, seq, message)
+        return
+      }
+      const modelVersion = out.version || version
+      recordBaseline(scope, path, modelVersion)
+      clearReadVersion(scope, path)
+      setLoadError(null)
+      setError(null)
+      setModelLoad({ path, sessionId: sid, sequence: seq, bytes, format })
+      stampLoad(path, sid, seq)
+      setLoadStage({ progress: 90, message: '解析 3D 模型…' })
+      setStatus('正在解析 3D 模型…')
+    }).catch((error) => {
+      if (!loadCurrent(path, seq)) return
+      failLoad(path, sid, seq, '读取模型异常：' + String(error))
+    })
+  }
+
   // 挂载：接入会话级共享订阅（单定时器由 recordsFeed 持有，本组件不再自建 interval）
   React.useEffect(() => {
     if (!sessionId || props.visible === false) return undefined
@@ -1677,6 +1732,7 @@ export function EditorView(props) {
     // 文件树同步：目录缓存按该路径失效并强制重列（外部新增/删除/改名都能看到）
     const eventId = emitFileChanged(change.path, { scope, kind: change.kind === 'deleted' ? 'structure' : 'text' })
     if (change.kind === 'modified' && change.path !== activeRef.current) {
+      if (isModelPath(change.path)) return
       const currentScope = scope, map = modelsRef.current
       void rpc('edrv.read', { sessionId, path: change.path }).then((result) => {
         if (!result?.ok || map !== modelsRef.current || dirtyRef.current[change.path]) return
@@ -1726,7 +1782,7 @@ export function EditorView(props) {
    * @returns 比对结果；模型不可用/读失败 → null（按「需要重载」处理）
    */
   function readDiskCompare(path) {
-    if (isExcelPath(path) || useOffice(path)) return Promise.resolve({ equal: false })
+    if (isExcelPath(path) || useOffice(path) || isModelPath(path)) return Promise.resolve({ equal: false })
     // A read-only page has no full Monaco buffer to compare. Acknowledge the observed
     // version as changed so polling advances its baseline instead of invalidating every reread.
     if (path === activeRef.current && (paging || pageChanged === pageIdentity)) return Promise.resolve({ equal: false })
@@ -2394,6 +2450,8 @@ export function EditorView(props) {
     setImgSize(null)
     setImgBroken(false)
     setPdfBytes(null)
+    setModelLoad(null)
+    setModelReady(null)
     setLoadError(null)
     setLoadStage({ progress: 10, message: '准备读取文件…' })
     setStatus('加载中…')
@@ -2428,6 +2486,8 @@ export function EditorView(props) {
     setImgSize(null)
     setImgBroken(false)
     setPdfBytes(null)
+    setModelLoad(null)
+    setModelReady(null)
     setLoadError(null)
   }
 
@@ -2581,8 +2641,8 @@ export function EditorView(props) {
   warmRef.current = (path) => {
     if (!path) return Promise.resolve(false)
     if (modelsRef.current.get(path)) return Promise.resolve(true)
-    // 图片/PDF 不建文本 model（各自走预览控件），预热对它们没有意义
-    if (useOffice(path) || isExcelPath(path) || isImagePath(path) || isPdfPath(path)) return Promise.resolve(false)
+    // 图片/PDF/3D 模型不建文本 model（各自走预览控件），预热对它们没有意义
+    if (useOffice(path) || isExcelPath(path) || isImagePath(path) || isPdfPath(path) || isModelPath(path)) return Promise.resolve(false)
     const sid = sessionId
     if (!sid) return Promise.resolve(false)
 
@@ -2611,7 +2671,7 @@ export function EditorView(props) {
    */
   const flushSave = (path) => {
     const target = path ?? active
-    if (isExcelPath(target)) return false
+    if (isExcelPath(target) || isModelPath(target)) return false
     if (target && readSync(scope, target)) return false
     saveTimerRef.current?.flush()
     if (docRef.current) void docRef.current.flush(target)
@@ -2778,6 +2838,7 @@ export function EditorView(props) {
       return
     }
     if (isImageActive) { setStatus('图片只读预览'); return }
+    if (isModelActive) { if (!silent) setStatus('3D 模型只读预览'); return }
     if (!silent) setStatus('保存中…')
     void saveDocument(active, !silent)
   }
@@ -2890,6 +2951,46 @@ export function EditorView(props) {
       // The document owns this controller. Reparenting/focus changes must retain unsaved annotations.
     }
   }, [isPdfActive, pdfBytes, active, receiptLoad?.sequence])
+
+  // 3D 查看器装配：只给活动模型页签挂一个画布；切页签/关闭/重新加载时销毁并释放资源。
+  React.useEffect(() => {
+    const host = modelHostRef.current
+    const data = modelLoad
+    if (!isModelActive || !data || !host || data.path !== active || data.sessionId !== sessionId) return
+    if (!acceptsLoad(receiptLoad, sessionId, data.path, data.sequence, loadSeqRef.current)) return
+    let alive = true
+    let handle = null
+    setModelReady(null)
+    /** @author ddj 2026年12月29号 @param message 3D 解析或画布失败的原因。 */
+    function onModelError(message) {
+      if (!alive || !loadCurrent(data.path, data.sequence)) return
+      setModelLoad(null)
+      failLoad(data.path, sessionId, data.sequence, message)
+    }
+    void mountModel(host, {
+      path: data.path,
+      format: data.format,
+      sessionId,
+      bytes: data.bytes,
+      onStatus: (text) => { if (alive) setStatus(text) },
+      onReady: () => {
+        if (!alive || !loadCurrent(data.path, data.sequence)) return
+        setModelReady({ path: data.path, sessionId, sequence: data.sequence })
+        setLoadStage({ progress: 100, message: '模型已就绪' })
+      },
+      onError: onModelError,
+    }).then((mounted) => {
+      if (!alive) { mounted.destroy(); return }
+      handle = mounted
+    }, (error) => {
+      onModelError('3D 查看器加载失败：' + String(error))
+    })
+    return () => {
+      alive = false
+      handle?.destroy()
+      handle = null
+    }
+  }, [isModelActive, active, sessionId, modelLoad, receiptLoad?.sequence])
 
   // 行内差异自绘（decorations / view zones / minus overlay）→ diffRenderer
   // ⚠️ 依赖含 mdPreviewing：切回源码时编辑器实例被重建（见上方 model 同步 effect 的说明），
@@ -4631,10 +4732,12 @@ export function EditorView(props) {
     return {
       sessionId, cwd, active, sequence: loadSeqRef.current, load: receiptLoad,
       mounted: Boolean(viewRootRef.current), blocked: false,
-      kind: isImageActive ? 'image' : isPdfActive ? 'pdf' : mdPreviewing ? 'markdown' : 'text',
+      kind: isImageActive ? 'image' : isPdfActive ? 'pdf' : isModelActive ? 'model' : mdPreviewing ? 'markdown' : 'text',
       contentPath, contentReady, modelMatches, positionMatches,
       imageLoaded: Boolean(imageSrc && !imgBroken && image?.getAttribute('src') === imageSrc && image.complete && image.naturalWidth > 0),
       pdfLoaded: Boolean(pdfBytes && pdfHostRef.current?.querySelector('.page[data-loaded="true"]')),
+      modelLoaded: Boolean(modelReady && modelReady.path === active && modelReady.sessionId === sessionId
+        && modelReady.sequence === receiptLoad?.sequence && modelHostRef.current?.querySelector('canvas.edrv-model-canvas')),
       engineError: monacoErr ? String(monacoErr) : null,
     }
   }
@@ -4709,8 +4812,8 @@ export function EditorView(props) {
   function openPath() {
     const p = (pathDraft || '').trim()
     if (!p) return
-    // 图片/PDF 文件跳过文本读探测（二进制会被 host 拒绝），直接进 tab 由专用预览接管
-    if (isExcelPath(p) || isImagePath(p) || isPdfPath(p)) {
+    // 图片/PDF/3D 模型跳过文本读探测（二进制会被 host 拒绝），直接进 tab 由专用预览接管
+    if (isExcelPath(p) || isImagePath(p) || isPdfPath(p) || isModelPath(p)) {
       openFile(p, false)
       setOpenInput(false); setPathDraft(''); setStatus('已打开'); setError(null)
       return
@@ -4895,6 +4998,10 @@ export function EditorView(props) {
     }
     if (isPdfPath(path) && pdfNodes.current.has(path)) {
       host.appendChild(pdfNode(path))
+      return () => host.removeEventListener('pointerdown', focus)
+    }
+    if (isModelPath(path)) {
+      host.textContent = '3D 模型 · 点击此编辑组继续查看'
       return () => host.removeEventListener('pointerdown', focus)
     }
     host.textContent = '加载中…'
@@ -5346,6 +5453,14 @@ export function EditorView(props) {
     body = React.createElement('div', { className: 'edrv-pdf-host', ref: ensurePdfHost, key: active + ':' + (receiptLoad?.sequence ?? 0) })
   } else if (isPdfActive) {
     body = loadingBody(loadStage.message || '读取 PDF…', loadStage.progress)
+  } else if (isModelActive && modelLoad && modelLoad.path === active && modelLoad.sessionId === sessionId) {
+    body = React.createElement('div', {
+      className: 'edrv-model-host',
+      ref: modelHostRef,
+      key: active + ':' + modelLoad.sequence,
+    })
+  } else if (isModelActive) {
+    body = loadingBody(loadStage.message || '读取 3D 模型…', loadStage.progress)
   } else if (mdPreviewing && contentReady) {
     // Markdown 预览（需求 4）：复用已加载的文本内容渲染，不额外请求；编辑仍在源码态完成
     body = React.createElement(MarkdownPanel, {

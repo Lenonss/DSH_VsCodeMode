@@ -13,7 +13,7 @@ function view(overrides: Partial<ReceiptView> = {}): ReceiptView {
   return { sessionId: 's', cwd: '/work', active: 'B.ts', sequence: 2,
     load: { sessionId: 's', cwd: '/work', path: 'B.ts', sequence: 2, status: 'ready' }, mounted: true, blocked: false,
     kind: 'text', contentPath: 'B.ts', contentReady: true, modelMatches: true, positionMatches: true,
-    imageLoaded: false, pdfLoaded: false, ...overrides }
+    imageLoaded: false, pdfLoaded: false, modelLoaded: false, ...overrides }
 }
 
 const source = ts.createSourceFile('EditorView.ts', readFileSync(new URL('../src/client/ui/EditorView.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
@@ -47,8 +47,9 @@ function editorState(overrides: Record<string, unknown> = {}) {
   const state: Record<string, any> = {
     sessionId: 's', cwd: '/work', active: 'B.ts', loadSeqRef: { current: 2 }, receiptLoad: view().load,
     editorRef: { current: ed }, modelsRef: { current: new Map([['B.ts', model]]) }, viewRootRef: { current: {} },
-    contentPath: 'B.ts', contentReady: true, svnDiff: null, isImageActive: false, isPdfActive: false, mdPreviewing: false,
-    imageSrc: null, imgBroken: false, imgElRef: { current: null }, pdfBytes: null, pdfHostRef: { current: null }, monacoErr: null,
+    contentPath: 'B.ts', contentReady: true, svnDiff: null, isImageActive: false, isPdfActive: false, isModelActive: false, mdPreviewing: false,
+    imageSrc: null, imgBroken: false, imgElRef: { current: null }, pdfBytes: null, pdfHostRef: { current: null },
+    modelReady: null, modelHostRef: { current: null }, monacoErr: null,
     receiptReadyFor, receiptErrorFor, ...overrides,
   }
   state.receiptView = editorFunction('receiptView', state)
@@ -75,9 +76,9 @@ describe('correlated receipt predicates', () => {
     ]) expect(receiptReadyFor(request, view(change))).toBe(false)
   })
 
-  it.each(['image', 'pdf'] as const)('rejects stale %s data even when its old DOM is completely loaded', (kind) => {
+  it.each(['image', 'pdf', 'model'] as const)('rejects stale %s data even when its old DOM is completely loaded', (kind) => {
     const target = { ...request, path: '/work/B.' + kind, line: undefined }
-    const state = view({ kind, active: 'B.' + kind, imageLoaded: true, pdfLoaded: true,
+    const state = view({ kind, active: 'B.' + kind, imageLoaded: true, pdfLoaded: true, modelLoaded: true,
       load: { sessionId: 's', cwd: '/work', path: 'A.' + kind, sequence: 1, status: 'ready' } })
     expect(receiptReadyFor(target, state)).toBe(false)
     state.load = { sessionId: 's', cwd: '/work', path: state.active!, sequence: 2, status: 'ready' }
@@ -140,6 +141,14 @@ describe('actual EditorView receipt adapters', () => {
       imgElRef: { current: { getAttribute: () => 'data:OLD_A', complete: true, naturalWidth: 100 } },
       receiptLoad: { sessionId: 's', cwd: '/work', path: 'A.png', sequence: 1, status: 'ready' } })
     expect(editorFunction('receiptReady', state)({ ...request, path: '/work/B.png' })).toBe(false)
+  })
+
+  it('waits for the actual model canvas before acknowledging a model receipt', () => {
+    const state = editorState({ active: 'robot.glb', isModelActive: true, receiptLoad: { ...view().load, path: 'robot.glb' },
+      modelReady: { path: 'robot.glb', sessionId: 's', sequence: 2 }, modelHostRef: { current: null } })
+    expect(editorFunction('receiptReady', state)({ ...request, path: '/work/robot.glb' })).toBe(false)
+    state.modelHostRef.current = { querySelector: () => ({ tagName: 'CANVAS' }) }
+    expect(editorFunction('receiptReady', state)({ ...request, path: '/work/robot.glb' })).toBe(true)
   })
 
   it('does not let old loadError or unrelated save/SVN error fail a new target', () => {

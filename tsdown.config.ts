@@ -166,6 +166,7 @@ const PANEL_ENTRIES = {
   debug: 'src/client/sidebar/panels/DebugPanel.ts',
   excel: 'src/client/excel/panel.ts',
   excelcodec: 'src/client/excel/codecEntry.ts',
+  model: 'src/client/model/panel.ts',
 } as const
 type PanelKey = keyof typeof PANEL_ENTRIES
 
@@ -261,4 +262,4 @@ function clientConfig(panel?: PanelKey): UserConfig {
   }
 }
 
-export default [hostConfig(), clientConfig(), clientConfig('rules'), clientConfig('debug'), clientConfig('excel'), clientConfig('excelcodec')] satisfies UserConfig[]
+export default [hostConfig(), clientConfig(), clientConfig('rules'), clientConfig('debug'), clientConfig('excel'), clientConfig('excelcodec'), clientConfig('model')] satisfies UserConfig[]

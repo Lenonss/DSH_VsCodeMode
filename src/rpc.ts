@@ -6,6 +6,7 @@
  */
 import type { DecideItem, DecideResult, RpcHandlerMap, RpcMethod, RpcRequestMap, RpcResult, RpcScope } from './shared/rpc.js'
 import { binaryMimeOf, SESSION_MISSING_ERROR, SESSION_NO_WORKSPACE_ERROR } from './shared/rpc.js'
+import { isModelPath, MODEL_READ_CAP } from './shared/modelPreview.js'
 import type { DiffRecord, RecordView } from './shared/types.js'
 import type { Ctx, Session } from './store.js'
 import {
@@ -243,9 +244,19 @@ interface ReadTargetOk {
 }
 
 /**
+ * 二进制预览的实际读取上限：3D 模型放宽到 256MB，其余沿用 32MB。
+ * @author ddj 2026年12月29号
+ * @param path 客户端请求路径
+ * @returns 本次读取允许的最大字节数
+ */
+function binaryCapOf(path: string): number {
+  return isModelPath(path) ? MODEL_READ_CAP : BINARY_READ_CAP
+}
+
+/**
  * 二进制/文本读取共用前置（edrv.read 与 edrv.readBinary）：解析路径 + debugRecord +
- * stat + 文件类型校验 + 32MB 二进制上限，保证两条读通道的错误口径完全一致。
- * @author ddj 2026年09月22号
+ * stat + 文件类型校验 + 按文件格式选择的二进制上限，保证两条读通道的错误口径一致。
+ * @author ddj 2026年09月22号 / 2026年12月29号
  * @param ctx DSH 上下文
  * @param sc requireSession 成功结果（session + cwd）
  * @param path 客户端请求路径
@@ -264,7 +275,10 @@ async function readTargetOf(
     const info = await fs.stat(target)
     if (!info) return { err: '文件不存在', resolvedPath: fs.processPath(target), code: 'file-missing' }
     if (info.type !== 'file') return { err: '目标不是文件', resolvedPath: fs.processPath(target) }
-    if ((info.size ?? 0) > BINARY_READ_CAP) return { err: '文件过大（>32MB），不支持整文件预览', code: 'file-too-large' }
+    const cap = binaryCapOf(path)
+    if ((info.size ?? 0) > cap) {
+      return { err: '文件过大（>' + Math.floor(cap / 1024 / 1024) + 'MB），不支持整文件预览', code: 'file-too-large' }
+    }
     return { target, fs, info }
   } catch (error) {
     if (['ENOENT', 'FS_NOT_FOUND'].includes(String((error as { code?: string }).code))) return { err: '文件不存在', code: 'file-missing' }
@@ -1066,8 +1080,8 @@ export function buildHandlers(
       if ('err' in prep) return targetErrOf(prep)
       try {
         if (args.encoding === 'base64') {
-          // 图片/PDF 等二进制预览：readBytes 无解码、无二进制拒绝；超上限已由 readTargetOf 拦截
-          const bytes = await prep.fs.readBytes(prep.target, undefined, BINARY_READ_CAP)
+          // 图片/PDF/3D 模型预览：readBytes 无解码、无二进制拒绝；超上限已由 readTargetOf 拦截
+          const bytes = await prep.fs.readBytes(prep.target, undefined, binaryCapOf(args.path))
           const content = Buffer.from(bytes).toString('base64')
           return { ok: true, content, size: bytes.byteLength, encoding: 'base64', mime: binaryMimeOf(args.path), version: String(prep.info.version ?? '') }
         }
@@ -1089,7 +1103,7 @@ export function buildHandlers(
       const prep = await readTargetOf(ctx, sc, args.path)
       if ('err' in prep) return targetErrOf(prep)
       try {
-        const bytes = await prep.fs.readBytes(prep.target, undefined, BINARY_READ_CAP)
+        const bytes = await prep.fs.readBytes(prep.target, undefined, binaryCapOf(args.path))
         return {
           ok: true,
           binary: { bytes, mime: binaryMimeOf(args.path), size: bytes.byteLength, version: String(prep.info.version ?? '') },

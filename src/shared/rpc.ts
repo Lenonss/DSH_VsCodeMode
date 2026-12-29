@@ -31,6 +31,7 @@ import type { SvnAction, SvnAiPlan, SvnChangeEntry, SvnCommitPlan, SvnCommitResu
 import type { DapAction, DapAdapterInfo, DapBreakpointAck, DapBreakpointInput, DapConfigSnippet, DapConfigSource, DapDebugConfig, DapFrameView, DapPhase, DapPollResult, DapProcessInfo, DapScopeView, DapVariableView } from './dap.js'
 import { DAP_ACTIONS } from './dap.js'
 import { transportUrl } from './remoteChannel.js'
+import { modelMimeOf } from './modelPreview.js'
 import type { LoggerLevel } from './logger.js'
 import type { SvnViewRequest, SvnViewPayload } from './svnExplorer.js'
 import type { DecideReview, KeepAllItem, KeepAllResult, ReviewDetail, ReviewPage, ReviewRequest, UndoAllItem, UndoAllResult } from './review.js'
@@ -100,8 +101,8 @@ export const SESSION_MISSING_ERROR = '会话不存在'
 export const SESSION_NO_WORKSPACE_ERROR = '会话无工作区'
 
 /**
- * 路径 → 二进制预览 MIME：PDF 特判 {@link PDF_MIME}，其余走图片表回退 octet-stream。
- * @author ddj 2026年09月22号
+ * 路径 → 二进制预览 MIME：3D 模型与 PDF 特判，其余走图片表回退 octet-stream。
+ * @author ddj 2026年09月22号 / 2026年12月29号
  * @param path 文件路径（`/` 或 `\` 分隔均可）
  * @returns MIME 字符串
  */
@@ -109,7 +110,8 @@ export function binaryMimeOf(path: string): string {
   const base = String(path || '').split(/[\\/]/).pop() || ''
   const dot = base.lastIndexOf('.')
   if (dot > 0 && base.slice(dot + 1).toLowerCase() === 'pdf') return PDF_MIME
-  return imageMimeOf(path)
+  const mime = modelMimeOf(path)
+  return mime === 'application/octet-stream' ? imageMimeOf(path) : mime
 }
 
 // --region 二进制预览通道（edrv.readBinary：响应侧原始字节，省 ~33% base64 编码开销）

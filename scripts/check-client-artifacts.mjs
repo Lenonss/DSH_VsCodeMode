@@ -12,6 +12,7 @@ const CHUNK_SPECS = [
   { name: 'client.debug.js', shared: ['dapStore', 'BP_MODE', 'MODES', 'fieldOfMode', 'ContextMenu', 'rpc'], exports: ['DebugPanel'] },
   { name: 'client.excel.js', shared: ['editExcel', 'exportExcel', 'notifyExcel', 'openOriginal'], exports: ['excelPanel'], style: 'src/client/excel/panel.css' },
   { name: 'client.excelcodec.js', shared: [], exports: ['decodeExcel', 'downloadExcel'] },
+  { name: 'client.model.js', shared: [], exports: ['modelPanel'], style: 'src/client/model/viewer.css' },
 ]
 const CHUNKS = CHUNK_SPECS.map((spec) => spec.name)
 const SHARED = [...new Set([

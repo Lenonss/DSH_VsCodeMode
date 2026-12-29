@@ -20,13 +20,14 @@ export interface ReceiptView {
   load: ReceiptLoad | null
   mounted: boolean
   blocked: boolean
-  kind: 'text' | 'image' | 'pdf' | 'markdown'
+  kind: 'text' | 'image' | 'pdf' | 'model' | 'markdown'
   contentPath: string | null
   contentReady: boolean
   modelMatches: boolean
   positionMatches: boolean
   imageLoaded: boolean
   pdfLoaded: boolean
+  modelLoaded: boolean
   engineError?: string | null
 }
 
@@ -85,6 +86,7 @@ export function receiptReadyFor(request: EditorRequest, view: ReceiptView): bool
   if (!ownsLoad(request, view) || view.load?.status !== 'ready' || view.blocked || view.engineError) return false
   if (view.kind === 'image') return view.imageLoaded
   if (view.kind === 'pdf') return view.pdfLoaded
+  if (view.kind === 'model') return view.modelLoaded
   if (!view.contentReady || !view.contentPath || receiptPath(view.contentPath, view.cwd) !== receiptPath(request.path, view.cwd)) return false
   const positioned = request.line != null || request.column != null
   if (request.preview === true && !positioned && view.kind !== 'markdown') return false
