@@ -89,9 +89,61 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
     footnotes: string
   }
 
+  /** 本地图片路径解析器：把作者写的图片目标换成可显示的绝对 URL。 */
+  export interface MarkdownPathImages {
+    /**
+     * 解析一个图片目标。
+     * @author ddj 2026年12月30号
+     * @param value Markdown 原文里的图片目标
+     * @returns 可显示的绝对 URL；无法解析时返回 undefined（原语退回替代文字）
+     */
+    resolve(value: string): string | undefined
+  }
+
+  /** 行内代码文件链接解析器：把作者写的文件路径 token 换成可点击的打开动作。 */
+  export interface MarkdownFileMentions {
+    /**
+     * 解析一个行内代码 token。
+     * @author ddj 2026年12月30号
+     * @param value 行内代码原文
+     * @returns 链接打开动作与展示信息；不是文件路径时返回 undefined
+     */
+    resolve(value: string): {
+      open: () => void
+      label: string
+      title: string
+      contextMenuProps?: Record<string, unknown>
+    } | undefined
+  }
+
+  /** 代码围栏描述：传给 renderCode 回调的最终语言与内容。 */
+  export interface MarkdownDelegateFenceInfo {
+    /** 语言名（小写，已截断到第一个非字母数字字符）。 */
+    lang: string
+    /** 围栏正文（不含末尾换行）。 */
+    code: string
+    /** 仍在流式增长。 */
+    streaming: boolean
+    /** 围栏信息串里语言之后的元数据。 */
+    meta?: string
+  }
+
+  /** 代码围栏渲染组件：交给 renderCode 委托时用于 math 之外的所有围栏兜底。 */
+  export const FenceCodeBlock: import('react').ComponentType<{
+    lang?: string
+    code: string
+    streaming: boolean
+    labels: MarkdownCodeLabels
+    diff?: boolean
+  }>
+
+  /** math 围栏渲染组件：渲染块级 TeX 公式。 */
+  export const FenceMathBlock: import('react').ComponentType<{ code: string }>
+
   /**
    * Markdown 渲染原语（GFM + KaTeX；raw HTML 与不安全协议被禁用）。
    * `streaming: false` 走一次性完整解析；`variant: 'body'` 为文档级排版。
+   * `pathImages` 把本地图片目标换成可显示地址；`fileMentions` 让行内代码里的文件路径可点。
    * 旧版 DSH 可能无此导出，调用方须做 typeof 守卫并降级。
    */
   export const MarkdownText: (props: {
@@ -99,12 +151,15 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
     streaming?: boolean
     labels: MarkdownLabels
     variant?: 'body' | 'compact'
+    pathImages?: MarkdownPathImages
+    fileMentions?: MarkdownFileMentions
   }) => unknown
 
-  /** Markdown 导航作用域：普通外链与本地文件链接的打开能力（不提供则保持原生/纯文本）。 */
+  /** Markdown 导航作用域：普通外链、本地文件链接与代码围栏的打开/渲染能力（不提供则保持原生/纯文本）。 */
   export function MarkdownDelegateProvider(props: {
     children?: unknown
     openExternalLink?: (href: string) => void
     openFile?: (path: string, options?: { line?: number }) => void
+    renderCode?: (fence: MarkdownDelegateFenceInfo) => unknown
   }): unknown
 }

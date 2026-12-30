@@ -5538,9 +5538,10 @@ export function EditorView(props) {
     body = React.createElement(MarkdownPanel, {
       key: 'edrv-md-' + active,
       text: content,
+      docPath: absoluteOf(active, cwd),
       onToggleSource: () => toggleMdPreview(active),
       onReload: () => reloadFile(),
-      onOpenFile: (path, line) => openFileAt(path, line ?? 1),
+      onOpenFile: (path, options) => openFileAt(path, options?.line ?? 1),
     })
   } else if (mdPreviewing) {
     body = loadingBody(loadStage.message || '读取 Markdown…', loadStage.progress)
