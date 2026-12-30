@@ -47,9 +47,11 @@ function railIconEl(icon) {
  * @param props.onWidth 宽度变化回调
  * @param props.onHide 收起面板区回调
  * @param props.minWidth 最小宽度（通用设置 sidebarMinWidth；拖拽低于它触发隐藏）
+ * @param props.narrow 是否窄屏抽屉形态（true 时面板区改从左侧覆盖编辑区）
  */
 export function SidebarView(props) {
   const ctx = props.ctx
+  const narrow = props.narrow === true
   // 按 visible(ctx) 过滤活动栏图标与面板（能力相关面板：SVN 变更仅在受 SVN 管理时出现）
   const checked = (props.registry?.list?.() ?? []).map((panel) => inspectPanel(panel, ctx)).filter(Boolean)
   const panels = checked.map((entry) => entry.panel)
@@ -177,7 +179,7 @@ export function SidebarView(props) {
     bindDrag(e.pointerId, onMove)
   }
 
-  const rail = React.createElement('div', { className: 'edrv-rail' },
+  const rail = React.createElement('div', { className: 'edrv-rail' + (narrow ? ' edrv-rail-narrow' : '') },
     React.createElement('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 2 } },
       panels.map((p) => {
         const count = checked.find((entry) => entry.panel === p)?.badge
@@ -186,6 +188,11 @@ export function SidebarView(props) {
           className: 'edrv-rail-btn' + (visible && active && p.id === active.id ? ' edrv-rail-on' : ''),
           title: p.title,
           onClick: () => {
+            // 窄屏抽屉展开时再点当前图标 = 收起抽屉
+            if (narrow && visible && active && p.id === active.id) {
+              onHide?.()
+              return
+            }
             onActive(p.id)
             // 面板区隐藏时点击图标 = 展开到该面板（VSCode 活动栏行为）
             if (!visible && typeof onShow === 'function') onShow()
@@ -202,6 +209,36 @@ export function SidebarView(props) {
       title: (visible ? '隐藏面板区' : '展开面板区') + ' (Ctrl+B)',
       onClick: () => (visible ? onHide() : onShow?.()),
     }, visible ? '◀' : '▶'))
+
+  // 窄屏形态：活动栏常显占位，面板区改为覆盖编辑区的抽屉（不渲染拖拽调宽条）
+  if (narrow) {
+    const drawerOpen = visible && Boolean(active)
+    const drawer = drawerOpen
+      ? React.createElement('div', { className: 'edrv-sidebar edrv-sidebar-narrow', 'data-edrv-narrow-drawer': '1' },
+          React.createElement('div', { className: 'edrv-side-drawer-head' },
+            React.createElement('span', { className: 'edrv-side-drawer-title' }, active.title || '面板'),
+            React.createElement('button', {
+              type: 'button',
+              className: 'edrv-side-drawer-close',
+              'aria-label': '关闭面板',
+              title: '关闭面板',
+              onClick: () => onHide?.(),
+            }, '×')),
+          React.createElement('div', { className: 'edrv-side-body' },
+            React.createElement(PanelBoundary, { panel: active, scope: ctx?.scope, sessionId: ctx?.sessionId },
+              React.createElement(PanelContent, { panel: active, ctx }))))
+      : null
+    return React.createElement(React.Fragment, null,
+      rail,
+      drawerOpen
+        ? React.createElement('div', {
+            className: 'edrv-side-mask',
+            'aria-hidden': 'true',
+            onClick: () => onHide?.(),
+          })
+        : null,
+      drawer)
+  }
 
   return React.createElement('div', {
     ref: sidebarNode,

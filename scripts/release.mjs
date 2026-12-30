@@ -2,7 +2,7 @@
 /**
  * dsh-vscode-mode 发布脚本：检查远端与版本占用 → 同步版本号 → 本地三门 → 精确暂存 → 提交推送 → 监视 CI/Release → 核对 npm 与 GitHub 资产。
  *
- * 用法：npm run release -- [--version x.y.z] [--summary 摘要] [--include 路径]
+ * 用法：npm run release -- [--version x.y.z] [--summary 摘要] [--include 路径] [--test-workers N]
  *      [--dry-run] [--no-watch] [--verify-only] [--skip-tests] [--no-push]
  *      [--poll-sec 20] [--watch-timeout-min 45] [--verify-timeout-min 20] [--max-reruns 2]
  *
@@ -31,6 +31,7 @@ export const DEFAULT_OPTS = {
   noWatch: false,
   verifyOnly: false,
   skipTests: false,
+  testWorkers: 4,
   noPush: false,
   pollSec: 20,
   watchTimeoutMin: 45,
@@ -61,6 +62,7 @@ export function parseArgs(argv) {
     else if (arg === '--no-watch') { opts.noWatch = true }
     else if (arg === '--verify-only') { opts.verifyOnly = true }
     else if (arg === '--skip-tests') { opts.skipTests = true }
+    else if (arg === '--test-workers') { opts.testWorkers = numArg(i++, arg, argv) }
     else if (arg === '--no-push') { opts.noPush = true }
     else if (arg === '--poll-sec') { opts.pollSec = numArg(i++, arg, argv) }
     else if (arg === '--watch-timeout-min') { opts.watchTimeoutMin = numArg(i++, arg, argv) }
@@ -313,12 +315,16 @@ async function syncVersion(version, summary) {
  * @author ddj 2026年12月30号
  * @param skipTests 是否跳过测试
  */
-function runGates(skipTests) {
+function runGates(skipTests, testWorkers) {
   const gates = [['typecheck'], ['test'], ['build']]
   for (const args of gates) {
     if (skipTests && args[0] === 'test') { console.log('[release] --skip-tests：跳过测试门禁'); continue }
     const start = Date.now()
-    const result = run(WIN ? 'npm.cmd' : 'npm', ['run', ...args], { stdio: 'inherit', shell: WIN })
+    // 全量测试默认并行拉满时，archiveDb 等计时用例会因 CPU 争抢偶发超时；限制并行进程数稳定门禁。
+    const env = args[0] === 'test'
+      ? { ...process.env, VITEST_MAX_FORKS: String(testWorkers), VITEST_MAX_THREADS: String(testWorkers) }
+      : undefined
+    const result = run(WIN ? 'npm.cmd' : 'npm', ['run', ...args], { stdio: 'inherit', shell: WIN, ...(env ? { env } : {}) })
     const seconds = ((Date.now() - start) / 1000).toFixed(1)
     if (result.status !== 0) throw new Error('npm run ' + args[0] + ' 失败（exit=' + result.status + '）')
     console.log('[release] 门禁通过：npm run ' + args[0] + '（' + seconds + 's）')
@@ -537,7 +543,7 @@ async function verifyPublished(slug, version, sha, opts) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   if (opts.help) {
-    console.log('用法：npm run release -- [--version x.y.z] [--summary 摘要] [--include 路径] [--dry-run] [--verify-only] [--no-watch] [--skip-tests]')
+    console.log('用法：npm run release -- [--version x.y.z] [--summary 摘要] [--include 路径] [--test-workers N] [--dry-run] [--verify-only] [--no-watch] [--skip-tests]')
     return
   }
   const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
@@ -562,7 +568,7 @@ async function main() {
     return
   }
   await syncVersion(version, opts.summary)
-  runGates(opts.skipTests)
+  runGates(opts.skipTests, opts.testWorkers)
   const summary = opts.summary || ''
   const sha = commitRelease(version, summary, opts.include)
   if (opts.noPush) { console.log('[release] --no-push：已停在本地提交 ' + sha); return }

@@ -16,7 +16,9 @@
 import React from 'react'
 import './styles/editor.css'
 import './styles/quickmenu.css'
+import './styles/narrow.css'
 import { EditorView } from './ui/EditorView.js'
+import { NarrowShell } from './ui/NarrowShell.js'
 import { DiffBadge } from './ui/DiffBadge.js'
 import { PerfSizeBadge } from './ui/PerfSizeBadge.js'
 import { ConversationDiffDock } from './ui/ConversationDiffDock.js'
@@ -43,7 +45,10 @@ import { SettingsContext } from './settingsContext.js'
 import { SIDEBAR_PLUGIN, registerSlotSafely, settingsBridge } from './compat.js'
 
 import { detectSidebarService, hasSideRoute, installSideEditor, routeSideEditor, setEnsureSideEditor, SIDEBAR_INSTALL_CMD } from './sidebarBridge.js'
-import { detectOfficial, installOfficial, registerOfficialFileClaim, OFFICIAL_TAB_KIND, OFFICIAL_TAB_TITLE, isEditorTabActive, markEditorActive, restoreEditorTab, buildFileAddress, readSavedTab, setEditorTabScope } from './officialSidebar.js'
+import { detectOfficial, installOfficial, registerOfficialFileClaim, shouldClaimFileAddress, parseOfficialFileAddress, resolveNavColumn, resolveNavLine, resolveNavOpen, OFFICIAL_TAB_KIND, OFFICIAL_TAB_TITLE, isEditorTabActive, markEditorActive, restoreEditorTab, buildFileAddress, readSavedTab, setEditorTabScope } from './officialSidebar.js'
+import { NARROW_QUERY, NARROW_LAYOUT, createNarrowMode, createScopeSource, canUseNarrowMode, flushSucceeded } from './narrowMode.js'
+import type { NarrowOpenDetail, NarrowPage } from './narrowMode.js'
+import { flushEditors } from './editorFlush.js'
 import { setNativeCsv, setNativeOpenHandler, resetNativeOpen } from './nativeOpenStore.js'
 import { hasOfficialHtmlPreview, installHtmlPreviewProbe, isHtmlPath } from './htmlPreview.js'
 import { installHtmlPlanActions } from './htmlPlan/planActions.js'
@@ -119,6 +124,36 @@ export const inject = ['slots', 'std:timer', 'locale', 'connection', 'remote', '
 
 /** 指令桥单例（同一 document 重复 apply 只装配一次；HMR 重挂不重复注册）。 */
 let commandsBridge: CommandBridge | null = null
+
+/** 窄屏模式需要的最小布局服务面（可选探测，不进 inject）。 */
+interface NarrowLayoutService {
+  panelInfo?: {
+    getSnapshot?: () => { activePanelId?: string | null }
+    subscribe?: (listener: () => void) => unknown
+  }
+  selectPanel?: (panelId: null) => void
+  toggleSidebar?: () => void
+}
+
+/** 官方右侧栏可选方法（窄屏接管页签与文件地址时需要）。 */
+interface NarrowSidebarService {
+  active?: () => { id?: unknown; kind?: string } | undefined
+  close?: (tabId: unknown) => void
+  openTabs?: { getSnapshot?: () => readonly { tabId?: unknown; kind?: string; sessionId?: string }[] }
+}
+
+/**
+ * 探测 DSH 布局服务（窄屏启用条件与切换栏按钮依赖）。
+ * @author ddj 2026年12月30号
+ * @param ctx 客户端上下文
+ * @returns 布局服务面或 undefined
+ */
+function detectNarrowLayout(ctx: { get: (name: string) => unknown }): NarrowLayoutService | undefined {
+  try {
+    const service = ctx.get('layout')
+    return service && typeof service === 'object' ? service as NarrowLayoutService : undefined
+  } catch { return undefined }
+}
 
 /**
  * 模板语言是否已注册进当前 Monaco（兼容性报告探针）。
@@ -312,7 +347,7 @@ export async function apply(ctx: any): Promise<void> {
       const current = readSessionScope(ctx).sessionId
       if (!current || current === lastCurrent) return
       lastCurrent = current
-      if (!isEditorTabActive() || officialService === undefined) return
+      if (narrow.getState().enabled || !isEditorTabActive() || officialService === undefined) return
       try { officialService.service.openTabIn?.(current, OFFICIAL_TAB_KIND, {}) } catch { /* 未 adopt 等 seat 就绪走重试 */ }
       restoreEditorTab(officialService.service, schedule)
     }
@@ -335,6 +370,33 @@ export async function apply(ctx: any): Promise<void> {
   let officialService = detectOfficial(ctx)
   /** 官方 file 地址认领的当前注销器（null=未认领；由 syncFileClaim 依设置值切换）。 */
   let claimDisposer: (() => void) | null = null
+  /** 可选的 DSH 布局服务；缺失时窄屏不启用，保持原形态链。 */
+  let layoutService = detectNarrowLayout(ctx)
+  /** 窄屏宽度查询（不可用时视为宽屏）。 */
+  const narrowQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(NARROW_QUERY)
+    : null
+  /** 窄屏显示状态机（顶部切换、插件页挂载、打开队列）。 */
+  const narrow = createNarrowMode({
+    dispatchOpen: (detail) => { window.dispatchEvent(new CustomEvent('edrv:open-editor', { detail })) },
+    schedule,
+    log: (message) => log.warn(message),
+  })
+  /** 当前会话作用域来源（窄屏编辑页跟随会话切换）。 */
+  const narrowScopeSource = createScopeSource(
+    () => readSessionScope(ctx),
+    (listener) => subscribeScope(ctx, listener),
+  )
+  /** 顶部切换栏动作：切页前回到对话主面板，按钮透传侧栏开关。 */
+  const narrowActions = {
+    selectPage: (page: NarrowPage) => {
+      try { layoutService?.selectPanel?.(null) } catch { /* 布局服务异常不影响切页 */ }
+      narrow.selectPage(page)
+    },
+    toggleSidebar: () => {
+      try { layoutService?.toggleSidebar?.() } catch { /* 无布局服务时忽略 */ }
+    },
+  }
   /** 「添加到对话」动作集：编辑区/Tab 右键菜单注入文件引用与代码块（conversation 服务缺失时各动作安全降级）。 */
   const addToConversation = createAddToConversation(ctx)
   // UI 材料页桥：官方 HTML 预览里的页面提交 → 材料落盘 → 当前会话收到清单。
@@ -598,7 +660,7 @@ export async function apply(ctx: any): Promise<void> {
   /** 官方 file 地址认领同步：自动/VSCodeMode 档认领（转发进单一编辑器页签），其余交官方查看器。 */
   const syncFileClaim = (): void => {
     const official = officialService
-    const want = official !== undefined && shouldClaimFiles(selected)
+    const want = official !== undefined && shouldClaimFiles(selected) && !narrow.getState().enabled
     if (want && claimDisposer === null && official) {
       // 认领正文只做转发：文件分页收归编辑器自带页签栏，官方侧栏不再按文件分裂编辑器实例
       const renderTab = createClaimRouter({ service: official.service, schedule, fallback: officialRenderTab })
@@ -796,7 +858,121 @@ export async function apply(ctx: any): Promise<void> {
   let officialDisposer: (() => void) | null = null
   let sideDisposer: (() => void) | null = null
   let legacyDisposer: (() => void) | null = null
-  const installOfficialForm = (): void => {
+  /** 窄屏对官方服务（openTab/openResource）的包装注销器。 */
+  let narrowPatches: Array<() => void> = []
+  let narrowPatchesInstalled = false
+
+  /** 撤下宽屏三形态的注册（官方 > better-sidebar > 中央页签）。 */
+  const disposeWideForms = (): void => {
+    if (officialDisposer !== null) { officialDisposer(); officialDisposer = null }
+    if (sideDisposer !== null) { sideDisposer(); sideDisposer = null }
+    if (legacyDisposer !== null) { legacyDisposer(); legacyDisposer = null }
+    setEnsureSideEditor(null)
+    if (claimDisposer !== null) { claimDisposer(); claimDisposer = null }
+  }
+
+  /** 当前官方右侧栏里是否正显示本插件编辑页。 */
+  const hasActiveOfficialEditor = (): boolean => {
+    try { return officialService?.service.active?.()?.kind === OFFICIAL_TAB_KIND } catch { return false }
+  }
+
+  /** 当前已打开的官方页签清单（含非激活页签）；取不到时为空。 */
+  const officialEditorTabs = (): readonly { tabId?: unknown; kind?: string; sessionId?: string }[] => {
+    try {
+      const service = officialService?.service as unknown as NarrowSidebarService | undefined
+      const list = service?.openTabs?.getSnapshot?.()
+      return Array.isArray(list) ? list : []
+    } catch { return [] }
+  }
+
+  /** 是否存在任何官方编辑器页签——决定进出窄屏前是否需要等待保存。 */
+  const hasOfficialEditorTabs = (): boolean => officialEditorTabs().some((tab) => tab.kind === OFFICIAL_TAB_KIND)
+
+  /** 关闭当前会话的官方编辑器页签；跨会话页签留给对应会话面处理。 */
+  const closeOfficialEditorTabs = (): void => {
+    const service = officialService?.service as unknown as NarrowSidebarService | undefined
+    if (!service || typeof service.close !== 'function') return
+    const current = readSessionScope(ctx).sessionId
+    for (const tab of officialEditorTabs()) {
+      if (tab.kind !== OFFICIAL_TAB_KIND || !tab.tabId) continue
+      if (!current || tab.sessionId !== current) continue
+      try { service.close(tab.tabId) } catch { /* 已关闭或不可关闭时忽略 */ }
+    }
+    try {
+      const active = service.active?.()
+      if (active?.kind === OFFICIAL_TAB_KIND && active.id !== undefined) service.close(active.id)
+    } catch { /* 无活动页签时忽略 */ }
+  }
+
+  /** 等待挂载中的编辑器写完未保存内容；失败时阻止形态切换。 */
+  const flushForModeSwitch = async (): Promise<boolean> => {
+    const result = await flushEditors()
+    if (flushSucceeded(result)) return true
+    log.warn('编辑器保存未完成，暂不切换窄屏/宽屏形态（' + (result.timedOut ? '超时' : result.failures.join(',')) + '）')
+    return false
+  }
+
+  /** 窄屏下把打开请求送进主界面插件页，并确保离开其它主面板。 */
+  const openNarrowEditor = (request: NarrowOpenDetail): boolean => {
+    if (!narrow.getState().enabled) return false
+    try { layoutService?.selectPanel?.(null) } catch { /* 无布局服务时忽略 */ }
+    return narrow.openEditor(request)
+  }
+
+  /** 窄屏下接管官方 openTab/openResource：编辑器页签与可编辑文件都落到主界面。 */
+  const installNarrowPatches = (): void => {
+    if (narrowPatchesInstalled || !officialService) return
+    narrowPatchesInstalled = true
+    const service = officialService.service as unknown as {
+      openTab?: (kind: string, options?: { params?: unknown }) => void
+      openResource?: (address: string, options?: { params?: unknown }) => void
+    }
+    if (typeof service.openTab === 'function') {
+      const originalOpenTab = service.openTab
+      const wrappedOpenTab = (kind: string, options?: { params?: unknown }): void => {
+        if (kind !== OFFICIAL_TAB_KIND) { originalOpenTab.call(service, kind, options); return }
+        const params = options?.params
+        const request = resolveNavOpen(params)
+        const preview = (params as { preview?: boolean } | null | undefined)?.preview
+        if (!request.path) { narrowActions.selectPage('plugin'); return }
+        openNarrowEditor({ path: request.path, focusDiff: request.focusDiff, line: resolveNavLine(params), column: resolveNavColumn(params), preview })
+      }
+      try {
+        service.openTab = wrappedOpenTab
+        if (service.openTab === wrappedOpenTab) {
+          narrowPatches.push(() => { if (service.openTab === wrappedOpenTab) service.openTab = originalOpenTab })
+        }
+      } catch { /* 只读服务保持原样 */ }
+    }
+    if (typeof service.openResource === 'function') {
+      const originalOpenResource = service.openResource
+      const wrappedOpenResource = (address: string, options?: { params?: unknown }): void => {
+        const parsed = parseOfficialFileAddress(address)
+        if (!parsed || !shouldClaimFileAddress(parsed)) { originalOpenResource.call(service, address, options); return }
+        const current = readSessionScope(ctx).sessionId
+        const params = options?.params
+        const preview = (params as { preview?: boolean } | null | undefined)?.preview
+        const sessionId = parsed.sessionId ?? current
+        openNarrowEditor({ path: parsed.path, line: resolveNavLine(params), column: resolveNavColumn(params), preview, ...(sessionId ? { sessionId } : {}) })
+      }
+      try {
+        service.openResource = wrappedOpenResource
+        if (service.openResource === wrappedOpenResource) {
+          narrowPatches.push(() => { if (service.openResource === wrappedOpenResource) service.openResource = originalOpenResource })
+        }
+      } catch { /* 只读服务保持原样 */ }
+    }
+  }
+
+  /** 撤下窄屏对官方服务的包装，恢复宽屏动态面板行为。 */
+  const disposeNarrowPatches = (): void => {
+    narrowPatchesInstalled = false
+    for (const dispose of narrowPatches.splice(0)) {
+      try { dispose() } catch { /* 收尾失败不阻断 */ }
+    }
+  }
+
+  const installOfficialForm = (restoreTab = true): void => {
     const official = officialService
     if (officialDisposer !== null || !official) return
     if (sideDisposer !== null) { sideDisposer(); sideDisposer = null }
@@ -815,10 +991,16 @@ export async function apply(ctx: any): Promise<void> {
     if (outcome === null) {
       // 官方类型注册失败（API 变更等）：撤下官方标记，回退旧形态链
       officialService = undefined
-      applySideForm()
+      applyWideForm()
       return
     }
-    officialDisposer = ctx.effect(() => outcome, 'vscode-mode: official sidebar editor tab')
+    const extraCleanups: Array<() => void> = []
+    officialDisposer = ctx.effect(() => () => {
+      if (typeof outcome === 'function') outcome()
+      for (const cleanup of extraCleanups.splice(0)) {
+        try { cleanup() } catch { /* 形态撤下时的清理失败不阻断切换 */ }
+      }
+    }, 'vscode-mode: official sidebar editor tab')
     // 编辑 Tab 展开/激活态按工作区落 localStorage（镜像层写穿 host，重启/换端口后仍在）：
     // 冷启动据此自动回到上次的编辑 Tab；官方 openTab 幂等，已激活时不重复调用。
     setEditorTabScope(() => {
@@ -832,31 +1014,31 @@ export async function apply(ctx: any): Promise<void> {
       if (!active && saved) markEditorActive(true)
       restoreEditorTab(official.service, schedule)
     }
-    restoreActiveTab()
-    // 换 origin 时本地 localStorage 为空：镜像回填完成后重判一次，迟到的回填同样能恢复编辑 Tab
-    ctx.effect(() => onUiStateReady(restoreActiveTab), 'vscode-mode: editor tab state hydration')
-    // 官方打开器（下拉「官方侧边栏」选项，动态出现；openResource 能力缺失时跳过）+ 按当前设置同步 file 地址认领
+    if (restoreTab) {
+      restoreActiveTab()
+      // 换 origin 时本地 localStorage 为空：镜像回填完成后重判一次，迟到的回填同样能恢复编辑 Tab
+      const offHydration = onUiStateReady(restoreActiveTab)
+      if (typeof offHydration === 'function') extraCleanups.push(offHydration)
+    }
+    // 官方打开器（下拉「官方侧边栏」选项）+ 原生打开 handler：随官方形态一起撤下，重进不重复注册。
     if (typeof official.service.openResource === 'function') {
-      ctx.effect(() => registry.register(officialSidebarOpener(official.service)), 'vscode-mode: official sidebar opener')
-      // 原生打开 handler：文件树 openFile 命中 nativeOpenExts 时经 openResource 落官方渲染器
-      //（claim 的 canOpen 同步让位该范围，否则地址又被认领转发回本插件）；形态撤下时解绑
-      ctx.effect(() => {
-        setNativeOpenHandler((path) => {
-          // 旧版/无官方 HTML 渲染器：不调 openResource，回退本插件文本编辑。
-          if (isHtmlPath(path) && !hasOfficialHtmlPreview()) return false
-          const scope = readSessionScope(ctx)
-          if (!scope.sessionId) return false
-          official.service.openResource?.(buildFileAddress(path, scope.sessionId))
-          return typeof official.service.openResource === 'function'
-        })
-        return () => setNativeOpenHandler(null)
-      }, 'vscode-mode: native open handler')
+      const offOpener = registry.register(officialSidebarOpener(official.service))
+      if (typeof offOpener === 'function') extraCleanups.push(offOpener)
+      setNativeOpenHandler((path) => {
+        // 旧版/无官方 HTML 渲染器：不调 openResource，回退本插件文本编辑。
+        if (isHtmlPath(path) && !hasOfficialHtmlPreview()) return false
+        const scope = readSessionScope(ctx)
+        if (!scope.sessionId) return false
+        official.service.openResource?.(buildFileAddress(path, scope.sessionId))
+        return typeof official.service.openResource === 'function'
+      })
+      extraCleanups.push(() => setNativeOpenHandler(null))
     }
     syncFileClaim()
   }
-  const applySideForm = (): void => {
+  const applyWideForm = (restoreTab = true): void => {
     if (officialService) {
-      installOfficialForm()
+      installOfficialForm(restoreTab)
       return
     }
     if (sideService) {
@@ -881,7 +1063,120 @@ export async function apply(ctx: any): Promise<void> {
     setEnsureSideEditor(null)
     legacyDisposer = registerLegacyTab()
   }
+
+  /** 形态交接令牌：连续跨断点时只让最后一次生效。 */
+  let narrowSwitchSeq = 0
+  /** 正在等待保存的交接目标；跨断点回到当前形态时要让它作废。 */
+  let narrowTransitionTarget: boolean | null = null
+  /** 落盘失败后的有界重试次数。 */
+  let narrowFlushRetries = 0
+
+  /** 保存失败后等一拍重试形态选择，避免界面卡在与宽度不符的旧形态。 */
+  const armFlushRetry = (): void => {
+    if (narrowFlushRetries >= 2) return
+    narrowFlushRetries += 1
+    schedule(() => {
+      const want = canUseNarrowMode(narrowQuery?.matches === true, layoutService !== undefined, officialService !== undefined)
+      if (want !== narrow.getState().enabled) applySideForm()
+    }, 1500)
+  }
+
+  /** 窄屏 ↔ 宽屏形态切换：先落盘，再撤旧形态注册，最后挂新形态。 */
+  const syncNarrowTransition = async (want: boolean): Promise<void> => {
+    const seq = ++narrowSwitchSeq
+    narrowTransitionTarget = want
+    try {
+      const state = narrow.getState()
+      if (want === state.enabled) return
+      if (want) {
+        if (hasOfficialEditorTabs() || isEditorTabActive()) {
+          const flushed = await flushForModeSwitch()
+          if (!flushed) { if (seq === narrowSwitchSeq) armFlushRetry(); return }
+          if (seq !== narrowSwitchSeq) return
+        }
+        if (seq !== narrowSwitchSeq) return
+        narrowFlushRetries = 0
+        // 保存等待期间可能已切走/关闭编辑页，提交前重新读取活动态。
+        const hadActiveEditor = hasActiveOfficialEditor()
+        closeOfficialEditorTabs()
+        disposeWideForms()
+        narrow.setEnabled(true, { page: hadActiveEditor ? 'plugin' : 'conversation', pluginMounted: hadActiveEditor })
+        installNarrowPatches()
+        setEnsureSideEditor((path, focusDiff) => openNarrowEditor({ path, focusDiff }))
+        log.info('进入窄屏模式：插件页改为主界面顶部切换（不注册右侧栏页签）')
+        return
+      }
+      if (state.pluginMounted || isEditorTabActive()) {
+        const flushed = await flushForModeSwitch()
+        if (!flushed) { if (seq === narrowSwitchSeq) armFlushRetry(); return }
+        if (seq !== narrowSwitchSeq) return
+      }
+      if (seq !== narrowSwitchSeq) return
+      narrowFlushRetries = 0
+      // 保存等待期间用户可能已切回对话，按最新页面决定是否恢复官方编辑页签。
+      const wasPlugin = narrow.getState().page === 'plugin'
+      disposeNarrowPatches()
+      narrow.setEnabled(false)
+      setEnsureSideEditor(null)
+      markEditorActive(wasPlugin)
+      applyWideForm(wasPlugin)
+      log.info('退出窄屏模式：恢复官方侧边栏形态')
+    } finally {
+      if (seq === narrowSwitchSeq) narrowTransitionTarget = null
+    }
+  }
+
+  /** 形态选择入口：宽度、服务变化与初始装配都走这里。 */
+  const applySideForm = (): void => {
+    const want = canUseNarrowMode(narrowQuery?.matches === true, layoutService !== undefined, officialService !== undefined)
+    const enabled = narrow.getState().enabled
+    if (want !== enabled) {
+      if (narrowTransitionTarget !== want) void syncNarrowTransition(want)
+      return
+    }
+    // 保存等待期间跨回当前形态：作废在途交接，避免旧目标稍后落地。
+    if (narrowTransitionTarget !== null && narrowTransitionTarget !== want) {
+      narrowSwitchSeq += 1
+      narrowTransitionTarget = null
+    }
+    if (enabled) return
+    applyWideForm(true)
+  }
   applySideForm()
+  // 跨过宽度分界（含横竖屏切换）时重新选择形态。
+  ctx.effect(() => {
+    if (!narrowQuery || typeof narrowQuery.addEventListener !== 'function') return undefined
+    const onChange = (): void => { applySideForm() }
+    narrowQuery.addEventListener('change', onChange)
+    return () => { narrowQuery.removeEventListener('change', onChange) }
+  }, 'vscode-mode: narrow breakpoint')
+  // 订阅 DSH 主面板选择：其它全页面打开时让顶部切换栏，回到对话后恢复；layout 晚到时有界重试。
+  ctx.effect(() => {
+    let disposed = false
+    let stop: (() => void) | null = null
+    let attempts = 0
+    const attach = (): void => {
+      if (disposed || stop !== null) return
+      layoutService = layoutService ?? detectNarrowLayout(ctx)
+      // layout 服务存在但暂未带 panelInfo 时也要先启用窄屏形态。
+      if (layoutService && narrowQuery?.matches === true) applySideForm()
+      const info = layoutService?.panelInfo
+      if (info && typeof info.subscribe === 'function') {
+        const sync = (): void => {
+          try { narrow.setPanelActive(Boolean(info.getSnapshot?.()?.activePanelId)) } catch { /* 订阅面异常忽略 */ }
+        }
+        sync()
+        const off = info.subscribe(sync)
+        stop = typeof off === 'function' ? off as () => void : () => {}
+        if (narrowQuery?.matches === true) applySideForm()
+        return
+      }
+      attempts += 1
+      if (attempts < 15) schedule(attach, 2000)
+    }
+    attach()
+    return () => { disposed = true; stop?.() }
+  }, 'vscode-mode: narrow panel visibility')
   let sideRetries = 0
   const retrySideService = (): void => {
     if (officialService !== undefined || sideRetries >= 15) return
@@ -977,6 +1272,37 @@ export async function apply(ctx: any): Promise<void> {
       void quickMenuHost.store.flushLauncher()
     }
   }, 'vscode-mode: quick menu launcher')
+
+  // 窄屏壳层：顶部「对话 / 插件」切换栏与主区域插件页（未启用时组件返回 null）。
+  ctx.effect(() => {
+    const dispose = registerSlotSafely(ctx, {
+      name: 'shell.overlay',
+      id: 'edrv-narrow-shell',
+      order: 130,
+      label: '窄屏模式',
+    }, () => React.createElement(NarrowShell, {
+      source: narrow.source,
+      scope: narrowScopeSource,
+      actions: narrowActions,
+      renderEditor: (context: { visible: boolean; sessionId?: string; cwd?: string }) => React.createElement(EditorView, {
+        key: context.sessionId ?? 'narrow',
+        sessionId: context.sessionId,
+        layout: NARROW_LAYOUT,
+        visible: context.visible,
+        schedule,
+        addToConversation,
+        sidebarPanels,
+        outlineSources,
+        fileMenuItems,
+        officialMenus: menuBridge,
+        forge,
+        fileOpeners: registry,
+        sessions,
+      }),
+      onEditorShown: narrow.markEditorShown,
+    }))
+    return () => { dispose?.() }
+  }, 'vscode-mode: narrow shell')
 
   // 输入框顶部技能按钮：挂会话级浮层槽，只读取当前会话真实可用的技能。
   ctx.effect(() => {

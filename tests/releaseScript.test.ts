@@ -36,12 +36,14 @@ describe('parseArgs', () => {
       '--watch-timeout-min', '10',
       '--verify-timeout-min', '3',
       '--max-reruns', '4',
+      '--test-workers', '2',
       '1.2.3', '--dry-run',
     ])
     expect(opts.pollSec).toBe(5)
     expect(opts.watchTimeoutMin).toBe(10)
     expect(opts.verifyTimeoutMin).toBe(3)
     expect(opts.maxReruns).toBe(4)
+    expect(opts.testWorkers).toBe(2)
     expect(opts.version).toBe('1.2.3')
     expect(opts.dryRun).toBe(true)
   })
@@ -56,6 +58,7 @@ describe('parseArgs', () => {
     expect(opts.noWatch).toBe(false)
     expect(opts.verifyOnly).toBe(false)
     expect(opts.skipTests).toBe(false)
+    expect(opts.testWorkers).toBe(4)
     expect(opts.noPush).toBe(false)
     expect(opts.pollSec).toBe(20)
     expect(opts.watchTimeoutMin).toBe(45)
@@ -84,7 +87,7 @@ describe('parseArgs', () => {
   })
 
   it('数值参数非正整数报错', () => {
-    for (const name of ['--poll-sec', '--watch-timeout-min', '--verify-timeout-min', '--max-reruns']) {
+    for (const name of ['--poll-sec', '--watch-timeout-min', '--verify-timeout-min', '--max-reruns', '--test-workers']) {
       expect(() => parseArgs([name, '0'])).toThrow()
       expect(() => parseArgs([name, '-1'])).toThrow()
       expect(() => parseArgs([name, '1.5'])).toThrow()

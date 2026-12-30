@@ -65,6 +65,21 @@ export function deferToOfficial(path: unknown): boolean {
   return ext !== 'xlsx' && DEFER_EXT_SET.has(ext)
 }
 
+/**
+ * 该 file 地址是否应由本插件编辑（官方右侧栏认领与窄屏路由共用同一判定）。
+ * @author ddj 2026年12月30号
+ * @param parsed 已解析的文件地址（路径与可选会话 id）
+ * @returns 是否交给本插件编辑器
+ */
+export function shouldClaimFileAddress(parsed: { path: string; sessionId?: string }): boolean {
+  if (parsed.sessionId && univerCapability(parsed.sessionId)?.available && (isUniverPath(parsed.path) || isOfficePath(parsed.path))) return true
+  if (isUniverPath(parsed.path)) return false
+  // 绝对域地址没有 session 段，官方 fallback 的 canOpen 只认 session 域；
+  // HTML 让位会变成无人接手的死路，故绝对域仍由本插件打开（文本编辑）。
+  if (isHtmlPath(parsed.path) && !parsed.sessionId) return true
+  return !deferToOfficial(parsed.path) && (suffixOf(parsed.path) === 'xlsx' || !inNativePath(parsed.path))
+}
+
 /** 官方 Tab 打开参数（官方运行时不校验的 JSON，正文经 navigation.params 读回）。 */
 export interface OfficialTabParams {
   openPath?: string
@@ -373,13 +388,7 @@ export function registerOfficialFileClaim(options: {
       //（nativeOpenExts）同步让位——否则认领会把 openResource 又转发回本插件（原生打开失效）
       canOpen: (address: string) => {
         const parsed = parseOfficialFileAddress(address)
-        if (parsed === null) return false
-        if (parsed.sessionId && univerCapability(parsed.sessionId)?.available && (isUniverPath(parsed.path) || isOfficePath(parsed.path))) return true
-        if (isUniverPath(parsed.path)) return false
-        // 绝对域地址没有 session 段，官方 fallback 的 canOpen 只认 session 域；
-        // HTML 让位会变成无人接手的死路，故绝对域仍由本插件打开（文本编辑）。
-        if (isHtmlPath(parsed.path) && !parsed.sessionId) return true
-        return !deferToOfficial(parsed.path) && (suffixOf(parsed.path) === 'xlsx' || !inNativePath(parsed.path))
+        return parsed !== null && shouldClaimFileAddress(parsed)
       },
       title: (address: string) => officialFileTitle(address),
     })

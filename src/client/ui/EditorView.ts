@@ -271,7 +271,7 @@ export function EditorView(props) {
   const sessionId = props?.sessionId
   const schedule = props.schedule
   const addToConversation = props.addToConversation
-  const layout = props?.layout === 'side' ? 'side' : 'tab'
+  const layout = props?.layout === 'side' ? 'side' : props?.layout === 'narrow' ? 'narrow' : 'tab'
   const sideHint = props?.sideHint
   // 当前会话工作区 cwd（sessions 快照反应式读取；cwd 变化时作用域跟随刷新）
   const sessionsList = props?.sessions?.list
@@ -459,7 +459,7 @@ export function EditorView(props) {
     }).catch(() => {})
     return () => { alive = false }
   }, [sessionId, scope, svnStatus?.managed])
-  const [sidebarOn, setSidebarOn] = React.useState(layout !== 'side') // 侧边栏显隐（侧栏形态默认收起）
+  const [sidebarOn, setSidebarOn] = React.useState(layout === 'tab') // 侧边栏显隐（侧栏/窄屏形态默认收起）
   const [sidebarW, setSidebarW] = React.useState(() => getSidebarMinWidth()) // 侧边栏宽度（初值 = 最小宽度，默认 300）
   const [activePanel, setActivePanel] = React.useState('explorer') // 激活面板 id
   const [focusRequest, setFocusRequest] = React.useState(0) // 外部差异聚焦请求版本
@@ -854,6 +854,8 @@ export function EditorView(props) {
   function addTab(path, select, preview) {
     setTabs((prev) => insertTab(prev, path))
     if (select) {
+      // 窄屏打开文件后收起内部抽屉，让编辑区用满可用宽度
+      if (layout === 'narrow') setSidebarOn(false)
       if (typeof preview === 'boolean' || isPlanPath(path, cwd, sessionId)) setMdPreview(path, typeof preview === 'boolean' ? preview : true)
       setActive(path)
     }
@@ -1964,7 +1966,7 @@ export function EditorView(props) {
   // DSH composer 保持原生布局；编辑区只读取几何边界并同步自己的高度。
   // 侧栏形态：面板容器自带高度，跳过 composer 几何同步（面板内无会话滚动区）。
   React.useLayoutEffect(() => {
-    if (layout === 'side') return
+    if (layout === 'side' || layout === 'narrow') return
     const root = viewRootRef.current
     const scroll = root?.closest?.('[data-conversation-scroll]')
     if (!root || !scroll) return
@@ -2198,16 +2200,17 @@ export function EditorView(props) {
     closeTabs(applyClose(tabsRef.current, new Set(plan), activeRef.current), '已关闭最久未使用的页签')
   }, [tabs, tabLimit, active])
 
-  // 侧边栏状态：恢复（显隐/宽度/激活面板）；侧栏形态独立键（默认收起，不共享页签形态偏好）
+  // 侧边栏状态：恢复（显隐/宽度/激活面板）；侧栏与窄屏形态各自独立键（默认收起，不共享页签形态偏好）
   // 宽度下限来自通用设置 sidebarMinWidth（默认 300），恢复值按其重夹
-  const sidebarKey = CACHE_KEY.sidebar + (layout === 'side' ? 'side.' : '') + String(scope)
+  const sidebarKey = CACHE_KEY.sidebar + (layout === 'side' ? 'side.' : layout === 'narrow' ? 'narrow.' : '') + String(scope)
   React.useEffect(() => {
     if (!sessionId) return
     try {
       const raw = localStorage.getItem(sidebarKey)
       if (raw) {
         const saved = JSON.parse(raw)
-        if (typeof saved.on === 'boolean') setSidebarOn(saved.on)
+        // 窄屏抽屉不恢复展开态，避免每次进入插件页都自动盖住编辑区
+        if (typeof saved.on === 'boolean' && layout !== 'narrow') setSidebarOn(saved.on)
         if (typeof saved.width === 'number') setSidebarW(Math.max(getSidebarMinWidth(), Math.min(560, saved.width)))
         if (typeof saved.panel === 'string') setActivePanel(saved.panel)
         reportUiStateEvent(
@@ -2233,10 +2236,13 @@ export function EditorView(props) {
     return () => window.removeEventListener('edrv:sidebar-min-width', onMinChange)
   }, [])
 
-  // 侧边栏状态持久化
+  // 侧边栏状态持久化（窄屏只保存面板与宽度，不把临时抽屉展开态写回存档）
   React.useEffect(() => {
     if (!sessionId || !uiStateSettled()) return
-    try { localStorage.setItem(sidebarKey, JSON.stringify({ on: sidebarOn, width: sidebarW, panel: activePanel })) }
+    const savedSidebar = layout === 'narrow'
+      ? { width: sidebarW, panel: activePanel }
+      : { on: sidebarOn, width: sidebarW, panel: activePanel }
+    try { localStorage.setItem(sidebarKey, JSON.stringify(savedSidebar)) }
     catch (e) { /* 忽略 */ }
   }, [sidebarOn, sidebarW, activePanel, sessionId, sidebarKey, hydrateTick])
   // 编辑器键位（侧栏/保存/搜索/Markdown 预览/导航/页签循环）已归官方 shortcuts 机制派发：
@@ -3143,7 +3149,8 @@ export function EditorView(props) {
     }
     if (editorRef.current || !monacoRef.current) return
     const m = monacoRef.current
-    const side = layoutRef.current === 'side'
+    // 侧栏与窄屏形态共用紧凑参数：收起缩略图、收紧顶部留白
+    const side = layoutRef.current === 'side' || layoutRef.current === 'narrow'
     const ed = m.editor.create(node, {
       value: '',
       readOnly: missingRef.current.has(activeRef.current),
@@ -5107,7 +5114,7 @@ export function EditorView(props) {
       const editor = window.monaco.editor.create(host, { model, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, glyphMargin: true,
         // 与焦点编辑器（ensureEditor）同观感参数：字号/行高/顶部留白（side 形态 6，tab 形态 8）/装饰宽度，切分页行号位置不跳变（ddj 2026-10-16）
         fontFamily: 'var(--ds-font-family-code, ui-monospace, monospace)', ...editorFont(),
-        lineDecorationsWidth: 16, padding: { top: layoutRef.current === 'side' ? 6 : 8 } })
+        lineDecorationsWidth: 16, padding: { top: layoutRef.current === 'side' || layoutRef.current === 'narrow' ? 6 : 8 } })
       const unbindGutter = bindBpGutter(editor, host, path)
       keeper = createViewKeeper(editor)
       keeper.bind(scope, path, model, groupId ? findKeyOf(scope, groupId) : undefined)
@@ -5895,7 +5902,7 @@ export function EditorView(props) {
       dragPreview.rect ? React.createElement('div', { className: 'edrv-drag-overlay', style: dragPreview.rect }, React.createElement('span', { className: 'edrv-drop-label' }, dragPreview.label)) : null,
       React.createElement('div', { className: 'edrv-drag-ghost', style: { left: dragPreview.point.x + 12, top: dragPreview.point.y + 12 } }, baseNameOf(dragPreview.path) + ' · ' + dragPreview.label)), document.body) : null)
   // 编辑器根节点按 composer 顶部边界动态限高，底部对话区域继续由 DSH 原生渲染。
-  // 侧栏形态由面板容器给高（100%），不做 composer 几何同步。
+  // 侧栏与窄屏形态由父容器给高（100%），不做 composer 几何同步。
   const editorRow = React.createElement('div', { className: 'edrv-editor-row' },
     (sidebarPanels
       ? React.createElement(SidebarView, {
@@ -5909,6 +5916,7 @@ export function EditorView(props) {
           onWidth: setSidebarW,
           onHide: () => setSidebarOn(false),
           minWidth: sidebarMinW,
+          narrow: layout === 'narrow',
         })
       : null),
     mainCol)
@@ -6166,8 +6174,14 @@ export function EditorView(props) {
       })
     : null
   const dapBpEditEl = null
-  const rootEl = layout === 'side'
-    ? React.createElement('div', { ref: viewRootRef, 'data-edrv-view': '1', 'data-edrv-layout': 'side', className: 'edrv-view-side', style: Object.assign({}, baseStyle, { height: '100%' }) },
+  const rootEl = layout === 'side' || layout === 'narrow'
+    ? React.createElement('div', {
+        ref: viewRootRef,
+        'data-edrv-view': '1',
+        'data-edrv-layout': layout,
+        className: layout === 'side' ? 'edrv-view-side' : 'edrv-view-narrow',
+        style: Object.assign({}, baseStyle, { height: '100%' }),
+      },
         editorRow,
         tabMenuEl,
         paletteEl,
