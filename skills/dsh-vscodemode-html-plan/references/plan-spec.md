@@ -13,6 +13,7 @@ AI supplies one JSON object; the generator owns the HTML. The same object also p
 | `why` | no | Array of user-request strings; rendered in the collapsed “为什么” thread. |
 | `changes` | no | `{ new?, changed?, deleted? }` file counts. |
 | `gains` | yes | Non-empty array of outcome sentences. Never implementation steps. |
+| `assignments` | yes | Non-empty array of `{ role, task, deliverable, scope?, dependsOn? }`: who does what and what they hand back. Small tasks list one main-agent entry; large or context-heavy work must list a subagent entry too. |
 | `claims` | yes | Non-empty array of claims. Up to 3 levels, max 5 children per claim. |
 | `shared` | no | Auxiliary claim (`{ claim, blocks?, children? }`). |
 | `scope` | no | Auxiliary “不改什么” claim. |

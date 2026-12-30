@@ -127,3 +127,25 @@ describe('htmlPlanStatusText', () => {
     expect(htmlPlanStatusText(true, false, [], 'plans/a/plan.html')).toBe(HTML_PLAN_STATUS_INACTIVE)
   })
 })
+
+describe('分工与目标模式文案', () => {
+  it('规则要求必填分工，并写明量级与上下文占用的多 Agent 条件', () => {
+    const text = htmlPlanRulesText()
+    expect(text).toContain('assignments')
+    expect(text).toContain('分工与多 Agent')
+    expect(text).toContain('超过 10 个文件')
+    expect(text).toContain('明显占用上下文')
+    expect(text).toContain('subagent')
+    expect(text).toContain('软约束')
+  })
+
+  it('目标模式在活跃状态句后附加目标提示；批准后给出按分工执行的提示', () => {
+    const active = htmlPlanStatusText(true, true, [], undefined, { goal: true })
+    expect(active).toContain('DSH goal automatically')
+    const approved = htmlPlanStatusText(true, false, [], undefined, { approved: true, approvedPage: 'plans/demo/plan.html' })
+    expect(approved).toContain('approved')
+    expect(approved).toContain('delegate')
+    expect(approved).toContain('plans/demo/plan.html')
+    expect(htmlPlanStatusText(true, false, [], undefined, { approved: false })).toBe(HTML_PLAN_STATUS_INACTIVE)
+  })
+})

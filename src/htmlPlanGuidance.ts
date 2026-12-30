@@ -19,6 +19,25 @@ export const HTML_PLAN_STATUS_ACTIVE = 'HTML plan mode is active. Submit the pla
 /** 模式退出后的状态句（对齐官方 plan:status）。 */
 export const HTML_PLAN_STATUS_INACTIVE = 'HTML plan mode is inactive. The html-plan instructions no longer apply.'
 
+/** 目标模式的状态句：批准后会自动创建 DSH 目标。 */
+export const HTML_PLAN_STATUS_GOAL = ' Goal mode: approving this plan creates a DSH goal automatically and continues with goal rounds.'
+
+/** 计划批准后的状态句：继续要求按计划分工委派。 */
+export const HTML_PLAN_STATUS_APPROVED = 'HTML plan mode is inactive; the plan is approved. Carry out its assignments: '
+  + 'delegate each workstream to its assigned subagent and keep only splitting, review and integration for the main agent.'
+
+/**
+ * 已批准计划页的提示句。
+ * @author ddj 2026年12月30号
+ * @param page 已批准计划页（相对工作区）
+ * @returns 一行文本；没有登记时为空串
+ */
+export function htmlApprovedPageText(page: string | undefined): string {
+  const value = String(page ?? '').trim()
+  if (!value) return ''
+  return ' Approved plan page: ' + value + '.'
+}
+
 /**
  * 附件清单句：只写进系统提示，用户界面上看不到。
  * @author ddj 2026年12月14号
@@ -69,11 +88,18 @@ export function htmlPlanRulesText(): string {
     '  - 字段错误会带数据路径返回；按错误修正 spec 再提交，坏数据不会写出半页。',
     '  - 旧的 plan Markdown 与手写 plan.html 仍然可用；只有改旧手写页时才需要沿用原来的方式，不覆盖用户手写页面。',
     '',
-    '【PlanSpec 字段】version: 1、title、lang?、summary?、why?、changes?、gains、claims；可选 shared、scope 与 pageScript。',
+    '【PlanSpec 字段】version: 1、title、lang?、summary?、why?、changes?、gains、assignments、claims；可选 shared、scope 与 pageScript。',
     '  - gains 是字符串数组：只写读者做完计划能得到的结果（能做什么、少做什么、看到什么变化），不写步骤、文件或测试项。',
+    '  - assignments 是必填的分工数组，每项含 role（角色）、task（做什么）、deliverable（交付物），可选 scope（范围）与 dependsOn（依赖的角色）。',
     '  - claims 每项含 claim（一句可真可假的话）、blocks、decisions、children；主张最多 3 层、每层最多 5 个孩子。',
     '  - decisions 每项含 id?、question、options（[{ label, detail?, recommended? }] 或字符串）；推荐项标 recommended: true；一项至少两个选项，留空则为自由填写。',
     '  - 主张走行为，不按文件或层拆；一条主张只配一个主要依据。可以默认展开一层，也可以按需要设置 open。',
+    '',
+    '【分工与多 Agent】每份计划必须写 assignments：谁来做、做什么、交付什么。',
+    '  - 小任务（1~2 个文件、单点修改、只读少量内容就能定案）写一条「主 Agent 自己完成」即可。',
+    '  - 达到以下任一条件时，必须写主 Agent 加至少一个子 Agent 的分工，并写明子 Agent 负责哪块：预计要读超过 10 个文件；要读大段文件、长日志、全仓检索或生成大文档等明显占用上下文的内容；改动跨 2 个以上模块或超过 5 个文件；包含 2 段以上可独立推进的工作；单次探索或验证要反复翻查大量输出。',
+    '  - 执行时按分工委派：主 Agent 只做拆分、派活、审查和整合，用 subagent 或 subagent_fork 把分出去的工作交给子 Agent，不自己包揽；子 Agent 只回结论和改动位置，不把大段原文带回主上下文。',
+    '  - 分工是软约束：用户在计划页点「同意执行」即视为批准了这份分工与子 Agent 使用。',
     '',
     '【可用块】blocks 用 type 选择：paragraph、list、table、rule、note、quote、code、source、flow、machine、schema、calls、prototype、attachments。',
     '  - source: { as: "code|text", src, lines?, section?, hl?, caption?, collapsed? }：展示已有代码或文案只写引用位置，不抄正文；插件读取并做路径/密钥围栏。',
@@ -114,19 +140,31 @@ export function htmlPlanPolicyText(): string {
 }
 
 /**
- * 状态段落正文：未进入过模式时为空；进入过则按活跃状态二选一，活跃时附带附件清单。
+ * 状态段落正文：未进入过模式时为空；进入过则按活跃、批准、退出给对应状态句。
  * @author ddj 2026年11月25号
  * @author ddj 2026年12月14号（活跃时附带附件落盘路径）
+ * @author ddj 2026年12月30号（目标模式提示与批准后的执行期分工提示）
  * @param entered 是否进入过 HTML 计划模式
  * @param active 当前是否活跃
  * @param files 已落盘附件的相对路径
  * @param page 本轮已登记的原计划文件（可空）
+ * @param extra 目标模式与批准状态
  * @returns 一行状态文本；未进入时为空串
  */
-export function htmlPlanStatusText(entered: boolean, active: boolean, files?: readonly string[], page?: string): string {
+export function htmlPlanStatusText(
+  entered: boolean,
+  active: boolean,
+  files?: readonly string[],
+  page?: string,
+  extra: { goal?: boolean; approved?: boolean; approvedPage?: string } = {},
+): string {
   if (!entered) return ''
-  if (!active) return HTML_PLAN_STATUS_INACTIVE
-  return HTML_PLAN_STATUS_ACTIVE + htmlPlanFilesText(files) + htmlPlanPageText(page)
+  if (!active) {
+    if (extra.approved === true) return HTML_PLAN_STATUS_APPROVED + htmlApprovedPageText(extra.approvedPage)
+    return HTML_PLAN_STATUS_INACTIVE
+  }
+  const goal = extra.goal === true ? HTML_PLAN_STATUS_GOAL : ''
+  return HTML_PLAN_STATUS_ACTIVE + htmlPlanFilesText(files) + htmlPlanPageText(page) + goal
 }
 
 //endregion

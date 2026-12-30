@@ -30,6 +30,9 @@ function sampleSpec(): Record<string, unknown> {
     summary: '一份数据生成可读的计划页。',
     why: ['少写 HTML。'],
     gains: ['只交数据就能生成页面。', '改计划重新生成即可。'],
+    assignments: [
+      { role: '主 Agent', task: '写 PlanSpec 并提交计划。', deliverable: '一份可审批的计划页。' },
+    ],
     claims: [
       {
         id: 'flow',
@@ -203,6 +206,9 @@ describe('高级原型字段与页面脚本', () => {
       version: 1,
       title: '可点界面',
       gains: ['能直接点原型。'],
+      assignments: [
+        { role: '主 Agent', task: '写界面原型并提交计划。', deliverable: '可点的计划页。' },
+      ],
       claims: [{
         claim: '界面原型支持多宽度与交互。',
         blocks: [{
@@ -292,5 +298,33 @@ describe('计划页运行时视觉基线', () => {
     expect(js).toContain('mk-seg-btn')
     expect(js).toContain('iconEl')
     expect(js).toContain("T('目录', 'Contents')")
+  })
+})
+
+describe('PlanSpec 分工校验与渲染', () => {
+  it('缺少或写错 assignments 时按数据路径报错', () => {
+    const spec = sampleSpec()
+    delete spec.assignments
+    const missing = validatePlanSpec(spec)
+    expect(missing.ok).toBe(false)
+    expect(missing.errors.map((item) => item.path)).toContain('spec.assignments')
+
+    const bad = sampleSpec()
+    bad.assignments = [{ role: '', task: '写', deliverable: '' }]
+    const wrong = validatePlanSpec(bad)
+    expect(wrong.errors.map((item) => item.path)).toEqual(expect.arrayContaining([
+      'spec.assignments[0].role',
+      'spec.assignments[0].deliverable',
+    ]))
+  })
+
+  it('分工渲染进计划页与审批 Markdown', () => {
+    const built = buildPlan(sampleSpec(), tempRoot())
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.html).toContain('aux="assignments"')
+    expect(built.html).toContain('写 PlanSpec 并提交计划。')
+    expect(built.markdown).toContain('## 分工')
+    expect(built.markdown).toContain('一份可审批的计划页。')
   })
 })

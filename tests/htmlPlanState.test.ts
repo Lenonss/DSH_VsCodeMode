@@ -17,6 +17,8 @@ import {
   resetHtmlPlanState,
   sessionIdOf,
   setHtmlPlanActive,
+  setHtmlPlanApproved,
+  setHtmlPlanGoal,
   setHtmlPlanPage,
 } from '../src/htmlPlanState.js'
 
@@ -175,5 +177,24 @@ describe('htmlPlanState 落盘与恢复', () => {
     }
     expect(parsed.sessions.other).toEqual({ active: true, entered: true, files: [] })
     expect(parsed.sessions.mine).toEqual({ active: true, entered: true, files: [] })
+  })
+})
+
+describe('htmlPlanState 目标与批准标记', () => {
+  it('goal 与 approved 落盘后能恢复，退出会清掉它们', async () => {
+    setHtmlPlanActive('sg', true)
+    setHtmlPlanGoal('sg', true)
+    setHtmlPlanApproved('sg', true, 'plans/demo/plan.html')
+    expect(htmlPlanStateOf('sg')).toMatchObject({ active: true, goal: true, approved: true, approvedPage: 'plans/demo/plan.html' })
+    await flushHtmlPlan()
+
+    resetHtmlPlanState()
+    await loadHtmlPlanState()
+    expect(htmlPlanStateOf('sg')).toMatchObject({ active: true, goal: true, approved: true, approvedPage: 'plans/demo/plan.html' })
+
+    setHtmlPlanActive('sg', false)
+    expect(htmlPlanStateOf('sg')).toMatchObject({ active: false, entered: true })
+    expect(htmlPlanStateOf('sg')?.goal).toBeUndefined()
+    expect(htmlPlanStateOf('sg')?.approved).toBeUndefined()
   })
 })

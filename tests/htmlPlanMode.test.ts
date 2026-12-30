@@ -8,8 +8,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
   HTML_PLAN_MODE_INITIAL,
+  createGoalOf,
   exitHtmlPlanToolOptions,
   foldHtmlPlanMode,
+  goalObjectiveOf,
   htmlPlanProjectionDefinition,
   installHtmlPlanMode,
   setupHtmlPlanMode,
@@ -131,10 +133,10 @@ function fakeCtx(overrides: {
 describe('foldHtmlPlanMode', () => {
   it('/html-plan 成功后进入模式，entered 粘性', () => {
     const active = foldAll(commandPair('html-plan', '任务'))
-    expect(active).toMatchObject({ active: true, entered: true, running: null })
+    expect(active).toMatchObject({ active: true, entered: true, goal: false, running: null })
 
     const off = foldAll(commandPair('html-plan', 'off'), active)
-    expect(off).toMatchObject({ active: false, entered: true, running: null })
+    expect(off).toMatchObject({ active: false, entered: true, goal: false, running: null })
   })
 
   it('官方 /plan 的任何成功命令都关闭本模式（互斥）', () => {
@@ -160,8 +162,8 @@ describe('foldHtmlPlanMode', () => {
 describe('htmlPlanProjectionDefinition', () => {
   it('key/版本/wire 视图与官方结构一致', () => {
     expect(htmlPlanProjectionDefinition.key).toBe('html-plan')
-    expect(htmlPlanProjectionDefinition.stateVersion).toBe(1)
-    expect(htmlPlanProjectionDefinition.wire.view({ active: true, entered: true, running: null })).toEqual({ active: true })
+    expect(htmlPlanProjectionDefinition.stateVersion).toBe(2)
+    expect(htmlPlanProjectionDefinition.wire.view({ active: true, entered: true, goal: true, running: null })).toEqual({ active: true, goal: true })
     expect(htmlPlanProjectionDefinition.init()).toEqual(HTML_PLAN_MODE_INITIAL)
   })
 })
@@ -355,8 +357,9 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     expect(fake.registered()).toMatchObject({ key: 'html-plan' })
     expect(fake.sections).toHaveLength(2)
     expect(fake.tools).toHaveLength(1)
-    expect(fake.commands).toHaveLength(1)
+    expect(fake.commands).toHaveLength(2)
     expect((fake.commands[0].definition as { name?: string }).name).toBe(HTML_PLAN_COMMAND)
+    expect((fake.commands[1].definition as { name?: string }).name).toBe('html-plan-goal')
 
     const policy = fake.sections[0] as { name: string; order: number; text: (asm: unknown) => string }
     const status = fake.sections[1] as { name: string; order: number; text: (asm: unknown) => string }
@@ -374,7 +377,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
   })
 
   it('进入过模式后规则与状态都有输出（粘性 + 活跃切换）', async () => {
-    const fake = fakeCtx({ state: { active: true, entered: true, running: null } })
+    const fake = fakeCtx({ state: { active: true, entered: true, goal: false, running: null } })
     await setupHtmlPlanMode(fake.ctx as never, { loadModule: fake.loadModule })
     const policy = fake.sections[0] as { text: (asm: unknown) => string }
     const status = fake.sections[1] as { text: (asm: unknown) => string }
@@ -382,7 +385,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     expect(policy.text(asm)).toContain('exit_html_plan_mode')
     expect(status.text(asm)).toContain('is active')
 
-    const inactive = fakeCtx({ state: { active: false, entered: true, running: null } })
+    const inactive = fakeCtx({ state: { active: false, entered: true, goal: false, running: null } })
     await setupHtmlPlanMode(inactive.ctx as never, { loadModule: inactive.loadModule })
     const inactivePolicy = inactive.sections[0] as { text: (asm: unknown) => string }
     const inactiveStatus = inactive.sections[1] as { text: (asm: unknown) => string }
@@ -394,7 +397,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
   it('退出命令偶发失败时重试一次，仍失败才放弃', async () => {
     let calls = 0
     const retry = fakeCtx({
-      state: { active: true, entered: true, running: null },
+      state: { active: true, entered: true, goal: false, running: null },
       answer: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }),
       execute: async () => {
         calls += 1
@@ -410,7 +413,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
 
     let alwaysCalls = 0
     const failing = fakeCtx({
-      state: { active: true, entered: true, running: null },
+      state: { active: true, entered: true, goal: false, running: null },
       answer: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }),
       execute: async () => { alwaysCalls += 1; return { result: { kind: 'error', text: '一直失败' } } },
     })
@@ -433,7 +436,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
 
       let asked = 0
       const fake = fakeCtx({
-        state: { active: true, entered: true, running: null },
+        state: { active: true, entered: true, goal: false, running: null },
         cwd: workspace,
         answer: async () => { asked += 1; return { answers: [{ id: 'plan-review', selected: ['Approve'] }] } },
       })
@@ -460,7 +463,7 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
 
   it('旁车有记录时以旁车为准，投影折错也不影响规则与准入', async () => {
     // 投影说「还在活跃」（重启后只折到了部分日志），旁车说这个会话已经关了。
-    const fake = fakeCtx({ state: { active: true, entered: true, running: null } })
+    const fake = fakeCtx({ state: { active: true, entered: true, goal: false, running: null } })
     setHtmlPlanActive('sess-1', true)
     setHtmlPlanActive('sess-1', false)
     await setupHtmlPlanMode(fake.ctx as never, { loadModule: fake.loadModule })
@@ -477,5 +480,88 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
     expect(when?.(asm)).toBe(true)
     const tool = (fake.tools[0].definition as { __defineTool: { execute: (args: unknown, exec: unknown) => Promise<unknown> } }).__defineTool
     await expect(tool.execute({ plan: OK_PLAN }, { agent: asm.agent })).rejects.toThrow(/未激活/)
+  })
+})
+
+describe('html-plan-goal 目标模式', () => {
+  it('html-plan-goal 进入时带目标标记，off 或普通 html-plan 清除', () => {
+    const goal = foldAll(commandPair('html-plan-goal', '任务'))
+    expect(goal).toMatchObject({ active: true, entered: true, goal: true, running: null })
+
+    expect(foldAll(commandPair('html-plan-goal', 'off'), goal)).toMatchObject({ active: false, goal: false })
+    expect(foldAll(commandPair('html-plan', '任务'), goal)).toMatchObject({ active: true, goal: false })
+  })
+
+  it('createGoalOf 会先清掉未完成的旧目标再建新目标', () => {
+    const calls: string[] = []
+    const goals = {
+      get: () => ({ id: 'g1', revision: 3, phase: 'active' }),
+      clear: (_agent: unknown, ref: { id: unknown; revision: unknown }) => { calls.push('clear:' + String(ref.id) + ':' + String(ref.revision)) },
+      create: (_agent: unknown, request: { objective: string }) => { calls.push('create:' + request.objective) },
+    }
+    expect(createGoalOf(goals, {}, '目标')).toEqual({ ok: true })
+    expect(calls[0]).toBe('clear:g1:3')
+    expect(calls[1]).toBe('create:目标')
+
+    const complete = {
+      get: () => ({ id: 'g1', revision: 3, phase: 'complete' }),
+      clear: () => { calls.push('clear-complete') },
+      create: () => { calls.push('create-complete') },
+    }
+    createGoalOf(complete, {}, '目标2')
+    expect(calls).not.toContain('clear-complete')
+    expect(createGoalOf(undefined, {}, '目标')).toMatchObject({ ok: false })
+  })
+
+  it('goalObjectiveOf 写明标题、计划页、收益与分工要求', () => {
+    const plan = '# 计划：演示计划\n\n## 做完你能得到什么\n\n- 更快。\n- 更稳。\n\n## 分工\n\n- 主 Agent：写计划。\n\nHTML 计划页：plans/demo/plan.html'
+    const objective = goalObjectiveOf(plan, { slug: 'demo', spec: true })
+    expect(objective).toContain('《演示计划》')
+    expect(objective).toContain('更快；更稳')
+    expect(objective).toContain('plans/demo/plan.html')
+    expect(objective).toContain('plans/demo/plan.spec.json')
+    expect(objective).toContain('委派子 Agent')
+    expect(objective).toContain('complete')
+  })
+
+  it('目标模式下批准后创建目标并返回 goalCreated', async () => {
+    const objectives: string[] = []
+    let approvedPage: string | undefined
+    const execute = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }) }),
+      exitMode: async () => ({ ok: true }),
+      goalOf: () => true,
+      markApproved: (_session, page) => { approvedPage = page },
+      createGoal: (_agent, objective) => { objectives.push(objective); return { ok: true } },
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    const agent = { session: {} }
+    await expect(execute({ plan: OK_PLAN + '\n\nHTML 计划页：plans/demo/plan.html' }, { agent }))
+      .resolves.toEqual({ approved: true, exited: true, goalCreated: true })
+    expect(objectives[0]).toContain('plans/demo/plan.html')
+    expect(approvedPage).toBe('plans/demo/plan.html')
+  })
+
+  it('普通模式不创建目标；目标创建失败给出 goalError', async () => {
+    let created = 0
+    const normal = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }) }),
+      exitMode: async () => ({ ok: true }),
+      goalOf: () => false,
+      createGoal: () => { created += 1; return { ok: true } },
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    await expect(normal({ plan: OK_PLAN }, { agent: { session: {} } })).resolves.toEqual({ approved: true, exited: true })
+    expect(created).toBe(0)
+
+    const failing = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }) }),
+      exitMode: async () => ({ ok: true }),
+      goalOf: () => true,
+      createGoal: () => ({ ok: false, error: '目标服务不可用' }),
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    await expect(failing({ plan: OK_PLAN }, { agent: { session: {} } }))
+      .resolves.toEqual({ approved: true, exited: true, goalCreated: false, goalError: '目标服务不可用' })
   })
 })

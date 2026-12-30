@@ -408,6 +408,29 @@ function renderGains(gains, context) {
 }
 
 /**
+ * @author ddj 2026年12月30号
+ * @description: Render the agent assignment table.
+ * @param {unknown} assignments Assignment items.
+ * @param {{ cwd?: string, refBytes?: { used: number } }} context Render context.
+ * @returns {string} Assignment section HTML.
+ */
+function renderAssignments(assignments, context) {
+  const rows = (Array.isArray(assignments) ? assignments : []).filter((item) => item && typeof item === 'object');
+  if (!rows.length) return '';
+  const table = {
+    type: 'table',
+    head: ['角色', '做什么', '交付物', '范围 / 依赖'],
+    rows: rows.map((item) => {
+      const deps = Array.isArray(item.dependsOn) ? item.dependsOn.filter((dep) => textOf(dep)) : [];
+      const extra = [textOf(item.scope), deps.length ? '依赖：' + deps.join('、') : ''].filter(Boolean).join('；');
+      return [textOf(item.role), textOf(item.task), textOf(item.deliverable), extra];
+    }),
+  };
+  const inner = renderBlocks([table], context);
+  return inner ? '<doc-claim aux="assignments">\n<p>分工</p>\n' + inner + '\n</doc-claim>' : '';
+}
+
+/**
  * @author ddj 2026年12月28号
  * @description: Render the why thread.
  * @param {unknown} why Why items.
@@ -431,11 +454,12 @@ export function renderSpecBody(spec, options = {}) {
   const context = { ...options, refBytes: options.refBytes ?? { used: 0 } };
   const counter = { n: 0 };
   const gains = renderGains(spec.gains, context);
+  const assignments = renderAssignments(spec.assignments, context);
   const claimHtml = (Array.isArray(spec.claims) ? spec.claims : []).map((claim) => renderClaim(claim, counter, false, context));
   const shared = spec.shared ? renderClaim({ ...spec.shared, aux: spec.shared.aux || 'shared' }, counter, true, context) : '';
   const scope = spec.scope ? renderClaim({ ...spec.scope, aux: spec.scope.aux || 'scope' }, counter, true, context) : '';
   const intro = renderBlocks(spec.intro, context);
-  const plan = '<doc-plan' + attrOf('open', spec.open == null ? '1' : spec.open) + '>\n' + claimHtml.join('\n') + '\n' + shared + (shared ? '\n' : '') + scope + '\n</doc-plan>';
+  const plan = '<doc-plan' + attrOf('open', spec.open == null ? '1' : spec.open) + '>\n' + (assignments ? assignments + '\n' : '') + claimHtml.join('\n') + '\n' + shared + (shared ? '\n' : '') + scope + '\n</doc-plan>';
   const main = [intro, gains, plan].filter(Boolean).join('\n');
   const title = textOf(spec.title, '计划');
   return { title, header: '<h1>' + renderInline(title) + '</h1>' + renderThread(spec.why), main };

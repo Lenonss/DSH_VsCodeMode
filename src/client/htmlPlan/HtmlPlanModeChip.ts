@@ -95,9 +95,11 @@ export function HtmlPlanModeChip(props: HtmlPlanModeChipProps) {
   const [error, setError] = React.useState<string | null>(null)
 
   const mode = typeof props.useProjection === 'function'
-    ? props.useProjection(HTML_PLAN_MODE_KEY) as { active?: boolean } | undefined
+    ? props.useProjection(HTML_PLAN_MODE_KEY) as { active?: boolean; goal?: boolean } | undefined
     : undefined
   if (mode?.active !== true) return null
+  const goal = mode.goal === true
+  const label = goal ? 'HTML 计划模式 · 目标' : 'HTML 计划模式'
 
   const exit = props.exitHtmlPlanMode
   const leave = (): void => {
@@ -117,13 +119,13 @@ export function HtmlPlanModeChip(props: HtmlPlanModeChipProps) {
     React.createElement('button', {
       type: 'button',
       className: 'edrv-htmlplan-chip',
-      title: 'HTML 计划模式已开启：点击执行 /html-plan off 离开',
-      'aria-label': '离开 HTML 计划模式',
+      title: label + '已开启：点击执行 /html-plan off 离开',
+      'aria-label': '离开' + label,
       disabled: props.locked === true || leaving,
       onClick: leave,
     },
       React.createElement('span', { className: 'edrv-htmlplan-chip-glyph', 'aria-hidden': true }, '◆'),
-      'HTML 计划模式',
+      label,
       React.createElement('span', { className: 'edrv-htmlplan-chip-x', 'aria-hidden': true }, '✕')),
     (error ? React.createElement('span', { className: 'edrv-htmlplan-chip-error', role: 'status', title: error }, '离开失败') : null))
 }

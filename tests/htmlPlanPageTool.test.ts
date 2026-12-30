@@ -134,6 +134,7 @@ describe('html_plan_page · PlanSpec 生成', () => {
       version: 1,
       title: '由数据生成',
       gains: ['少写 HTML。'],
+      assignments: [{ role: '主 Agent', task: '写计划。', deliverable: '计划页。' }],
       claims: [{ claim: '一份数据生成页面。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
     }
     const result = await execute({ slug: 'spec-demo', spec }, { agent: { session: { id: 'tool-spec' } } })

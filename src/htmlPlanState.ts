@@ -26,6 +26,20 @@ export interface HtmlPlanRecord {
   files?: string[]
   /** 本轮计划已提交的原作者页（相对工作区）；原文件存在时，后续修改必须沿用。 */
   page?: string
+  /** 是否处于目标模式：批准后自动创建 DSH 目标。 */
+  goal?: boolean
+  /** 最近一次计划是否已获批准。 */
+  approved?: boolean
+  /** 已批准计划的页面路径（相对工作区）。 */
+  approvedPage?: string
+}
+
+/** 记录的扩展字段（page/goal/approved/approvedPage）。 */
+interface RecordExtra {
+  page?: string
+  goal?: boolean
+  approved?: boolean
+  approvedPage?: string
 }
 
 /** 落盘文件结构。 */
@@ -76,16 +90,40 @@ function filesOf(value: unknown): string[] {
 }
 
 /**
- * 组装一条会话记录：没有 page 时不写这个键，旧记录的落盘形状保持不变。
+ * 组装一条会话记录：值为假的扩展键不写，旧记录的落盘形状保持不变。
  * @author ddj 2026年12月17号
+ * @author ddj 2026年12月30号（扩展 goal、approved、approvedPage）
  * @param active 模式是否活跃
  * @param entered 是否进入过模式
  * @param files 附件路径
- * @param page 原计划文件（可空）
+ * @param extra 扩展字段
  * @returns 会话记录
  */
-function recordOf(active: boolean, entered: boolean, files: string[], page?: string): HtmlPlanRecord {
-  return page ? { active, entered, files, page } : { active, entered, files }
+function recordOf(active: boolean, entered: boolean, files: string[], extra: RecordExtra = {}): HtmlPlanRecord {
+  const record: HtmlPlanRecord = { active, entered, files }
+  if (extra.page) record.page = extra.page
+  if (extra.goal === true) record.goal = true
+  if (extra.approved === true) record.approved = true
+  if (extra.approvedPage) record.approvedPage = extra.approvedPage
+  return record
+}
+
+/**
+ * 比较两条记录是否等价（避免无变化的写盘）。
+ * @author ddj 2026年12月30号
+ * @param a 记录 A
+ * @param b 记录 B
+ * @returns 是否等价
+ */
+function sameRecord(a: HtmlPlanRecord, b: HtmlPlanRecord): boolean {
+  return a.active === b.active
+    && a.entered === b.entered
+    && a.page === b.page
+    && a.goal === b.goal
+    && a.approved === b.approved
+    && a.approvedPage === b.approvedPage
+    && (a.files ?? []).length === (b.files ?? []).length
+    && (a.files ?? []).every((file, index) => file === (b.files ?? [])[index])
 }
 
 /**
@@ -111,7 +149,15 @@ function parseState(text: string): Map<string, HtmlPlanRecord> | null {
     if (!row || typeof row !== 'object') continue
     if (typeof row.active !== 'boolean' || typeof row.entered !== 'boolean') continue
     const page = typeof row.page === 'string' && row.page.trim() ? row.page.trim().replace(/\\/g, '/') : undefined
-    parsed.set(id, recordOf(row.active, row.entered, filesOf(row.files), page))
+    const approvedPage = typeof row.approvedPage === 'string' && row.approvedPage.trim()
+      ? row.approvedPage.trim().replace(/\\/g, '/')
+      : undefined
+    parsed.set(id, recordOf(row.active, row.entered, filesOf(row.files), {
+      page,
+      goal: row.goal === true,
+      approved: row.approved === true,
+      approvedPage,
+    }))
   }
   return parsed
 }
@@ -158,13 +204,13 @@ async function persistState(): Promise<void> {
     const existing = parseState(await readFile(file, 'utf8'))
     if (existing) {
       for (const [id, row] of existing) {
-        if (!records.has(id)) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row.page)
+        if (!records.has(id)) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row)
       }
     }
   } catch {
     /* 文件还不存在或读不到：只写本进程的记录 */
   }
-  for (const [id, row] of records) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row.page)
+  for (const [id, row] of records) sessions[id] = recordOf(row.active, row.entered, row.files ?? [], row)
 
   const body = JSON.stringify({ version: 1, sessions }, null, 2)
   try {
@@ -233,15 +279,59 @@ export function setHtmlPlanActive(sessionId: string, active: boolean): void {
   const entered = previous?.entered === true || active
   // 原计划文件只在一轮规划内有效：仍活跃时保留，退出或新开一轮时清空。
   const page = active && previous?.active === true ? previous.page : undefined
-  if (previous !== undefined && previous.active === active && previous.entered === entered && previous.page === page) return
+  // 目标标记随活跃保留；批准标记在退出或重新进入时清掉，由退出工具在退出后单独登记。
+  const goal = active && previous?.goal === true
+  const next = recordOf(active, entered, previous?.files ?? [], { page, goal })
+  if (previous !== undefined && sameRecord(previous, next)) return
 
   records.delete(sessionId)
-  records.set(sessionId, recordOf(active, entered, previous?.files ?? [], page))
+  records.set(sessionId, next)
   while (records.size > SESSION_CAP) {
     const oldest = records.keys().next()
     if (oldest.done === true) break
     records.delete(oldest.value)
   }
+  queuePersist()
+}
+
+/**
+ * 记一次目标标记：目标模式下计划批准后会自动创建 DSH 目标。
+ * @author ddj 2026年12月30号
+ * @param sessionId 会话 id
+ * @param goal 是否处于目标模式
+ * @returns 无
+ */
+export function setHtmlPlanGoal(sessionId: string, goal: boolean): void {
+  if (!sessionId) return
+  const previous = records.get(sessionId)
+  if (!previous) return
+  const next = recordOf(previous.active, previous.entered, previous.files ?? [], { ...previous, goal })
+  if (sameRecord(previous, next)) return
+
+  records.delete(sessionId)
+  records.set(sessionId, next)
+  queuePersist()
+}
+
+/**
+ * 记一次批准标记：批准后状态句改为按分工执行，并记住已批准的计划页。
+ * @author ddj 2026年12月30号
+ * @param sessionId 会话 id
+ * @param approved 是否已批准
+ * @param page 已批准计划页（相对工作区，可空）
+ * @returns 无
+ */
+export function setHtmlPlanApproved(sessionId: string, approved: boolean, page?: string): void {
+  if (!sessionId) return
+  const previous = records.get(sessionId)
+  if (!previous) return
+  const raw = String(page ?? '').trim().replace(/\\/g, '/')
+  const approvedPage = approved ? (raw || previous.approvedPage) : undefined
+  const next = recordOf(previous.active, previous.entered, previous.files ?? [], { ...previous, approved, approvedPage })
+  if (sameRecord(previous, next)) return
+
+  records.delete(sessionId)
+  records.set(sessionId, next)
   queuePersist()
 }
 
@@ -260,7 +350,7 @@ export function setHtmlPlanFiles(sessionId: string, files: readonly string[]): v
   if (before.length === next.length && before.every((path, index) => path === next[index])) return
 
   records.delete(sessionId)
-  records.set(sessionId, recordOf(previous?.active === true, previous?.entered === true, next, previous?.page))
+  records.set(sessionId, recordOf(previous?.active === true, previous?.entered === true, next, previous ?? {}))
   queuePersist()
 }
 
@@ -280,7 +370,7 @@ export function setHtmlPlanPage(sessionId: string, page: string | undefined): vo
   if (previous.page === next) return
 
   records.delete(sessionId)
-  records.set(sessionId, recordOf(previous.active, previous.entered, previous.files ?? [], next))
+  records.set(sessionId, recordOf(previous.active, previous.entered, previous.files ?? [], { ...previous, page: next }))
   queuePersist()
 }
 

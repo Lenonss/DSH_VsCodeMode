@@ -292,3 +292,31 @@ describe('htmlPlanCommandDefinition 写模式状态', () => {
     expect(htmlPlanStateOf('sess-bad')).toBeUndefined()
   })
 })
+
+describe('htmlPlan-goal 命令', () => {
+  it('目标命令进入时记 goal 标记，off 清掉', async () => {
+    const definition = htmlPlanCommandDefinition({}, { name: 'html-plan-goal', goal: true }) as {
+      name: string
+      handler: (invocation: { rawInput?: unknown; agent?: { session?: { id?: string }; steer?: (message: unknown) => unknown } }) => Promise<{ kind: string; text?: string }>
+    }
+    expect(definition.name).toBe('html-plan-goal')
+    const agent = { steer: (_message: unknown) => undefined, session: { id: 'sess-goal' } }
+    expect((await definition.handler({ rawInput: '', agent })).kind).toBe('success')
+    expect(htmlPlanStateOf('sess-goal')).toMatchObject({ active: true, goal: true })
+
+    expect((await definition.handler({ rawInput: 'off', agent })).kind).toBe('success')
+    expect(htmlPlanStateOf('sess-goal')?.active).toBe(false)
+    expect(htmlPlanStateOf('sess-goal')?.goal).toBeUndefined()
+  })
+
+  it('目标服务不可用时拒绝进入模式', async () => {
+    const definition = htmlPlanCommandDefinition({}, {
+      name: 'html-plan-goal',
+      goal: true,
+      goalAvailable: () => false,
+    }) as { handler: (invocation: { rawInput?: unknown; agent?: { session?: { id?: string } } }) => Promise<{ kind: string; text?: string }> }
+    const result = await definition.handler({ rawInput: '', agent: { session: { id: 'sess-no-goal' } } })
+    expect(result.kind).toBe('error')
+    expect(htmlPlanStateOf('sess-no-goal')).toBeUndefined()
+  })
+})

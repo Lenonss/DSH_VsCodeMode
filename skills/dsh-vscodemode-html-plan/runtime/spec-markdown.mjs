@@ -232,7 +232,33 @@ function checkClaim(claim, path, depth, errors) {
 }
 
 /**
+ * @author ddj 2026年12月30号
+ * @description: Validate the required agent assignment list.
+ * @param {unknown} assignments Candidate assignments.
+ * @param {Array<{path: string, message: string}>} errors Error list.
+ * @returns {void}
+ */
+function checkAssignments(assignments, errors) {
+  if (!Array.isArray(assignments) || !assignments.length) {
+    addError(errors, 'spec.assignments', 'assignments 至少写一条分工（小任务写主 Agent 自己完成）');
+    return;
+  }
+  assignments.forEach((item, index) => {
+    const path = 'spec.assignments[' + String(index) + ']';
+    if (!item || typeof item !== 'object') { addError(errors, path, '分工必须是对象'); return; }
+    if (!textOf(item.role)) addError(errors, path + '.role', '缺少角色 role');
+    if (!textOf(item.task)) addError(errors, path + '.task', '缺少任务 task');
+    if (!textOf(item.deliverable)) addError(errors, path + '.deliverable', '缺少交付物 deliverable');
+    if (item.scope != null && typeof item.scope !== 'string') addError(errors, path + '.scope', 'scope 必须是字符串');
+    if (item.dependsOn != null && (!Array.isArray(item.dependsOn) || item.dependsOn.some((dep) => typeof dep !== 'string'))) {
+      addError(errors, path + '.dependsOn', 'dependsOn 必须是字符串数组');
+    }
+  });
+}
+
+/**
  * @author ddj 2026年12月28号
+ * @author ddj 2026年12月30号（校验必填分工 assignments）
  * @description: Validate a PlanSpec object and return path-specific errors.
  * @param {unknown} input Candidate plan data.
  * @returns {{ ok: boolean, errors: Array<{path: string, message: string}> }} Validation result.
@@ -245,6 +271,7 @@ export function validatePlanSpec(input) {
   if (!textOf(spec.title)) addError(errors, 'spec.title', '缺少计划标题');
   const gainsOk = Array.isArray(spec.gains) && spec.gains.some((item) => typeof item === 'string' ? textOf(item) : (item && typeof item === 'object'));
   if (!gainsOk) addError(errors, 'spec.gains', 'gains 至少写一条读者能得到的结果');
+  checkAssignments(spec.assignments, errors);
   if (!Array.isArray(spec.claims) || !spec.claims.length) addError(errors, 'spec.claims', 'claims 至少写一条主张');
   else spec.claims.forEach((claim, index) => checkClaim(claim, 'spec.claims[' + String(index) + ']', 1, errors));
   if (spec.scope != null) checkClaim(spec.scope, 'spec.scope', 1, errors);
@@ -429,6 +456,17 @@ export function specToMarkdown(spec) {
   out.push('## 做完你能得到什么', '');
   for (const gain of Array.isArray(spec.gains) ? spec.gains : []) {
     if (typeof gain === 'string') out.push('- ' + gain);
+  }
+  const assignments = Array.isArray(spec.assignments) ? spec.assignments : [];
+  if (assignments.length) {
+    out.push('', '## 分工', '');
+    for (const item of assignments) {
+      if (!item || typeof item !== 'object') continue;
+      const scope = textOf(item.scope);
+      const deps = Array.isArray(item.dependsOn) ? item.dependsOn.filter((dep) => textOf(dep)) : [];
+      out.push('- **' + textOf(item.role) + '**：' + textOf(item.task) + '；交付：' + textOf(item.deliverable)
+        + (scope ? '；范围：' + scope : '') + (deps.length ? '；依赖：' + deps.join('、') : ''));
+    }
   }
   for (const claim of Array.isArray(spec.claims) ? spec.claims : []) claimToMarkdown(claim, 2, out);
   if (spec.shared) claimToMarkdown({ ...spec.shared, claim: '共用记录' }, 2, out);

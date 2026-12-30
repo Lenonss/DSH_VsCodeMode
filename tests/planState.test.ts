@@ -118,6 +118,7 @@ describe('HTML 计划模式提交', () => {
       version: 1,
       title: '结构化计划',
       gains: ['能直接看到计划页。'],
+      assignments: [{ role: '主 Agent', task: '写计划。', deliverable: '计划页。' }],
       claims: [{ claim: '结构化数据也能恢复计划。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
     }
     const submission = entry(1, 'tool/call', { callId: 'hs', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'spec-plan', spec }) })
@@ -166,6 +167,7 @@ describe('planFromEntries / planCallIdOf', () => {
       version: 1,
       title: '刷新找回',
       gains: ['刷新后还能看到计划。'],
+      assignments: [{ role: '主 Agent', task: '写计划。', deliverable: '计划页。' }],
       claims: [{ claim: '历史事件里能恢复结构化计划。', blocks: [{ type: 'paragraph', text: '依据。' }] }],
     }
     const entries = [entry(1, 'tool/call', { callId: 'hp2', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'refresh-plan', spec }) })]

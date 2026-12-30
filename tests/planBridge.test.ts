@@ -205,7 +205,7 @@ describe('HTML 计划模式提交的计划仍能转进编辑器', () => {
   it('结构化提交也转进编辑器并带上生成页路径', async () => {
     const h = harness()
     const off = installPlanBridge(h.ctx, vi.fn())
-    const spec = { version: 1, title: '结构化计划', gains: ['能直接看计划。'], claims: [{ claim: '结构化提交能打开。', blocks: [{ type: 'paragraph', text: '依据。' }] }] }
+    const spec = { version: 1, title: '结构化计划', gains: ['能直接看计划。'], assignments: [{ role: '主 Agent', task: '写计划。', deliverable: '计划页。' }], claims: [{ claim: '结构化提交能打开。', blocks: [{ type: 'paragraph', text: '依据。' }] }] }
     const entries = [{ type: 'event', event: { type: 'tool/call', seq: 1, data: { callId: 'hs', name: 'exit_html_plan_mode', arguments: JSON.stringify({ slug: 'spec-plan', spec }) } } }]
     h.feed.publish({ revision: 1, entries, change: { kind: 'append', entries } })
     expect(requestOpen).toHaveBeenCalledWith(null, undefined, undefined, 's', expect.objectContaining({

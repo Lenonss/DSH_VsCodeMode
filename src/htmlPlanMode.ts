@@ -21,8 +21,8 @@ import { log } from './log.js'
 import { loadHostModule } from './hostImport.js'
 import { htmlPlanCommandDefinition, type AttachmentPrep, type HtmlPlanInvocation } from './htmlPlanCommand.js'
 import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
-import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive } from './htmlPlanState.js'
-import { HTML_PLAN_EXIT_TOOL, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE } from './shared/htmlPlanMode.js'
+import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive, setHtmlPlanApproved } from './htmlPlanState.js'
+import { HTML_PLAN_COMMANDS, HTML_PLAN_EXIT_TOOL, HTML_PLAN_GOAL_COMMAND, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE, planPagePathOf } from './shared/htmlPlanMode.js'
 import { claimPlanPage } from './htmlPlanPageGuard.js'
 import { generateSubmission } from './planGenerator.js'
 import { hasGainsSection } from './planAutoPage.js'
@@ -36,12 +36,14 @@ export interface HtmlPlanModeState {
   active: boolean
   /** 是否进入过模式（粘性；规则段落据此常驻）。 */
   entered: boolean
+  /** 是否处于目标模式（批准后自动创建 DSH 目标）。 */
+  goal: boolean
   /** 尚未结算的命令事件（run 与 done 配对用）。 */
-  running: { commandId: string; off: boolean } | null
+  running: { commandId: string; off: boolean; goal: boolean } | null
 }
 
 /** 投影初始状态。 */
-export const HTML_PLAN_MODE_INITIAL: HtmlPlanModeState = { active: false, entered: false, running: null }
+export const HTML_PLAN_MODE_INITIAL: HtmlPlanModeState = { active: false, entered: false, goal: false, running: null }
 
 /** 投影定义里运行时的最小结构面（stateOf 一次折叠到当前游标）。 */
 interface ProjectionHandleLike {
@@ -75,6 +77,13 @@ interface CommandsLike {
 /** 用户问答服务最小结构面。 */
 interface UserQuestionsLike {
   ask?: (request: unknown) => Promise<{ answers?: Array<{ id?: string; selected?: string[]; custom?: string }> }>
+}
+
+/** 目标服务最小结构面（dsh-goal 的 ctx.goals）。 */
+interface GoalsLike {
+  get?: (agent: unknown) => { id?: unknown; revision?: unknown; phase?: unknown } | undefined
+  clear?: (agent: unknown, ref: { id: unknown; revision: unknown }) => unknown
+  create?: (agent: unknown, request: { objective: string }) => unknown
 }
 
 /** 退出工具的调用上下文最小结构面。 */
@@ -116,12 +125,13 @@ export function foldHtmlPlanMode(state: HtmlPlanModeState, event: unknown): Html
 
   if (type === 'command/run') {
     const name = typeof data.name === 'string' ? data.name : ''
-    if (name !== 'html-plan' && name !== 'plan') return state
+    if (!HTML_PLAN_COMMANDS.includes(name) && name !== 'plan') return state
     const args = typeof data.args === 'string' ? data.args : ''
     const commandId = typeof data.commandId === 'string' ? data.commandId : ''
     // 官方 /plan 的任意成功动作都关闭本模式；html-plan 只有 off 才关。
     const off = name === 'plan' ? true : args.trim().toLowerCase() === 'off'
-    return { ...state, running: { commandId, off } }
+    const goal = name === HTML_PLAN_GOAL_COMMAND
+    return { ...state, running: { commandId, off, goal } }
   }
 
   if (type === 'command/done') {
@@ -130,7 +140,7 @@ export function foldHtmlPlanMode(state: HtmlPlanModeState, event: unknown): Html
     if (String(data.commandId ?? '') !== running.commandId) return state
     if (data.kind !== 'success') return { ...state, running: null }
     const active = !running.off
-    return { active, entered: state.entered || active, running: null }
+    return { active, entered: state.entered || active, goal: active && running.goal === true, running: null }
   }
 
   return state
@@ -139,17 +149,18 @@ export function foldHtmlPlanMode(state: HtmlPlanModeState, event: unknown): Html
 /** 投影定义（key/版本/校验/折叠/wire 视图）。 */
 export const htmlPlanProjectionDefinition = {
   key: HTML_PLAN_MODE_KEY,
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: z.object({
     active: z.boolean(),
     entered: z.boolean(),
-    running: z.object({ commandId: z.string(), off: z.boolean() }).strict().nullable(),
+    goal: z.boolean(),
+    running: z.object({ commandId: z.string(), off: z.boolean(), goal: z.boolean() }).strict().nullable(),
   }).strict(),
   init: (): HtmlPlanModeState => HTML_PLAN_MODE_INITIAL,
   apply: (state: HtmlPlanModeState, event: unknown): HtmlPlanModeState => foldHtmlPlanMode(state, event),
   wire: {
-    viewSchema: z.object({ active: z.boolean() }).strict(),
-    view: (state: HtmlPlanModeState) => ({ active: state.active }),
+    viewSchema: z.object({ active: z.boolean(), goal: z.boolean() }).strict(),
+    view: (state: HtmlPlanModeState) => ({ active: state.active, goal: state.goal }),
   },
 }
 
@@ -175,6 +186,10 @@ export interface ExitHtmlPlanResult {
   approved: boolean
   /** 模式是否已经退出（只有批准时才会退出；用户改发言时保持开启）。 */
   exited?: boolean
+  /** 目标模式下是否成功创建了 DSH 目标。 */
+  goalCreated?: boolean
+  /** 目标模式下创建目标失败的原因。 */
+  goalError?: string
 }
 
 /** plan-review 的单条答案（只声明用到的字段）。 */
@@ -235,6 +250,12 @@ export interface ExitHtmlPlanToolDeps {
   guardPage?: (session: unknown, plan: string) => Promise<void> | void
   /** Structured PlanSpec submission: generate the page and derived Markdown before review. */
   generateSpec?: (session: unknown, spec: unknown, slug: unknown) => Promise<{ ok: boolean; plan?: string; error?: string }>
+  /** 当前会话是否目标模式（批准后建目标）；缺省视为否。 */
+  goalOf?: (session: unknown) => boolean
+  /** 登记已批准计划页，供执行期状态句使用。 */
+  markApproved?: (session: unknown, page: string | undefined) => void
+  /** 创建 DSH 目标（已有未完成目标时先清掉再建）；缺省表示没有目标服务。 */
+  createGoal?: (agent: unknown, objective: string) => { ok: boolean; error?: string }
 }
 
 /** Arguments accepted by exit_html_plan_mode. */
@@ -322,6 +343,45 @@ function onReviewDismissed(exec: ExitToolExec): ExitHtmlPlanResult {
 }
 
 /**
+ * 取计划正文收益小节里的条目。
+ * @author ddj 2026年12月30号
+ * @param plan 计划 markdown
+ * @returns 收益条目（最多取前几条，避免目标过长）
+ */
+function gainsOf(plan: string): string[] {
+  const lines = String(plan ?? '').split('\n')
+  const start = lines.findIndex((line) => /^##\s+.*(做完你能得到什么|收益|做完计划玩家可以得到什么)/.test(line))
+  if (start < 0) return []
+  const gains: string[] = []
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index].trim()
+    if (/^##\s/.test(line)) break
+    const match = /^[-*]\s+(.+)$/.exec(line)
+    if (match) gains.push(match[1].trim().replace(/[。.；;]+$/, ''))
+    if (gains.length >= 3) break
+  }
+  return gains
+}
+
+/**
+ * 由已批准的计划生成目标内容：标题、计划页、收益要点与执行要求。
+ * @author ddj 2026年12月30号
+ * @param plan 计划 markdown
+ * @param options slug 与是否结构化提交（决定是否附规格路径）
+ * @returns 目标文本
+ */
+export function goalObjectiveOf(plan: string, options: { slug?: string; spec?: boolean } = {}): string {
+  const title = (firstHeading(plan) ?? '计划').replace(/^计划[:：]\s*/, '')
+  const page = planPagePathOf(plan) ?? (options.slug ? 'plans/' + options.slug + '/plan.html' : '')
+  const gains = gainsOf(plan)
+  const parts = ['完成计划《' + title + '》并验证结果。']
+  if (gains.length) parts.push('要得到的结果：' + gains.join('；') + '。')
+  if (page) parts.push('计划页：' + page + (options.spec === true ? '；规格：' + page.replace(/plan\.html$/i, 'plan.spec.json') : '') + '。')
+  parts.push('每轮先读计划页，按计划的分工委派子 Agent，主 Agent 只做拆分、审查和整合；全部完成后调用 update_goal 把目标标为 complete。')
+  return parts.join('')
+}
+
+/**
  * 构造退出工具定义（`defineTool` 的入参）。
  * @author ddj 2026年11月25号
  * @param deps 状态读取、问答通道与退出动作
@@ -378,9 +438,21 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
         : '用户选择继续规划；请修订计划后重新提交')
     }
 
+    // 目标标记在退出命令里会被清掉，必须先记下来。
+    const goalMode = typeof deps.goalOf === 'function' && deps.goalOf(session) === true
     const exited = await deps.exitMode(agent, exec.signal)
     if (!exited.ok) throw new Error('批准后无法退出 HTML 计划模式：' + String(exited.error ?? '未知原因') + '；请手动执行 /html-plan off')
-    return { approved: true, exited: true }
+    const page = planPagePathOf(plan) ?? (typeof args?.slug === 'string' && args.slug.trim() ? 'plans/' + args.slug.trim() + '/plan.html' : undefined)
+    if (typeof deps.markApproved === 'function') deps.markApproved(session, page)
+    if (!goalMode) return { approved: true, exited: true }
+
+    if (typeof deps.createGoal !== 'function') {
+      return { approved: true, exited: true, goalCreated: false, goalError: '当前宿主没有目标服务' }
+    }
+    const objective = goalObjectiveOf(plan, { slug: typeof args?.slug === 'string' ? args.slug : undefined, spec: args?.spec !== undefined })
+    const created = deps.createGoal(agent, objective)
+    if (!created.ok) return { approved: true, exited: true, goalCreated: false, goalError: created.error ?? '未知原因' }
+    return { approved: true, exited: true, goalCreated: true }
   }
 
   return {
@@ -399,13 +471,21 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
         properties: {
           approved: { type: 'boolean', required: true },
           exited: { type: 'boolean' },
+          goalCreated: { type: 'boolean' },
+          goalError: { type: 'string' },
         },
       },
-      /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（接管发言也说明模式状态） @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
-      render: (_args: unknown, result: { approved?: boolean; exited?: boolean }) => [{
+      /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（接管发言也说明模式状态） @author ddj 2026年12月30号（目标模式结果） @param _args 参数 @param result 执行结果 @returns 模型可见文本 */
+      render: (_args: unknown, result: { approved?: boolean; exited?: boolean; goalCreated?: boolean; goalError?: string }) => [{
         type: 'text',
         text: result?.approved === true
-          ? 'Plan approved — HTML plan mode exited; carry out the plan starting with your next step.'
+          ? (result.goalCreated === true
+              ? 'Plan approved — HTML plan mode exited; a DSH goal was created and goal rounds continue automatically. '
+                + 'Start carrying out the plan now: read the plan page, delegate per its assignments, and mark the goal complete when done.'
+              : (result.goalError
+                  ? 'Plan approved — HTML plan mode exited, but the DSH goal could not be created: ' + result.goalError
+                    + '. Carry out the plan starting with your next step; create the goal manually with /goal <objective> if needed.'
+                  : 'Plan approved — HTML plan mode exited; carry out the plan starting with your next step.'))
           : 'The user closed the plan review to reply in their own words; HTML plan mode remains active. '
             + 'Treat that message as feedback on the plan, revise it, and submit it again with exit_html_plan_mode.',
       }],
@@ -530,16 +610,16 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
     return false
   }
 
-  /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（旁车优先，投影兜底） @param session 会话 @returns 模式状态 */
+  /** @author ddj 2026年11月25号 @author ddj 2026年11月27号（旁车优先，投影兜底） @author ddj 2026年12月30号（目标标记） @param session 会话 @returns 模式状态 */
   function stateOf(session: unknown): HtmlPlanModeState {
     const id = sessionIdOf(session)
     const stored = id ? htmlPlanStateOf(id) : undefined
     // 旁车有记录就以它为准：投影在重启后的第一次折叠可能只覆盖部分日志。
-    if (stored) return { active: stored.active, entered: stored.entered, running: null }
+    if (stored) return { active: stored.active, entered: stored.entered, goal: stored.goal === true, running: null }
     if (!session) return HTML_PLAN_MODE_INITIAL
     try {
       const raw = handle.stateOf(session) as Partial<HtmlPlanModeState> | undefined
-      return { active: raw?.active === true, entered: raw?.entered === true, running: raw?.running ?? null }
+      return { active: raw?.active === true, entered: raw?.entered === true, goal: raw?.goal === true, running: raw?.running ?? null }
     } catch {
       return HTML_PLAN_MODE_INITIAL
     }
@@ -596,7 +676,11 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
         if (!session) return ''
         const state = stateOf(session)
         const stored = htmlPlanStateOf(sessionIdOf(session))
-        return htmlPlanStatusText(state.entered, state.active, stored?.files, stored?.page)
+        return htmlPlanStatusText(state.entered, state.active, stored?.files, stored?.page, {
+          goal: state.goal,
+          approved: stored?.approved === true,
+          approvedPage: stored?.approvedPage,
+        })
       },
     }
     effectOf(ctx, () => systemPrompt.section!(policy), 'vscode-mode: html plan policy section')
@@ -626,6 +710,9 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
           if (!generated.ok) return { ok: false, error: generated.error }
           return { ok: true, plan: generated.plan }
         },
+        goalOf: (session) => stateOf(session).goal === true,
+        markApproved: (session, page) => setHtmlPlanApproved(sessionIdOf(session), true, page),
+        createGoal: (agent, objective) => createGoalOf(serviceOf(ctx, 'goals') as GoalsLike | undefined, agent, objective),
       }))
       effectOf(ctx, () => {
         const tools = serviceOf(ctx, 'tools') as ToolsLike | undefined
@@ -662,12 +749,51 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
       hostCtx: ctx,
     })
     effectOf(ctx, () => commands.register!(definition), 'vscode-mode: html-plan command')
-    log.info('/html-plan 已注册：HTML 计划模式（投影 + 规则 + 退出工具）')
+    const goalDefinition = htmlPlanCommandDefinition(commands, {
+      buildUserMessage,
+      prepareAttachments: options.prepareAttachments,
+      hostCtx: ctx,
+      name: HTML_PLAN_GOAL_COMMAND,
+      goal: true,
+      goalAvailable: () => {
+        const goals = serviceOf(ctx, 'goals') as GoalsLike | undefined
+        return typeof goals?.create === 'function'
+      },
+    })
+    effectOf(ctx, () => commands.register!(goalDefinition), 'vscode-mode: html-plan-goal command')
+    log.info('/html-plan 已注册：HTML 计划模式（投影 + 规则 + 退出工具）；/html-plan-goal 目标模式')
   } catch (error) {
     log.warn('/html-plan 注册失败：' + messageOf(error))
     return false
   }
   return true
+}
+
+/**
+ * 创建目标：已有未完成目标时先清掉，再创建并自动续行。
+ * @author ddj 2026年12月30号
+ * @param goals 目标服务（可空）
+ * @param agent 调用方 agent
+ * @param objective 目标文本
+ * @returns 是否成功及失败原因
+ */
+export function createGoalOf(
+  goals: GoalsLike | undefined,
+  agent: unknown,
+  objective: string,
+): { ok: boolean; error?: string } {
+  if (!goals || typeof goals.create !== 'function') return { ok: false, error: '当前宿主没有目标服务' }
+  try {
+    const existing = typeof goals.get === 'function' ? goals.get(agent) : undefined
+    if (existing && existing.phase !== 'complete') {
+      if (typeof goals.clear !== 'function') return { ok: false, error: '已有未完成的目标且无法清除' }
+      goals.clear(agent, { id: existing.id, revision: existing.revision })
+    }
+    goals.create(agent, { objective })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
 }
 
 /**

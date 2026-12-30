@@ -14,11 +14,17 @@ export const HTML_PLAN_MODE_KEY = 'html-plan'
 /** 进入/离开模式的命令名（官方命令语法：小写字母开头）。 */
 export const HTML_PLAN_COMMAND = 'html-plan'
 
+/** 目标模式命令名：与 html-plan 共用流程，批准后自动创建 DSH 目标。 */
+export const HTML_PLAN_GOAL_COMMAND = 'html-plan-goal'
+
 /** 离开模式的完整命令行（chip 与退出工具共用）。 */
 export const HTML_PLAN_OFF_LINE = '/html-plan off'
 
 /** 客户端捕获计划提交时要识别的工具名。 */
 export const HTML_PLAN_EXIT_TOOL = 'exit_html_plan_mode'
+
+/** 计划模式的两条命令名（投影折叠共用）。 */
+export const HTML_PLAN_COMMANDS: readonly string[] = [HTML_PLAN_COMMAND, HTML_PLAN_GOAL_COMMAND]
 
 /** 官方计划模式的退出工具名（保持识别，普通计划不受影响）。 */
 export const OFFICIAL_PLAN_EXIT_TOOL = 'exit_plan_mode'

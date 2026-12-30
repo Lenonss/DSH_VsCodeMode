@@ -7,6 +7,13 @@
     "能直接在原型里展开面板并切换明暗主题。",
     "多宽度和适配工具条能验证不同窗口尺寸下的布局。"
   ],
+  "assignments": [
+    {
+      "role": "主 Agent",
+      "task": "写可折叠参数面板的 PlanSpec 并提交计划。",
+      "deliverable": "一份带可点原型的计划页。"
+    }
+  ],
   "claims": [
     {
       "id": "interactive-panel",

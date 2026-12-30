@@ -15,8 +15,8 @@ import { dirname, join } from 'node:path'
 import { cwdOfSession, type Ctx } from './store.js'
 import { slugFromTask, stageAttachments } from './htmlPlanAttachments.js'
 import { readChunks, rollbackFiles, toBytes } from './attachmentBytes.js'
-import { sessionIdOf, setHtmlPlanActive, setHtmlPlanFiles } from './htmlPlanState.js'
-import { HTML_PLAN_COMMAND } from './shared/htmlPlanMode.js'
+import { sessionIdOf, setHtmlPlanActive, setHtmlPlanFiles, setHtmlPlanGoal } from './htmlPlanState.js'
+import { HTML_PLAN_COMMAND, HTML_PLAN_GOAL_COMMAND } from './shared/htmlPlanMode.js'
 import { log } from './log.js'
 
 //region 命令元信息
@@ -26,6 +26,9 @@ export { HTML_PLAN_COMMAND }
 
 /** 命令描述（出现在 / 菜单与命令目录）。 */
 export const HTML_PLAN_DESCRIPTION = '进入或离开 HTML 计划模式：/html-plan [off|任务]（可附图片或文件）'
+
+/** 目标模式命令描述。 */
+export const HTML_PLAN_GOAL_DESCRIPTION = '进入或离开 HTML 计划 + 目标模式：/html-plan-goal [off|任务]（批准后自动创建 DSH 目标）'
 
 //endregion
 
@@ -92,6 +95,12 @@ export interface HtmlPlanCommandOptions {
   prepareAttachments?: (invocation: HtmlPlanInvocation, task: string) => Promise<AttachmentPrep>
   /** 宿主上下文：取 attachments 服务与会话工作区。 */
   hostCtx?: unknown
+  /** 命令名；缺省为 html-plan。 */
+  name?: string
+  /** 是否目标模式：进入时记 goal 标记。 */
+  goal?: boolean
+  /** 目标服务是否可用；返回 false 时进入失败（缺省视为可用）。 */
+  goalAvailable?: () => boolean
 }
 
 //endregion
@@ -220,9 +229,10 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
   const prepareAttachments = typeof options.prepareAttachments === 'function'
     ? options.prepareAttachments
     : (invocation: HtmlPlanInvocation, task: string) => stagePlanFiles(options.hostCtx, invocation, task)
+  const isGoal = options.goal === true
   return {
-    name: HTML_PLAN_COMMAND,
-    description: HTML_PLAN_DESCRIPTION,
+    name: options.name ?? HTML_PLAN_COMMAND,
+    description: isGoal ? HTML_PLAN_GOAL_DESCRIPTION : HTML_PLAN_DESCRIPTION,
     input: { hint: '[off|任务]（可附图片或文件）', attachments: true },
     /** @private @author ddj 2026年11月25号 @param invocation 官方命令调用。 @returns 成功/错误结算。 */
     handler: async (invocation: HtmlPlanInvocation) => {
@@ -235,6 +245,10 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
         // 旁车先落状态：规则段落与退出工具准入都以它为准，不等命令事件被折叠。
         setHtmlPlanActive(sessionId, false)
         return { kind: 'success', text: 'HTML 计划模式已关闭。' }
+      }
+
+      if (isGoal && options.goalAvailable && !options.goalAvailable()) {
+        return { kind: 'error', text: '当前宿主没有目标服务，无法进入 HTML 计划 + 目标模式；请改用 /html-plan。' }
       }
 
       let prep: AttachmentPrep | null = null
@@ -264,11 +278,13 @@ export function htmlPlanCommandDefinition(commands: CommandsLike, options: HtmlP
       }
 
       setHtmlPlanActive(sessionId, true)
+      setHtmlPlanGoal(sessionId, isGoal)
       setHtmlPlanFiles(sessionId, prep?.files ?? [])
 
+      const label = isGoal ? 'HTML 计划 + 目标模式' : 'HTML 计划模式'
       const opened = parsed.task
-        ? 'HTML 计划模式已开启（离开用 /html-plan off）。'
-        : 'HTML 计划模式已开启：请描述要规划的任务（离开用 /html-plan off）。'
+        ? label + '已开启（离开用 ' + (isGoal ? '/html-plan-goal off' : '/html-plan off') + '）。'
+        : label + '已开启：请描述要规划的任务（离开用 ' + (isGoal ? '/html-plan-goal off' : '/html-plan off') + '）。'
       const lost = blocks.length > 0 && (prep?.count ?? 0) === 0 ? '（附件没能保存，本次按无附件规划）' : ''
       return { kind: 'success', text: opened + lost }
     },
