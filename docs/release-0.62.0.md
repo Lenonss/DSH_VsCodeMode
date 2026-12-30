@@ -21,11 +21,19 @@
 
 | 项 | 结果 |
 | --- | --- |
-| TypeScript | `npm run typecheck` 通过，0 error |
+| TypeScript | `npm run typecheck` 通过，0 error，13.42s |
 | 定向测试 | 6 个文件 90/90 通过（`mdDocPaths` 52、`mdFrontmatter` 22、`markdownPreview` 8、`componentType` 4、`mermaidChunk` 2、`mdPanelRender` 2） |
-| 构建 | `npm run build` 通过；`lib/client.js` 约 1.31 MB，新增 `lib/client.mermaid.js` 约 2.6 MB |
+| 全量测试 | `npm run test`：Vitest 401 文件通过、1 文件跳过，4892 通过、15 跳过，52.36s；`node --test` 9/9，18.98s；总耗时 73.64s |
+| 构建 | `npm run build` 通过，8.92s；`lib/index.js` 1,851,046 B、`lib/client.js` 1,311,759 B、新增 `lib/client.mermaid.js` 2,601,674 B |
 | Mermaid 运行时 | 无头 Chrome 加载 `lib/client.mermaid.js` 分包，`mermaid.render` 返回含 `<svg>` 的图形（1,890 字符） |
-| 发布核验 | 由 GitHub Actions Release 工作流执行；发布后独立核对 npm `gitHead`、SRI/shasum、GitHub 资产 SHA-256 与包内入口 |
+| 发布核验 | npm `gitHead=dff93ac…`、SRI/shasum 与实包一致、入口齐全；GitHub 资产 SHA-256 与 API digest 一致 |
+
+## 发布记录
+
+- 发布提交 `dff93ac0064ff88a254801325e7982e737a7e29f`，标签 `v0.62.0` 已推送。
+- GitHub Actions：CI `52658920545` 成功；Release `52659054581` attempt1 在 Test 挂已知计时抖动 `tests/dapFakeAdapter.test.ts`（握手收尾 waitFor 超时，Publish 未运行），`rerun --failed` attempt2 全绿（14m25s，Publish、Verify 均 success）。
+- npm registry：`version=0.62.0`、`gitHead=dff93ac…`、`latest=0.62.0`；实包 30,109,749 B，SRI/shasum 与元数据一致（sha256 `08b9c59f…`），入口 `lib/index.js`、`lib/client.js`、`lib/client.mermaid.js` 齐全，`lib/client.js` 含 `edrv-mdview-mermaid`、`client.mermaid.js`、`edrv-mdview-fm` 标记，`lib/client.mermaid.js` 为 2,601,674 B。
+- GitHub Release 资产 30,109,582 B，sha256 `d278668c…` 与 API digest 一致。
 
 ## 已知缺口与回退边界
 
