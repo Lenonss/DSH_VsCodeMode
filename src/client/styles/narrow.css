@@ -366,6 +366,17 @@ html[data-edrv-narrow] [data-slot="root"] > div {
   min-height: 34px;
 }
 
+/* 窄屏保留差异操作栏：贴底铺满编辑区宽度，避开状态栏和底部安全区 */
+[data-edrv-view][data-edrv-layout='narrow'] .edrv-side-diff-dock[data-edrv-diff-dock-shell] {
+  left: 8px;
+  right: 8px;
+  bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: none;
+  max-height: min(46vh, 300px);
+  transform: none;
+}
+
 /* 键盘聚焦可见 */
 [data-edrv-view][data-edrv-layout='narrow'] button:focus-visible,
 [data-edrv-view][data-edrv-layout='narrow'] [role='tab']:focus-visible {

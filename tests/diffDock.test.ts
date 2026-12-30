@@ -75,15 +75,18 @@ describe('dockInLayout', () => {
     expect(dockInLayout({ mode: 'editor', layout: 'side', fileTotal: 1 }, 'tab')).toBe(false)
     expect(dockInLayout({ mode: 'editor', layout: 'tab', fileTotal: 1 }, 'tab')).toBe(true)
     expect(dockInLayout({ mode: 'editor', fileTotal: 1 }, 'tab')).toBe(true)
+    expect(dockInLayout({ mode: 'editor', layout: 'narrow', fileTotal: 1 }, 'narrow')).toBe(true)
+    expect(dockInLayout({ mode: 'editor', layout: 'narrow', fileTotal: 1 }, 'side')).toBe(false)
+    expect(dockInLayout({ mode: 'editor', layout: 'side', fileTotal: 1 }, 'narrow')).toBe(false)
   })
-  it.each(['side', 'tab'] as const)('%s 布局打开文件但没有任何差异时隐藏', (layout) => {
+  it.each(['side', 'tab', 'narrow'] as const)('%s 布局打开文件但没有任何差异时隐藏', (layout) => {
     expect(dockInLayout({
       mode: 'editor', layout, activePath: 'clean.ts', fileTotal: 0,
       allPendingCount: 0, diffTotal: 0, pendingRegions: [], staleRegions: [],
     }, layout)).toBe(false)
     expect(dockInLayout({ mode: 'editor', layout }, layout)).toBe(false)
   })
-  it.each(['side', 'tab'] as const)('%s 布局保留其他文件的差异入口', (layout) => {
+  it.each(['side', 'tab', 'narrow'] as const)('%s 布局保留其他文件的差异入口', (layout) => {
     expect(dockInLayout({
       mode: 'editor', layout, activePath: 'clean.ts', fileTotal: 2,
       diffTotal: 0, pendingRegions: [], staleRegions: [],
@@ -97,6 +100,7 @@ describe('dockInLayout', () => {
   ])('摘要尚未更新时仍保留待处理差异入口 %j', (pending) => {
     expect(dockInLayout({ mode: 'editor', fileTotal: 0, ...pending }, 'tab')).toBe(true)
     expect(dockInLayout({ mode: 'editor', layout: 'side', fileTotal: 0, ...pending }, 'side')).toBe(true)
+    expect(dockInLayout({ mode: 'editor', layout: 'narrow', fileTotal: 0, ...pending }, 'narrow')).toBe(true)
   })
   it('零数量和无效摘要不构成待处理差异', () => {
     expect(dockInLayout({

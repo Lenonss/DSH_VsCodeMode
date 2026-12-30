@@ -716,13 +716,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.64.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.64.1
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.64.0
+dsh plugin --profile web add dsh-vscode-mode@0.64.1
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.64.0/dsh-vscode-mode-0.64.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.64.1/dsh-vscode-mode-0.64.1.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1118,6 +1118,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.64.1 | 窄屏模式显示差异操作栏，修复窄屏下看不到 Keep/Undo 操作栏 |
 | v0.64.0 | 窄屏模式：主界面切换对话与插件；精简发布依赖与测试并行限制 |
 | v0.63.0 | 一键发布工具；修复 HTML 计划页「回复」被当批准与页面未打包先弹审批 |
 | v0.62.0 | Markdown 预览支持本地图片与高级语法：相对路径、绝对路径、带空格或中文名的本地图片按当前 Markdown 文件所在目录解析并通过同源 `api/file` 路由显示，点本地图片打开图片预览页签，外链图片新窗口打开；相对链接与行内代码里的文件路径按文档目录解析并保留 `#L24` / `:24` 行号跳转，外链新窗口打开；开头 YAML frontmatter 展示为可折叠字段表；官方原语已有的 GFM 表格、任务列表、删除线、脚注、KaTeX 公式、Shiki 代码高亮与 diff 围栏继续生效；新增 Mermaid 代码块渲染，按需懒加载 `client.mermaid.js`（约 2.6 MB），失败回退源码；原始 HTML 保持按文字显示。 |

@@ -13,7 +13,7 @@ export type DiffDockMode = 'chat' | 'editor' | 'editor-empty'
  */
 export interface DiffDockSnapshot {
   mode: DiffDockMode
-  layout?: 'side' | 'tab'
+  layout?: 'side' | 'tab' | 'narrow'
   [key: string]: unknown
 }
 
@@ -25,7 +25,7 @@ export interface DiffDockSnapshot {
  * @param layout 目标布局
  * @returns 是否显示差异栏
  */
-export function dockInLayout(snapshot: DiffDockSnapshot | null, layout: 'side' | 'tab'): boolean {
+export function dockInLayout(snapshot: DiffDockSnapshot | null, layout: 'side' | 'tab' | 'narrow'): boolean {
   if (!snapshot || (snapshot.layout ?? 'tab') !== layout) return false
   return Number(snapshot.fileTotal) > 0
     || Number(snapshot.allPendingCount) > 0

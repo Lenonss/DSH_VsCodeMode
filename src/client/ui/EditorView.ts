@@ -5860,8 +5860,10 @@ export function EditorView(props) {
       }, '添加配置…')
     : null
 
-  // 侧栏差异栏悬浮在编辑区底部；中央页签仍使用对话 dock。
-  const sideDock = !isUniverActive && dockInLayout(dockSnapshot, 'side')
+  // 侧栏/窄屏差异栏悬浮在编辑区底部；中央页签仍使用对话 dock。
+  const sideDock = !isUniverActive && (layout === 'narrow'
+    ? dockInLayout(dockSnapshot, 'narrow')
+    : dockInLayout(dockSnapshot, 'side'))
     ? React.createElement('div', {
         className: 'edrv-side-diff-dock edrv-diff-dock-shell',
         'data-edrv-diff-dock-shell': '1',
