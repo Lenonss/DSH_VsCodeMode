@@ -122,10 +122,11 @@ describe('buildPlanSrcDoc', () => {
     expect(once).toContain('type: "respond"')
     expect(once).toContain('edrv-plan-host')
     expect(once).toContain('hookSheet')
-    expect(once).toContain('回复并执行')
+    expect(once).not.toContain('回复并执行')
+    expect(once).toContain('计划不会执行')
     expect(once).toContain('reviewPending')
-    // 发送失败恢复按钮时也按是否仍待审批选择文案，不能硬写回「回复」。
-    expect(once).toMatch(/reply\.disabled = false\s+reply\.textContent = reviewPending \? "回复并执行" : "回复"/)
+    // 页面「回复」只交回修改意见，不把答复当成批准执行。
+    expect(once).toMatch(/reply\.disabled = false\s+reply\.textContent = "回复"/)
     // 心跳应答：父级 ping 过来时回 pong，看门狗据此判断页面是否还活着。
     expect(once).toContain('type: "pong"')
     // 宿主明暗跟随：父级发 theme，桥接只改根节点 data-theme，不重载页面。

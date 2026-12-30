@@ -716,13 +716,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.62.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.63.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.62.0
+dsh plugin --profile web add dsh-vscode-mode@0.63.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.62.0/dsh-vscode-mode-0.62.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.63.0/dsh-vscode-mode-0.63.0.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -889,6 +889,16 @@ npm pack              # 产物 tgz（含 lib/assets/src/cordis.patch.yml）
 
 `scripts/build.sh` 被 `dev_build_plugin` 等注入工具调用（本地标准构建）。
 `prepare` 脚本 = 构建，git 安装 / npm publish 都会自动执行。
+
+### 一键发布
+
+```bash
+npm run release -- --version 0.63.0 --summary "本次发布要点"
+```
+
+脚本会依次做发布前检查（分支、远端基线、tag 与 npm 版本占用）、同步 `package.json` 与 README 安装示例、顺序执行 `typecheck` / `test` / `build`、按白名单暂存改动并提交、推送 `main` 与 `v<版本>` 标签，随后监视 CI 与 Release 工作流，最后核对 npm 实包摘要、入口文件和 GitHub Release 资产。本地暂存白名单之外的未跟踪文件会被跳过并打印；需要纳入时用 `--include <路径>`。
+
+常用参数：`--dry-run` 只检查并打印将暂存的清单；`--no-watch` 推送后退出；`--verify-only --version <版本>` 只续验已有 tag，不重复推送或发布；`--no-push` 停在本地提交；`--skip-tests` 跳过测试门禁（仅调试用）。Release 的 Test 步骤失败且 Publish 未执行时，脚本最多自动重跑失败步骤 2 次；其它失败直接报告。发布只走 GitHub Actions 的 OIDC 流程，不在本地执行 `npm publish`。
 
 ### 开发形态（devForm）
 
@@ -1108,6 +1118,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.63.0 | 一键发布工具；修复 HTML 计划页「回复」被当批准与页面未打包先弹审批 |
 | v0.62.0 | Markdown 预览支持本地图片与高级语法：相对路径、绝对路径、带空格或中文名的本地图片按当前 Markdown 文件所在目录解析并通过同源 `api/file` 路由显示，点本地图片打开图片预览页签，外链图片新窗口打开；相对链接与行内代码里的文件路径按文档目录解析并保留 `#L24` / `:24` 行号跳转，外链新窗口打开；开头 YAML frontmatter 展示为可折叠字段表；官方原语已有的 GFM 表格、任务列表、删除线、脚注、KaTeX 公式、Shiki 代码高亮与 diff 围栏继续生效；新增 Mermaid 代码块渲染，按需懒加载 `client.mermaid.js`（约 2.6 MB），失败回退源码；原始 HTML 保持按文字显示。 |
 | v0.61.0 | HTML 计划模式新增分工要求与目标模式：每份 PlanSpec 计划必须填写 `assignments`（角色、任务、交付物），预计读取超过 10 个文件、大段文件/长日志/全仓检索/生成大文档、跨 2 个以上模块或超过 5 个文件、或包含 2 段以上可独立推进的工作时，规则要求拆分给子 Agent 并在执行时按分工委派；生成器把分工渲染进计划页与审批 Markdown。新增 `/html-plan-goal [off\|任务]` 命令，计划批准后自动创建 DSH 目标并开始目标续行，已有未完成目标先清掉再建；宿主没有目标服务时拒绝进入，创建失败会在工具结果中说明。底部栏 chip 在目标模式下显示「HTML 计划模式 · 目标」。 |
 | v0.60.0 | HTML 计划模式新增作者页打包失败自动修复：宿主把作者页源码与打包报错交给 DSH 辅助模型的「计划页修复」任务（`auxiliary-model-html-plan-repair`，可在「设置 → 模型 → 辅助模型」里选模型），默认开启、可在插件「AI 配置」页签关闭；最多修 2 次，候选页先在系统临时目录重新打包，通过后才把原页备份为 `plan.html.bak` 并写回，修复失败时计划页签自动改用标准页显示并保留「重试修复」按钮（手动重试只试一次，不受开关影响）。模型可顺带润色文案与排版，但须保留原有主张与决策。 |

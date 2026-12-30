@@ -862,6 +862,8 @@ description: dsh-vscode-mode 插件开发/发布强制经验集——发布必�
 
 ## 发布流程（必须照做，禁止偏离）
 
+> **一键发布工具（优先使用）**：仓库已提供 `npm run release -- --version X.Y.Z --summary "要点"`（实现在 `scripts/release.mjs`，单测 `tests/releaseScript.test.ts`）。它自动完成发布前检查（分支、暂存区、远端基线、本地/远端 tag、npm 版本占用）、同步 `package.json` 与 README 安装示例及带 `--summary` 的更新日志行、顺序跑 `typecheck`/`test`/`build`、按白名单暂存（已跟踪改动全收，未跟踪仅收 `src/ tests/ skills/ scripts/ locale/ assets/ unity/ .dsh/skills/ docs/release-<版本>.md` 与根配置文件，其余跳过并打印，需纳入用 `--include <文件>`）、提交 `release: vX.Y.Z <摘要>`、推送 `main` 与 `vX.Y.Z` 标签，再监视 CI/Release，最后校验 npm 元数据（gitHead/latest/SRI/shasum/入口）与 GitHub Release `.tgz` 资产 sha256。Release 失败时仅在 `Test` 步骤失败且 `Publish to npm` 未执行时自动 `gh run rerun --failed`，最多 2 次；其它失败直接停止。常用开关：`--dry-run`（只预检并打印待暂存清单，跳过 fetch/tag 占用阻断）、`--no-watch`、`--no-push`、`--skip-tests`（仅调试）、`--verify-only --version X.Y.Z [--no-watch]`（只按远端 tag 对应 SHA 续验，不推送不重发，适合中断恢复或核对已发布版本）。工具不替代本节的审批、GUI 缺口确认、发布记录与失败恢复判断；它也不会自动写 `docs/release-X.Y.Z.md` 或安装/重启 DSH。
+
 ### 发布前与推送
 
 1. **先审批、后写入/外部动作**：明确版本、具体文件清单、原有本地修改归属、验证范围、GUI缺口、恢复边界。发布不等于安装或部署，不能自动改profile/重启DSH。mtime与测试结果只辅助判断，不替代用户授权。

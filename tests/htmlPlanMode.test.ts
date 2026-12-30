@@ -3,9 +3,9 @@
  * @author ddj 2026年11月25号
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import {
   HTML_PLAN_MODE_INITIAL,
   createGoalOf,
@@ -18,6 +18,7 @@ import {
   type HtmlPlanModeState,
 } from '../src/htmlPlanMode.js'
 import { flushHtmlPlan, htmlPlanStateOf, setHtmlPlanActive } from '../src/htmlPlanState.js'
+import { generatePlanPage } from '../src/planGenerator.js'
 import { HTML_PLAN_COMMAND, HTML_PLAN_EXIT_TOOL } from '../src/shared/htmlPlanMode.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
@@ -427,12 +428,15 @@ describe('installHtmlPlanMode / setupHtmlPlanMode', () => {
   it('装配后的退出工具接入守卫：首次登记原页，原页还在时拒绝换新页', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'dsh-htmlplan-guard-work-'))
     try {
-      const pageFile = join(workspace, 'plans', 'demo', 'plan.html')
-      mkdirSync(dirname(pageFile), { recursive: true })
-      writeFileSync(pageFile, '<doc-plan></doc-plan>', 'utf8')
-      const otherFile = join(workspace, 'plans', 'demo-v2', 'plan.html')
-      mkdirSync(dirname(otherFile), { recursive: true })
-      writeFileSync(otherFile, '<doc-plan></doc-plan>', 'utf8')
+      const specOf = (title: string): Record<string, unknown> => ({
+        version: 1,
+        title,
+        gains: ['得到结果。'],
+        assignments: [{ role: '主 Agent', task: '做这件事。', deliverable: '一份计划页。' }],
+        claims: [{ claim: '做一件事。', blocks: [{ type: 'paragraph', text: '内容。' }] }],
+      })
+      await generatePlanPage({ cwd: workspace, slug: 'demo', spec: specOf('第一版') })
+      await generatePlanPage({ cwd: workspace, slug: 'demo-v2', spec: specOf('第二版') })
 
       let asked = 0
       const fake = fakeCtx({
@@ -540,6 +544,48 @@ describe('html-plan-goal 目标模式', () => {
       .resolves.toEqual({ approved: true, exited: true, goalCreated: true })
     expect(objectives[0]).toContain('plans/demo/plan.html')
     expect(approvedPage).toBe('plans/demo/plan.html')
+  })
+
+  it('目标模式下用户选择继续规划时不退出、不创建目标', async () => {
+    let exited = 0
+    let created = 0
+    const execute = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => ({ answers: [{ id: 'plan-review', selected: ['Keep planning'], custom: '还要加 Mermaid' }] }) }),
+      exitMode: async () => { exited += 1; return { ok: true } },
+      goalOf: () => true,
+      createGoal: () => { created += 1; return { ok: true } },
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    await expect(execute({ plan: OK_PLAN }, { agent: { session: {} } })).rejects.toThrow('继续规划')
+    expect(exited).toBe(0)
+    expect(created).toBe(0)
+  })
+
+  it('计划页没打包成功时不弹审批卡片', async () => {
+    let asked = 0
+    const execute = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { asked += 1; return { answers: [] } } }),
+      exitMode: async () => ({ ok: true }),
+      readyPage: async () => { throw new Error('计划页还没有打包完成：缺少运行时') },
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    await expect(execute({ plan: OK_PLAN + '\n\nHTML 计划页：plans/demo/plan.html' }, { agent: { session: {} } }))
+      .rejects.toThrow('打包')
+    expect(asked).toBe(0)
+  })
+
+  it('审批前先校验计划页能打包', async () => {
+    const order: string[] = []
+    const execute = exitHtmlPlanToolOptions({
+      activeOf: () => true,
+      questions: () => ({ ask: async () => { order.push('ask'); return { answers: [{ id: 'plan-review', selected: ['Approve'] }] } } }),
+      exitMode: async () => ({ ok: true }),
+      guardPage: () => { order.push('guard') },
+      readyPage: async () => { order.push('pack') },
+    }).execute as (args: { plan?: unknown }, exec: Record<string, unknown>) => Promise<Record<string, unknown>>
+    await expect(execute({ plan: OK_PLAN + '\n\nHTML 计划页：plans/demo/plan.html' }, { agent: { session: {} } }))
+      .resolves.toEqual({ approved: true, exited: true })
+    expect(order).toEqual(['guard', 'pack', 'ask'])
   })
 
   it('普通模式不创建目标；目标创建失败给出 goalError', async () => {

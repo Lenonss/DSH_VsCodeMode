@@ -224,7 +224,7 @@ export function subscribePlanFaces(sessionId: string, listener: () => void): () 
     }
   }
   // 计划审批只在 sessionStatus.pendingInteraction 里出现、不进 userQuestions 投影：
-  // 不订阅这张状态表，计划页停留期间新到的审批不会刷新「回复 / 回复并执行」。
+  // 不订阅这张状态表，计划页停留期间新到的审批不会刷新「回复」的提示。
   const status = statusServiceOf(host.ctx)
   if (typeof status?.subscribe === 'function') {
     try {
@@ -504,10 +504,11 @@ export async function setHtmlPlanMode(sessionId: string, enabled: boolean): Prom
 }
 
 /**
- * 把手填正文交给 agent，并同时结算官方审批（页面「回复」/「回复并执行」）。
+ * 把手填正文交给 agent：页面「回复」只作为修改意见，不批准执行。
  *
- * 有待审批卡片时：先把正文 steer 进当前回合，再结算审批（approve=true 选批准标签，
- * false 选「继续规划」）。宿主在审批一结算就把工具结果交给模型并开始下一步，
+ * 有待审批卡片时：先把正文 steer 进当前回合，再结算审批为「继续规划」；只有调用方
+ * 明确传 approve=true（页签的「同意执行」）才会选批准标签，计划页的「回复」默认不批准。
+ * 宿主在审批一结算就把工具结果交给模型并开始下一步，
  * 所以顺序不能反——反过来时答复只能排到下一回合，表现为「agent 先执行，答复晚一步才送到」。
  * steer 失败就不动审批（保持可重试），避免出现「批了但答复没送到」的半截状态。
  * @author ddj 2026年11月21号
@@ -515,10 +516,10 @@ export async function setHtmlPlanMode(sessionId: string, enabled: boolean): Prom
  * @author ddj 2026年12月2号（没有审批卡片时只发消息，不再顺手退出 HTML 计划模式）
  * @param sessionId 会话 id
  * @param text 答复 / 指令 markdown
- * @param approve true 结算为「同意执行」，false 结算为「继续规划」；没有待审批时只发消息
+ * @param approve 默认 false 结算为「继续规划」；只有明确传 true 才结算为「同意执行」
  * @returns 动作结果（失败带原因，正文不丢）
  */
-export async function submitPlanResponse(sessionId: string, text: string, approve = true): Promise<PlanActionResult> {
+export async function submitPlanResponse(sessionId: string, text: string, approve = false): Promise<PlanActionResult> {
   if (!host) return fail('计划动作桥未就绪')
   if (!sessionId) return fail('当前没有活动会话')
   const body = String(text ?? '').trim()

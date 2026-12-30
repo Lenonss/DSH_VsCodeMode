@@ -476,7 +476,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   /** 页面「回复」按钮回传的最新处理函数（事件监听只注册一次，经 ref 读最新闭包）。 */
   const respondRef = React.useRef<((text: string) => void) | null>(null)
   respondRef.current = (text: string) => { void sendResponse(text) }
-  /** 是否有待审批：页面据此把「回复」标成「回复并执行」。 */
+  /** 是否有待审批：页面据此提示「回复」只交回修改意见，不会执行计划。 */
   const reviewRef = React.useRef(false)
   reviewRef.current = review !== null
 
@@ -615,12 +615,13 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
 
   /**
    * 把页面答复直接发给 agent：成功清空并回传成功，失败回传原因且保留文本。
-   * 有待审批时答复会先送进 agent 当前回合、再结算批准，两者落在同一次请求里；
-   * 没有待审批时只发消息——「回复」不是「同意执行」，不能把计划模式顺手关掉。
+   * 有待审批时答复会先送进 agent 当前回合、再结算为「继续规划」，两者落在同一次请求里；
+   * 「回复」只交回修改意见，不批准执行，也不能把计划模式顺手关掉。
    * @author ddj 2026年11月21号
    * @author ddj 2026年11月24号（文案改为「答复与批准同一步送达」）
    * @author ddj 2026年12月2号（没有审批卡片时按普通消息发送，approve 传 false）
    * @author ddj 2026年12月15号（超时或异常也恢复忙态，无响应时自动刷新计划页）
+   * @author ddj 2026年12月30号（页面「回复」固定按继续规划交回，不再当成批准）
    * @param text 答复 markdown
    */
   async function sendResponse(text: string): Promise<void> {
@@ -637,7 +638,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     try {
       // 宿主不确认时不无限占用忙态：页面按钮也会同时超时恢复。
       result = await raceAction(
-        submitPlanResponse(sessionId, body, hadReview),
+        submitPlanResponse(sessionId, body, false),
         '发送超时：宿主 20 秒内没有确认（答复可能已送达，先刷新页签再操作）',
       )
     } finally {
@@ -645,7 +646,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     }
     void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: done ok=' + String(result.ok) + (result.ok ? '' : ' err=' + String(result.error ?? '')) }).catch(() => undefined)
     setNotice(result.ok
-      ? (result.notice ?? (hadReview ? '答复已随批准送进当前回合，agent 会带着答复开始执行' : '已回复并发送给 agent'))
+      ? (result.notice ?? (hadReview ? '修改意见已送进当前回合，计划保持待审批、不会执行' : '已回复并发送给 agent'))
       : String(result.error ?? '发送失败'))
     try {
       frameRef.current?.contentWindow?.postMessage({

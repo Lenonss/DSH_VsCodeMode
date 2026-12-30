@@ -324,7 +324,7 @@ describe('submitPlanResponse（一键回复）', () => {
     dispose()
   })
 
-  it('待审批：先把答复 steer 进当前回合，再「同意执行」', async () => {
+  it('待审批：先把答复 steer 进当前回合，再「继续规划」（不批准执行）', async () => {
     const { ctx, calls } = fakeCtx({ questions: REVIEW })
     const answersAtSteer: number[] = []
     const steeredAt: string[] = []
@@ -338,7 +338,7 @@ describe('submitPlanResponse（一键回复）', () => {
     // steer 必须发生在结算审批之前：反过来时 agent 已开始下一步，答复只能落到下一回合。
     expect(answersAtSteer).toEqual([0])
     expect(calls.answer).toHaveLength(1)
-    expect((calls.answer[0][2] as { answers: Array<{ selected: string[] }> }).answers[0].selected).toEqual(['Approve'])
+    expect((calls.answer[0][2] as { answers: Array<{ selected: string[] }> }).answers[0].selected).toEqual(['Keep planning'])
     dispose()
   })
 
@@ -358,7 +358,7 @@ describe('submitPlanResponse（一键回复）', () => {
     dispose()
   })
 
-  it('批准失败时报明「答复已送达」，重试不重复送答复', async () => {
+  it('「继续规划」结算失败时报明「答复已送达」，重试不重复送答复', async () => {
     let steers = 0
     const { ctx } = fakeCtx({ questions: REVIEW, answerResult: { ok: false, error: { message: 'gone' } } })
     const dispose = installHtmlPlanActions(ctx, {
@@ -416,14 +416,14 @@ describe('submitPlanResponse（一键回复）', () => {
     dispose()
   })
 
-  it('在线卡片 + 回复：先 steer 答复再同意执行；steer 失败则不批', async () => {
+  it('在线卡片 + 回复：先 steer 答复再继续规划；steer 失败则不结算', async () => {
     const answers: unknown[] = []
     const sequence: string[] = []
     const pending = livePending(answers)
     const first = fakeCtx({
       uiSession: {
         sessionStatus: {
-          getSnapshot: () => new Map([['s1', { pendingInteraction: { ...pending, answer: async (value: unknown) => { sequence.push('approve'); answers.push(value) } } }]]),
+          getSnapshot: () => new Map([['s1', { pendingInteraction: { ...pending, answer: async (value: unknown) => { sequence.push('answer'); answers.push(value) } } }]]),
         },
       },
     })
@@ -433,13 +433,14 @@ describe('submitPlanResponse（一键回复）', () => {
       sendTask: async () => { sequence.push('send'); return { status: 'accepted' } },
     })
     expect(await submitPlanResponse('s1', '答复丁')).toEqual({ ok: true })
-    expect(sequence).toEqual(['steer', 'approve'])
+    expect(sequence).toEqual(['steer', 'answer'])
+    expect(answers).toEqual([{ answers: [{ id: 'plan-review', selected: ['Keep planning'] }] }])
     dispose()
 
     const failing = fakeCtx({
       uiSession: {
         sessionStatus: {
-          getSnapshot: () => new Map([['s1', { pendingInteraction: { ...pending, answer: async () => { sequence.push('approve') } } }]]),
+          getSnapshot: () => new Map([['s1', { pendingInteraction: { ...pending, answer: async () => { sequence.push('answer') } } }]]),
         },
       },
     })
@@ -450,7 +451,7 @@ describe('submitPlanResponse（一键回复）', () => {
     })
     const result = await submitPlanResponse('s1', '答复戊')
     expect(result.ok).toBe(false)
-    expect(sequence).toEqual(['steer', 'approve'])
+    expect(sequence).toEqual(['steer', 'answer'])
     d2()
   })
 })

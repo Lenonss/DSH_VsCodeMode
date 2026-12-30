@@ -24,6 +24,7 @@ import { htmlPlanPolicyText, htmlPlanStatusText } from './htmlPlanGuidance.js'
 import { htmlPlanStateOf, loadHtmlPlanState, sessionIdOf, setHtmlPlanActive, setHtmlPlanApproved } from './htmlPlanState.js'
 import { HTML_PLAN_COMMANDS, HTML_PLAN_EXIT_TOOL, HTML_PLAN_GOAL_COMMAND, HTML_PLAN_MODE_KEY, HTML_PLAN_OFF_LINE, planPagePathOf } from './shared/htmlPlanMode.js'
 import { claimPlanPage } from './htmlPlanPageGuard.js'
+import { packPlanPage } from './planPagePack.js'
 import { generateSubmission } from './planGenerator.js'
 import { hasGainsSection } from './planAutoPage.js'
 import { cwdOfSession, type Ctx } from './store.js'
@@ -248,6 +249,8 @@ export interface ExitHtmlPlanToolDeps {
   exitMode: (agent: unknown, signal?: AbortSignal) => Promise<{ ok: boolean; error?: string }>
   /** 原计划文件守卫：校验并登记本次提交的页面；缺省时不校验（纯单测）。 */
   guardPage?: (session: unknown, plan: string) => Promise<void> | void
+  /** 审批前确认计划页已经能完整打包：失败时抛错，不弹出确认卡片。 */
+  readyPage?: (session: unknown, plan: string) => Promise<void> | void
   /** Structured PlanSpec submission: generate the page and derived Markdown before review. */
   generateSpec?: (session: unknown, spec: unknown, slug: unknown) => Promise<{ ok: boolean; plan?: string; error?: string }>
   /** 当前会话是否目标模式（批准后建目标）；缺省视为否。 */
@@ -416,6 +419,7 @@ export function exitHtmlPlanToolOptions(deps: ExitHtmlPlanToolDeps) {
       throw new Error('当前宿主没有用户问答通道；请用 /html-plan off 离开模式')
     }
     if (typeof deps.guardPage === 'function') await deps.guardPage(session, plan)
+    if (typeof deps.readyPage === 'function') await deps.readyPage(session, plan)
 
     let answer: { answers?: ReviewItem[] }
     try {
@@ -701,6 +705,16 @@ export async function setupHtmlPlanMode(ctx: unknown, options: HtmlPlanModeOptio
           const cwd = cwdOfSession(ctx as Ctx, session as never)
           if (!cwd) return
           await claimPlanPage(cwd, sessionIdOf(session), plan)
+        },
+        readyPage: async (session, plan) => {
+          const cwd = cwdOfSession(ctx as Ctx, session as never)
+          const page = planPagePathOf(plan)
+          if (!cwd || !page) return
+          try {
+            await packPlanPage(cwd, page)
+          } catch (error) {
+            throw new Error('计划页还没有打包完成，已拒绝弹出计划确认：' + messageOf(error) + '。请先修好计划页，再重新提交')
+          }
         },
         generateSpec: async (session, spec, slug) => {
           const cwd = cwdOfSession(ctx as Ctx, session as never) as string | undefined
