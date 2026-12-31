@@ -114,6 +114,17 @@ function tabButton(tree: any, label: string): any {
   return find(tree, (node) => node.type === 'button'
     && [node.props?.children].flat(Infinity).some((child: any) => child?.props?.children === label))
 }
+/**
+ * 二级工具栏已抽成 SettingsSubTabs，测试里手动把它渲染出来再查 tablist 与面板。
+ * @author ddj 2026年12月31号
+ * @param element 二级页签容器元素
+ * @returns 渲染后的二级页签树
+ */
+function renderSubTabs(element: any) {
+  const host = find(element, (node) => node.type?.name === 'SettingsSubTabs')
+  expect(host).toBeTruthy()
+  return render(host.type, host.props)
+}
 /** @author ddj 2026年10月08号 @returns Settled immediate promise reactions. */
 async function settle() { await vi.advanceTimersByTimeAsync(0) }
 
@@ -149,16 +160,16 @@ describe('设置页骨架', () => {
     tree = render(McpSettings)
     const agent = find(tree, (node) => node.type?.name === 'AgentSettings')
     expect(agent).toBeTruthy()
-    let agentTree = render(agent.type, agent.props)
+    let agentTree = renderSubTabs(render(agent.type, agent.props))
     expect(find(agentTree, (node) => node.props?.role === 'tablist')).toBeTruthy()
     for (const label of ['MCP', '规则', 'AI 配置']) expect(tabButton(agentTree, label)).toBeTruthy()
 
     tabButton(agentTree, '规则').props.onClick()
-    agentTree = render(agent.type, agent.props)
+    agentTree = renderSubTabs(render(agent.type, agent.props))
     expect(find(agentTree, (node) => node.type?.name === 'RuleLibrary')).toBeTruthy()
 
     tabButton(agentTree, 'AI 配置').props.onClick()
-    agentTree = render(agent.type, agent.props)
+    agentTree = renderSubTabs(render(agent.type, agent.props))
     expect(find(agentTree, (node) => node.type?.name === 'AiSettings')).toBeTruthy()
 
     let shell = render(McpSettings)
@@ -168,10 +179,35 @@ describe('设置页骨架', () => {
     expect(find(shell, (node) => node.type?.name === 'AiSettings')).toBeUndefined()
   })
 
-  it('思考强度并进通用页签，且不再单立设置段', () => {
+  it('集成页用二级工具栏区分系统集成、SVN 与安装更新', () => {
+    let tree = render(McpSettings)
+    tabButton(tree, '集成').props.onClick()
+    tree = render(McpSettings)
+    const integration = find(tree, (node) => node.type?.name === 'IntegrationTabs')
+    expect(integration).toBeTruthy()
+    let subTree = renderSubTabs(render(integration.type, integration.props))
+    expect(find(subTree, (node) => node.props?.role === 'tablist')).toBeTruthy()
+    for (const label of ['系统集成', 'SVN', '安装与更新']) expect(tabButton(subTree, label)).toBeTruthy()
+    expect(find(subTree, (node) => node.type?.name === 'IntegrationSettings')).toBeTruthy()
+
+    tabButton(subTree, 'SVN').props.onClick()
+    subTree = renderSubTabs(render(integration.type, integration.props))
+    expect(find(subTree, (node) => node.type?.name === 'SvnSettingsSection')).toBeTruthy()
+    expect(find(subTree, (node) => node.type?.name === 'IntegrationSettings')).toBeUndefined()
+
+    tabButton(subTree, '安装与更新').props.onClick()
+    subTree = renderSubTabs(render(integration.type, integration.props))
+    const install = find(subTree, (node) => node.type?.name === 'GeneralSettings')
+    expect(install).toBeTruthy()
+    expect(install.props.groups).toEqual(['install'])
+  })
+
+  it('思考强度并进通用页签，且不再出现新对话默认模式', () => {
     const tree = render(McpSettings)
     expect(find(tree, (node: any) => node.props?.title === '思考强度')).toBeTruthy()
     expect(find(tree, (node: any) => node.type?.name === 'ThinkingLevelSettings')).toBeTruthy()
+    expect(find(tree, (node: any) => node.type?.name === 'ModeSettings')).toBeUndefined()
+    expect(JSON.stringify(tree)).not.toContain('新对话')
     expect(readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8')).not.toContain('dsh-think')
   })
 })
@@ -209,7 +245,7 @@ describe('MCP 页签交给官方连接器', () => {
     const selected = render(McpSettings, props)
     const agent = find(selected, (node) => node.type?.name === 'AgentSettings')
     expect(agent).toBeTruthy()
-    return render(agent.type, agent.props)
+    return renderSubTabs(render(agent.type, agent.props))
   }
 
   it('MCP 页签渲染官方映射面板，不出现插件自己的管理子页签', async () => {

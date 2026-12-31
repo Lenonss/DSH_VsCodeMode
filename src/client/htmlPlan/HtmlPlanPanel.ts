@@ -488,8 +488,8 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   }, [refresh])
 
   /** 页面「回复」按钮回传的最新处理函数（事件监听只注册一次，经 ref 读最新闭包）。 */
-  const respondRef = React.useRef<((text: string) => void) | null>(null)
-  respondRef.current = (text: string) => { void sendResponse(text) }
+  const respondRef = React.useRef<((text: string, approve: boolean) => void) | null>(null)
+  respondRef.current = (text: string, approve: boolean) => { void sendResponse(text, approve) }
   /** 是否有待审批：页面据此提示「回复」只交回修改意见，不会执行计划。 */
   const reviewRef = React.useRef(false)
   reviewRef.current = review !== null
@@ -574,7 +574,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       const data = event.data
       if (!data || data.source !== 'edrv-htmlplan') return
       if (data.type === 'copy' && typeof data.text === 'string') setCopied(data.text)
-      if (data.type === 'respond' && typeof data.text === 'string') respondRef.current?.(data.text)
+      if (data.type === 'respond' && typeof data.text === 'string') respondRef.current?.(data.text, data.approve === true)
       if (data.type === 'answers' && data.answers && typeof data.answers === 'object') {
         rememberAnswers(pageKeyRef.current, data.answers)
         return
@@ -694,8 +694,9 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
    * @author ddj 2026年12月15号（超时或异常也恢复忙态，无响应时自动刷新计划页）
    * @author ddj 2026年12月30号（页面「回复」固定按继续规划交回，不再当成批准）
    * @param text 答复 markdown
+   * @param approve 页面「回复并执行」为 true：按选择直接批准执行
    */
-  async function sendResponse(text: string): Promise<void> {
+  async function sendResponse(text: string, approve = false): Promise<void> {
     if (busy) {
       setNotice('上一步操作还没返回，请稍候；持续无响应会自动刷新计划页')
       return
@@ -709,7 +710,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     try {
       // 宿主不确认时不无限占用忙态：页面按钮也会同时超时恢复。
       result = await raceAction(
-        submitPlanResponse(sessionId, body, false),
+        submitPlanResponse(sessionId, body, approve),
         '发送超时：宿主 20 秒内没有确认（答复可能已送达，先刷新页签再操作）',
       )
     } finally {
@@ -717,7 +718,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     }
     void rpc('edrv.debug', { sessionId, level: 'debug', text: 'html-plan respond: done ok=' + String(result.ok) + (result.ok ? '' : ' err=' + String(result.error ?? '')) }).catch(() => undefined)
     setNotice(result.ok
-      ? (result.notice ?? (hadReview ? '修改意见已送进当前回合，计划保持待审批、不会执行' : '已回复并发送给 agent'))
+      ? (result.notice ?? (approve ? '已同意执行，页面选择已随批准送进当前回合' : hadReview ? '修改意见已送进当前回合，计划保持待审批、不会执行' : '已回复并发送给 agent'))
       : String(result.error ?? '发送失败'))
     try {
       frameRef.current?.contentWindow?.postMessage({

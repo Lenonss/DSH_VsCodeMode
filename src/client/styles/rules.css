@@ -1,25 +1,25 @@
-/* dsh-vscode-mode — 中央规则库与 Agent 配置页共用样式。
+/* dsh-vscode-mode — 中央规则库、Agent 配置与集成页共用样式。
    只读 DSH 主题变量：设置页、窄侧边栏、亮暗主题共用同一份规则。 */
 
-.vsm-mcp-page.is-agent{max-width:1080px}
+.vsm-mcp-page.has-subtabs{max-width:1080px}
 /* 一级页签底部 18px + 父级 gap 20px 原为 38px；上提 19px 后两层工具栏间距约 19px。 */
-.vsm-mcp-page.is-agent .vsm-settings-content{margin-top:-19px}
+.vsm-mcp-page.has-subtabs .vsm-settings-content{margin-top:-19px}
 .vsm-mcp-page .vsm-mcp-tabs button{padding:0 3px;gap:4px}
 .vsm-mcp-page .vsm-mcp-tabs button svg{width:12px;height:12px}
 
-/* Agent 配置二级工具栏 */
-.vsm-agent{display:flex;flex-direction:column;gap:14px;min-width:0}
-.vsm-agent-toolbar-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;min-width:0}
-.vsm-agent-toolbar{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--dsw-alias-border-l1,#e6e8ec);border-radius:11px;background:var(--dsw-alias-bg-mask-1,#f2f3f6);min-width:0}
-.vsm-agent-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6875);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .16s,color .16s,box-shadow .16s}
-.vsm-agent-tab svg{flex:0 0 auto;opacity:.82}
-.vsm-agent-tab:hover{color:var(--dsw-alias-label-primary,#20242c);background:var(--dsw-alias-interactive-bg-hover,rgba(109,85,255,.06))}
-.vsm-agent-tab.active{color:var(--dsw-alias-label-primary,#20242c);font-weight:600;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--dsw-alias-border-l1,#e6e8ec)}
-.vsm-agent-tab.active svg{color:var(--dsw-alias-brand-primary,#6d55ff);opacity:1}
-.vsm-agent-tab:focus-visible,.vsm-rule-btn:focus-visible,.vsm-rule-textbtn:focus-visible,.vsm-rules-iconbtn:focus-visible,.vsm-rule-row-main:focus-visible,.vsm-rule-switch:focus-visible,.vsm-rule-type-option:focus-visible,.vsm-rule-scope-card:focus-visible,.vsm-rule-danger:focus-visible,.vsm-rules-back:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6d55ff);outline-offset:2px}
-.vsm-agent-toolbar-hint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary,#8a93a0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%;min-width:0}
-.vsm-agent-panel{min-width:0}
-.vsm-agent-panel:focus{outline:none}
+/* 设置页二级工具栏（Agent 配置与集成共用） */
+.vsm-subtabs{display:flex;flex-direction:column;gap:14px;min-width:0}
+.vsm-subtabs-toolbar-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;min-width:0}
+.vsm-subtabs-toolbar{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--dsw-alias-border-l1,#e6e8ec);border-radius:11px;background:var(--dsw-alias-bg-mask-1,#f2f3f6);min-width:0}
+.vsm-subtabs-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6875);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .16s,color .16s,box-shadow .16s}
+.vsm-subtabs-tab svg{flex:0 0 auto;opacity:.82}
+.vsm-subtabs-tab:hover{color:var(--dsw-alias-label-primary,#20242c);background:var(--dsw-alias-interactive-bg-hover,rgba(109,85,255,.06))}
+.vsm-subtabs-tab.active{color:var(--dsw-alias-label-primary,#20242c);font-weight:600;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--dsw-alias-border-l1,#e6e8ec)}
+.vsm-subtabs-tab.active svg{color:var(--dsw-alias-brand-primary,#6d55ff);opacity:1}
+.vsm-subtabs-tab:focus-visible,.vsm-rule-btn:focus-visible,.vsm-rule-textbtn:focus-visible,.vsm-rules-iconbtn:focus-visible,.vsm-rule-row-main:focus-visible,.vsm-rule-switch:focus-visible,.vsm-rule-type-option:focus-visible,.vsm-rule-scope-card:focus-visible,.vsm-rule-danger:focus-visible,.vsm-rules-back:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6d55ff);outline-offset:2px}
+.vsm-subtabs-toolbar-hint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary,#8a93a0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%;min-width:0}
+.vsm-subtabs-panel{min-width:0}
+.vsm-subtabs-panel:focus{outline:none}
 .vsm-agent-ai{min-width:0;padding-top:2px}
 
 /* 规则库根与设置页介绍 */
@@ -256,12 +256,12 @@
   .vsm-rules-store-chip{margin-top:0}
 }
 @container (max-width:640px){
-  .vsm-agent-toolbar-hint{display:none}
-  .vsm-agent-toolbar-wrap{justify-content:flex-start}
+  .vsm-subtabs-toolbar-hint{display:none}
+  .vsm-subtabs-toolbar-wrap{justify-content:flex-start}
 }
 @media (hover:none){
   .vsm-rule-row-action{opacity:1;transform:none;pointer-events:auto}
 }
 @media (prefers-reduced-motion:reduce){
-  .vsm-rules *,.vsm-agent-toolbar *{transition:none!important;animation:none!important}
+  .vsm-rules *,.vsm-subtabs-toolbar *{transition:none!important;animation:none!important}
 }

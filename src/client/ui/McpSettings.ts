@@ -3,6 +3,7 @@
  * dsh-vscode-mode client — VSCodeMode 设置区：通用 / 编辑器 / 集成 / Agent 配置 / 语言服务 / 诊断。
  * （快捷键统一由 DSH 官方快捷键机制管理：通用页只提供「打开官方快捷键配置」跳转入口。）
  * 「Agent 配置」内置 MCP / 规则 / AI 配置二级工具栏；MCP 只渲染官方连接器映射。
+ * 「集成」内置系统集成 / SVN / 安装与更新二级工具栏，与 Agent 配置共用 SettingsSubTabs。
  * 作者 ddj 2026年08月22号 / 2026年08月26号 / 2026年08月27号 / 2026年11月30号 / 2026年12月18号
  */
 import React from 'react'
@@ -20,7 +21,7 @@ import { DEFAULT_NATIVE_CSV, cleanNativeCsv } from '../../shared/nativeOpen.js'
 import { LspSettings } from './LspSettings.js'
 import { PerfSettings } from './PerfSettings.js'
 import { IntegrationSettings } from './IntegrationSettings.js'
-import { ModeSettings } from './ModeSettings.js'
+import { IntegrationTabs } from './IntegrationTabs.js'
 import { ThinkingLevelSettings } from './ThinkingLevelSettings.js'
 import { IconTabGeneral, IconTabEditor, IconTabIntegration, IconTabMcp, IconTabLanguage, IconTabDiag } from './icons.js'
 import { UniverCacheSettings } from '../univer/UniverCacheSettings.js'
@@ -476,7 +477,7 @@ function SvnSettingsSection() {
   )
 }
 
-/** @public @author ddj 2026年10月08号 / 2026年11月30号 / 2026年12月18号 @param props Settings integrations. @returns 设置页六个页签；Agent 配置内分 MCP、规则与 AI 配置。 */
+/** @public @author ddj 2026年10月08号 / 2026年11月30号 / 2026年12月18号 / 2026年12月31号 @param props Settings integrations. @returns 设置页六个页签；集成分系统集成、SVN 与安装更新，Agent 配置分 MCP、规则、Skill 与 AI 配置。 */
 export function McpSettings(props) {
   const openerRegistry = props?.openerRegistry ?? { list: () => [] }
   const getShortcuts = props?.getShortcuts ?? (() => null)
@@ -490,15 +491,17 @@ export function McpSettings(props) {
   const [tab, setTab] = React.useState('general')
   let body
   if (tab === 'general') body = React.createElement(React.Fragment, null,
-    React.createElement(SettingGroup, { title: '新对话', description: '新开的对话默认用哪种模式。' },
-      React.createElement(ModeSettings, null)),
     React.createElement(SettingGroup, {
       title: '思考强度',
       description: '按新消息定下限、每步工具形态做微调，只使用低/中/高三档；配置即时生效，不用重启。',
     }, React.createElement(ThinkingLevelSettings, null)),
     React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['fileopen', 'shortcuts'] }))
   else if (tab === 'editor') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['editor', 'native', 'interaction', 'capture'] })
-  else if (tab === 'integrations') body = React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install', 'svn', 'integration'] })
+  else if (tab === 'integrations') body = React.createElement(IntegrationTabs, {
+    system: React.createElement(IntegrationSettings, null),
+    svn: React.createElement(SvnSettingsSection, null),
+    install: React.createElement(GeneralSettings, { registry: openerRegistry, getShortcuts, groups: ['install'] }),
+  })
   else if (tab === 'agent') body = React.createElement(AgentSettings, {
     mcp: officialBody(props, official),
     currentWorkspacePath: props?.getCurrentWorkspacePath?.() ?? null,
@@ -507,7 +510,7 @@ export function McpSettings(props) {
   else body = React.createElement(React.Fragment, null,
     React.createElement(PerfSettings, null),
     React.createElement(UniverCacheSettings, { getSession: props?.getMcpSession ?? (() => undefined) }))
-  return React.createElement('section', { className: 'vsm-mcp-page' + (tab === 'agent' ? ' is-agent' : '') },
+  return React.createElement('section', { className: 'vsm-mcp-page' + (tab === 'agent' || tab === 'integrations' ? ' has-subtabs' : '') },
     React.createElement('header', { className: 'vsm-mcp-header' }, React.createElement('div', null, React.createElement('h2', null, 'VSCodeMode'), React.createElement('p', null, '编辑器偏好、Agent 能力与系统集成。'))),
     React.createElement('nav', { className: 'vsm-mcp-tabs', 'aria-label': 'VSCodeMode 设置分类' },
       SETTINGS_TABS.map((item) => React.createElement('button', {
