@@ -15,6 +15,16 @@ const RUNTIME = join(ROOT, 'skills/dsh-vscodemode-html-plan/runtime')
 const JS = readFileSync(join(RUNTIME, 'htmlplan.js'), 'utf8')
 const CSS = readFileSync(join(RUNTIME, 'htmlplan.css'), 'utf8')
 
+describe('计划页选择回传与恢复契约', () => {
+  it('运行时暴露答复查询与选择恢复，表单变化会回传选择', () => {
+    expect(JS).toContain('window.__htmlplan')
+    expect(JS).toContain('function restoreAnswers')
+    expect(JS).toContain('function applyRestored')
+    expect(JS).toContain("type: 'answers'")
+    expect(JS).toContain('save(); notifyHostAnswers(); }')
+  })
+})
+
 describe('doc-flow 交互契约', () => {
   it('每条边带 from/to，点选时才能找邻接', () => {
     expect(JS).toContain("'data-from': e.from")

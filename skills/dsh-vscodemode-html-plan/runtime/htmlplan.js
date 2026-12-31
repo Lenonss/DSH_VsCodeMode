@@ -448,6 +448,18 @@ if (S.loaded?.strikes) S.strikes = S.loaded.strikes;
 if (S.loaded?.seen) S.seen = S.loaded.seen;
 let saveT; function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ answers: readAnswers(), comments: S.comments, drafts: S.drafts, strikes: S.strikes, seen: S.seen })); } catch {} }, 250); refreshChrome(); }
 
+/** 是否已完成首屏初始化（恢复选择必须等默认值快照之后）。 */
+let booted = false;
+/** 宿主在初始化前发来的待恢复选择。 */
+let pendingRestore = null;
+/** 把当前选择回传给宿主（计划签记住它，页面重建后回填）。 */
+function notifyHostAnswers() {
+  try {
+    if (!window.parent || window.parent === window) return;
+    window.parent.postMessage({ source: 'edrv-htmlplan', type: 'answers', answers: readAnswers() }, '*');
+  } catch (error) { /* 父级不可达 */ }
+}
+
 /* ── section context for labels ── */
 function sectionOf(el) { let n = el; while (n && n !== document.body) { let p = n; while (p) { if (p.matches?.('h2[data-sec]')) return p; let s = p.previousElementSibling; while (s) { if (s.matches('h2[data-sec]')) return s; const inner = s.querySelectorAll?.('h2[data-sec]'); if (inner?.length) return inner[inner.length - 1]; s = s.previousElementSibling; } p = null; } n = n.parentElement; } return null; }
 const claimRef = (c) => `${c.dataset.no || c.getAttribute('aux') || ''} ${words(c.dataset.claim || '', 7)}`.trim();
@@ -522,6 +534,41 @@ function writeAnswers(ans) {
     else if (c.type === 'checkbox') c.checked = Array.isArray(v) ? v.includes(c.value) : !!v;
     else c.value = v ?? '';
   });
+}
+
+/** 按控件名把宿主记住的选择写回页面；认不出的选项值保持默认。 */
+function applyRestored(ans) {
+  if (!ans || typeof ans !== 'object') return;
+  controls().forEach((c) => {
+    if (c.matches('ol.rank')) { const order = ans[c.dataset.name]; if (Array.isArray(order)) { const lis = $$(':scope > li', c); order.forEach((v) => { const li = lis.find((l) => (l.dataset.value || l.textContent.trim()) === v); if (li) c.append(li); }); } return; }
+    if (!(c.name in ans)) return;
+    const v = ans[c.name];
+    if (c.type === 'radio') {
+      if (v == null) return;
+      const has = $$(`doc-ask input[type=radio][name="${CSS.escape(c.name)}"]`).some((x) => x.value === String(v));
+      if (has) c.checked = c.value === String(v);
+      return;
+    }
+    if (c.type === 'checkbox') {
+      if (Array.isArray(v)) c.checked = v.map(String).includes(c.value);
+      else if (typeof v === 'boolean') c.checked = v;
+      return;
+    }
+    if (c.matches('select')) {
+      if ([...c.options].some((o) => o.value === String(v))) c.value = String(v);
+      return;
+    }
+    if (typeof v === 'string' || typeof v === 'number') c.value = String(v);
+  });
+}
+
+/** 恢复宿主记住的选择；页面尚未初始化时先记下，初始化完成后再写回。 */
+function restoreAnswers(ans) {
+  if (!ans || typeof ans !== 'object') return;
+  if (!booted) { pendingRestore = ans; return; }
+  applyRestored(ans);
+  onFormChange();
+  refreshChrome();
 }
 const labelOf = (input) => { const l = input.closest('label'); if (!l) return input.value; const c = l.cloneNode(true); c.querySelectorAll('small, .sug, input, pre, doc-code, doc-text, code-block').forEach((x) => x.remove()); return c.textContent.trim().replace(/\s+/g, ' '); };
 function optionLabel(name, value) { const i = $(`doc-ask input[name="${CSS.escape(name)}"][value="${CSS.escape(value)}"]`); return i ? labelOf(i) : value; }
@@ -655,7 +702,7 @@ function refreshChrome() {
   const nx = bar.querySelector('.nw-next'); nx.hidden = !nTodo; nx.textContent = T(`${nTodo} 个待回答`, `${nTodo} to answer`);
   asks.forEach((ask, i) => { const ch = askChanged(ask, ans), todo = askTodo(ask, ans); const kd = ask.getAttribute('kind') || 'decision'; ask.dataset.n = T(`需要你决定 · ${i + 1} / ${asks.length}`, `${kd[0].toUpperCase() + kd.slice(1)} ${i + 1} of ${asks.length}`); ask.classList.toggle('changed', ch); ask.classList.toggle('todo', todo); $$(`.nw-toc a[href="#${CSS.escape(ask.id)}"]`).forEach((a) => { a.classList.toggle('changed', ch); a.classList.toggle('todo', todo); }); });
 }
-function onFormChange() { const ans = readAnswers(); applyIfs(ans); $$('doc-ask input[data-play]:checked').forEach((inp) => { const grp = inp.name || inp.dataset.play; if (lastPlay[grp] === inp.dataset.play) return; lastPlay[grp] = inp.dataset.play; const [mname, tname] = inp.dataset.play.split(/[.:\/]/); const mc = machines[mname] || Object.values(machines)[0]; if (mc) mc.play(tname || mname); }); $$('doc-ask input[type=range]').forEach((r) => { const o = r.parentElement.querySelector('output'); if (o) o.value = r.value; }); save(); }
+function onFormChange() { const ans = readAnswers(); applyIfs(ans); $$('doc-ask input[data-play]:checked').forEach((inp) => { const grp = inp.name || inp.dataset.play; if (lastPlay[grp] === inp.dataset.play) return; lastPlay[grp] = inp.dataset.play; const [mname, tname] = inp.dataset.play.split(/[.:\/]/); const mc = machines[mname] || Object.values(machines)[0]; if (mc) mc.play(tname || mname); }); $$('doc-ask input[type=range]').forEach((r) => { const o = r.parentElement.querySelector('output'); if (o) o.value = r.value; }); save(); notifyHostAnswers(); }
 
 /* What the reader gets once the plan is done: shown before the claim tree. */
 const GAINS_TITLE = '做完你能得到什么';
@@ -1802,9 +1849,21 @@ function boot() {
     const io = new IntersectionObserver((ents) => ents.forEach((en) => { const a = en.target; clearTimeout(a._seenT); if (en.isIntersecting) a._seenT = setTimeout(() => markSeen(a), 900); }), { threshold: 0.4 });
     $$('doc-ask').forEach((a) => { io.observe(a); a.addEventListener('pointerdown', () => markSeen(a)); });
   }
+  booted = true;
+  if (pendingRestore) { const ans = pendingRestore; pendingRestore = null; applyRestored(ans); }
   onFormChange();
   if (location.hash) setTimeout(() => { const t = document.getElementById(location.hash.slice(1)); t?.closest('doc-plan')?._reveal?.(t); t?.scrollIntoView(); }, 60);
   document.documentElement.dataset.nwReady = '1';
 }
+
+/* ── host bridge API: 计划签读取当前答复、回填上次选择 ── */
+window.__htmlplan = {
+  answers: () => readAnswers(),
+  response: () => {
+    const r = buildResponse();
+    return { text: r.md, answers: readAnswers(), hasContent: r.nAsks > 0 || r.nChanged + r.nComments + r.nDrafts > 0 };
+  },
+  restore: (answers) => restoreAnswers(answers),
+};
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

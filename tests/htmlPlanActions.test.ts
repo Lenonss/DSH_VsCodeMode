@@ -5,10 +5,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   answerPlanReview,
+  answersOfPage,
+  approveBodyOf,
   exitPlanMode,
   fillComposer,
   installHtmlPlanActions,
+  pageKeyOf,
   readPendingReview,
+  rememberAnswers,
   readPlanProjection,
   revealPlanReview,
   sendPlanMessage,
@@ -285,6 +289,38 @@ describe('exitPlanMode / reveal / fillComposer', () => {
     dispose()
   })
 })
+describe('页面选择随同意执行送出', () => {
+  it('批准时把页面答复包装成执行指令，再选批准标签', async () => {
+    const { ctx, calls } = fakeCtx({ questions: REVIEW })
+    const steeredAt: string[] = []
+    const dispose = installHtmlPlanActions(ctx, {
+      appendText: async () => 'ok',
+      steerTask: async (_id, text) => { steeredAt.push(text); return { status: 'accepted' } },
+      sendTask: async () => ({ status: 'accepted' }),
+    })
+    expect((await submitPlanResponse('s1', '## Decisions\n1. 选 A', true)).ok).toBe(true)
+    expect(steeredAt[0]).toContain('同意执行')
+    expect(steeredAt[0]).toContain('1. 选 A')
+    expect((calls.answer[0][2] as { answers: Array<{ selected: string[] }> }).answers[0].selected).toEqual(['Approve'])
+    dispose()
+  })
+
+  it('选择缓存按会话与页面区分，回填的是副本', () => {
+    const key = pageKeyOf('s1', 'plans/a/plan.html')
+    expect(key).not.toBe(pageKeyOf('s2', 'plans/a/plan.html'))
+    expect(answersOfPage(key)).toBeUndefined()
+    rememberAnswers(key, { d1: 'a' })
+    const got = answersOfPage(key)
+    expect(got).toEqual({ d1: 'a' })
+    got!.d1 = 'changed'
+    expect(answersOfPage(key)).toEqual({ d1: 'a' })
+    rememberAnswers(key, 'bad')
+    expect(answersOfPage(key)).toEqual({ d1: 'a' })
+    expect(approveBodyOf('  x  ')).toContain('x')
+    expect(approveBodyOf('   ')).toBe('')
+  })
+})
+
 describe('submitPlanResponse（一键回复）', () => {
   it('发送成功：把答复交给注入的 sendTask', async () => {
     const sent: Array<[string | undefined, string]> = []

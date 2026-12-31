@@ -716,13 +716,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.64.1
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.65.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.64.1
+dsh plugin --profile web add dsh-vscode-mode@0.65.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.64.1/dsh-vscode-mode-0.64.1.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.65.0/dsh-vscode-mode-0.65.0.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1118,6 +1118,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.65.0 | 计划页同意执行带上页面选择；重建页面保留上次选择 |
 | v0.64.1 | 窄屏模式显示差异操作栏，修复窄屏下看不到 Keep/Undo 操作栏 |
 | v0.64.0 | 窄屏模式：主界面切换对话与插件；精简发布依赖与测试并行限制 |
 | v0.63.0 | 一键发布工具；修复 HTML 计划页「回复」被当批准与页面未打包先弹审批 |

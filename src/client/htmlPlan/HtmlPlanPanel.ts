@@ -34,12 +34,15 @@ import {
 } from './planPage.js'
 import {
   answerPlanReview,
+  answersOfPage,
   exitHtmlPlanMode,
   exitPlanMode,
   fillComposer,
   readHtmlPlanMode,
   readPendingReview,
   readPlanProjection,
+  pageKeyOf,
+  rememberAnswers,
   revealPlanReview,
   submitPlanResponse,
   subscribePlanFaces,
@@ -66,6 +69,13 @@ type ReadResult = { ok?: boolean; content?: string; error?: string; code?: strin
 type PageSource = 'authored' | 'packed' | 'auto'
 /** 页面显示偏好：作者页与标准页之间切换。 */
 type PageViewMode = 'auto' | 'authored' | 'standard'
+
+/** 计划页回传的当前答复（桥接脚本从页面运行时读取）。 */
+interface PageResponsePayload {
+  text?: unknown
+  answers?: unknown
+  hasContent?: unknown
+}
 
 /** 页面来源徽标文案。 */
 const SOURCE_LABEL: Record<PageSource, string> = {
@@ -152,10 +162,14 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const aliveRef = React.useRef(true)
   const pageRef = React.useRef({ absPath, declared, sessionId, markdown: props.markdown })
   pageRef.current = { absPath, declared, sessionId, markdown: props.markdown }
+  const pageKeyRef = React.useRef('')
+  pageKeyRef.current = pageKeyOf(sessionId, declared || absPath || '')
   const lastSeenRef = React.useRef(0)
   const autoReloadsRef = React.useRef(0)
   const autoRefreshAtRef = React.useRef(0)
   const reloadingRef = React.useRef(false)
+  /** 等待页面回传当前答复的回调（同意执行前查询用）。 */
+  const responseWaitersRef = React.useRef(new Map<string, (payload: PageResponsePayload | null) => void>())
 
   /** 停掉等待页面出现的轮询（卸载/重读/成功时都调一次）。 */
   function stopPolling(): void {
@@ -480,6 +494,48 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
   const reviewRef = React.useRef(false)
   reviewRef.current = review !== null
 
+  /** 把宿主记住的页面选择回填给刚加载的计划页。 */
+  function restoreAnswers(): void {
+    const answers = answersOfPage(pageKeyRef.current)
+    if (!answers) return
+    try {
+      frameRef.current?.contentWindow?.postMessage({ source: 'edrv-plan-host', type: 'restore', answers }, '*')
+    } catch {
+      /* 页面未加载 */
+    }
+  }
+
+  /**
+   * 向计划页要一份当前答复（页面不响应时返回 null）。
+   * @author ddj 2026年12月31号
+   * @param timeoutMs 等待毫秒数
+   * @returns 页面回传的答复；超时或页面未就绪时 null
+   */
+  function queryPageResponse(timeoutMs = 600): Promise<PageResponsePayload | null> {
+    return new Promise((resolve) => {
+      const target = frameRef.current?.contentWindow
+      if (!target) { resolve(null); return }
+      const id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      let settled = false
+      let timer = 0
+      /** 结束等待并清理挂起的回调。 */
+      const finish = (payload: PageResponsePayload | null): void => {
+        if (settled) return
+        settled = true
+        responseWaitersRef.current.delete(id)
+        window.clearTimeout(timer)
+        resolve(payload)
+      }
+      timer = window.setTimeout(() => finish(null), timeoutMs)
+      responseWaitersRef.current.set(id, finish)
+      try {
+        target.postMessage({ source: 'edrv-plan-host', type: 'query-response', id }, '*')
+      } catch {
+        finish(null)
+      }
+    })
+  }
+
   /** Send the current host appearance to the plan page. */
   function postPlanTheme(): void {
     try {
@@ -519,6 +575,20 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       if (!data || data.source !== 'edrv-htmlplan') return
       if (data.type === 'copy' && typeof data.text === 'string') setCopied(data.text)
       if (data.type === 'respond' && typeof data.text === 'string') respondRef.current?.(data.text)
+      if (data.type === 'answers' && data.answers && typeof data.answers === 'object') {
+        rememberAnswers(pageKeyRef.current, data.answers)
+        return
+      }
+      if (data.type === 'response') {
+        const payload = data.payload && typeof data.payload === 'object' ? data.payload as PageResponsePayload : null
+        if (payload?.answers && typeof payload.answers === 'object') rememberAnswers(pageKeyRef.current, payload.answers)
+        const waiter = responseWaitersRef.current.get(String(data.id ?? ''))
+        if (waiter) {
+          responseWaitersRef.current.delete(String(data.id ?? ''))
+          waiter(payload)
+        }
+        return
+      }
       if (data.type === 'pong') {
         lastSeenRef.current = Date.now()
         autoReloadsRef.current = 0
@@ -537,6 +607,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       if (data.type === 'ready') {
         lastSeenRef.current = Date.now()
         postPlanState()
+        restoreAnswers()
       }
     }
     window.addEventListener('message', onMessage)
@@ -673,14 +744,24 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     if (busy) return
     setBusy(true)
     let result: PlanActionResult = { ok: false, error: '操作失败' }
+    let withPage = false
     try {
       if (action === 'fill') {
         result = await raceAction(fillComposer(sessionId, copied), '填入超时：宿主 20 秒内没有回应')
       } else if (action === 'exited') {
         const task = htmlPlanMode ? exitHtmlPlanMode(sessionId) : exitPlanMode(sessionId)
         result = await raceAction(task, '退出超时：宿主 20 秒内没有回应')
+      } else if (action === 'approved') {
+        const page = await queryPageResponse()
+        const pageText = page && typeof page.text === 'string' ? page.text.trim() : ''
+        if (page?.hasContent === true && pageText) {
+          withPage = true
+          result = await raceAction(submitPlanResponse(sessionId, pageText, true), '提交超时：宿主 20 秒内没有回应')
+        } else {
+          result = await raceAction(answerPlanReview(sessionId, true), '提交超时：宿主 20 秒内没有回应')
+        }
       } else {
-        result = await raceAction(answerPlanReview(sessionId, action === 'approved'), '提交超时：宿主 20 秒内没有回应')
+        result = await raceAction(answerPlanReview(sessionId, false), '提交超时：宿主 20 秒内没有回应')
       }
     } finally {
       setBusy(false)
@@ -689,7 +770,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
       setNotice(result.ok ? '已填入对话输入框（未发送）' : String(result.error ?? '填入失败'))
     } else if (result.ok) {
       setActed(action)
-      setNotice(result.notice ?? (action === 'approved' ? '已批准，等待 agent 开始执行' : action === 'revising' ? '已提交「继续规划」，等待 agent 修订' : '已退出计划模式'))
+      setNotice(result.notice ?? (action === 'approved' ? (withPage ? '已同意执行，页面选择已随批准送进当前回合' : '已批准，等待 agent 开始执行') : action === 'revising' ? '已提交「继续规划」，等待 agent 修订' : '已退出计划模式'))
       refresh()
     } else {
       setNotice(String(result.error ?? '操作失败'))
@@ -792,7 +873,7 @@ export function HtmlPlanPanel(props: HtmlPlanPanelProps) {
     React.createElement('span', { style: { flex: 1 } }),
     React.createElement('button', {
       className: 'edrv-pill edrv-pill-ghost', disabled: !canAnswer,
-      title: review ? '用官方批准标签作答（等同对话审批卡片的「同意执行」）' : '没有待审批的计划',
+      title: review ? '带上页面里选好的选项，用官方批准标签作答（等同对话审批卡片的「同意执行」）' : '没有待审批的计划',
       onClick: () => { void run('approved') },
     }, '同意执行'),
     React.createElement('button', {

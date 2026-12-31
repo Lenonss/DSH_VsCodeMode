@@ -46,6 +46,47 @@ function ok(): PlanActionResult {
   return { ok: true }
 }
 
+/** 计划页选择缓存（按会话与页面路径记住；页面重建后回填）。 */
+const pageAnswers = new Map<string, Record<string, unknown>>()
+
+/**
+ * 拼计划页选择缓存的键。
+ * @author ddj 2026年12月31号
+ * @param sessionId 会话 id
+ * @param pagePath 计划页路径（或声明路径）
+ * @returns 缓存键
+ */
+export function pageKeyOf(sessionId: string, pagePath: string): string {
+  return String(sessionId ?? '') + '|' + String(pagePath ?? '')
+}
+
+/**
+ * 记住计划页当前选择（非对象忽略；最多保留 20 页）。
+ * @author ddj 2026年12月31号
+ * @param key 缓存键（pageKeyOf）
+ * @param answers 页面控件名到取值的映射
+ * @returns 无
+ */
+export function rememberAnswers(key: string, answers: unknown): void {
+  if (!key || !answers || typeof answers !== 'object' || Array.isArray(answers)) return
+  if (!pageAnswers.has(key) && pageAnswers.size >= 20) {
+    const oldest = pageAnswers.keys().next().value
+    if (oldest !== undefined) pageAnswers.delete(oldest)
+  }
+  pageAnswers.set(key, { ...(answers as Record<string, unknown>) })
+}
+
+/**
+ * 取回计划页上次的选择（页面重建后回填用）。
+ * @author ddj 2026年12月31号
+ * @param key 缓存键（pageKeyOf）
+ * @returns 选择副本；没有时 undefined
+ */
+export function answersOfPage(key: string): Record<string, unknown> | undefined {
+  const found = pageAnswers.get(key)
+  return found ? { ...found } : undefined
+}
+
 /**
  * 可选读取：动作抛错一律按「不可用」处理。
  *
@@ -522,8 +563,9 @@ export async function setHtmlPlanMode(sessionId: string, enabled: boolean): Prom
 export async function submitPlanResponse(sessionId: string, text: string, approve = false): Promise<PlanActionResult> {
   if (!host) return fail('计划动作桥未就绪')
   if (!sessionId) return fail('当前没有活动会话')
-  const body = String(text ?? '').trim()
-  if (!body) return fail(approve ? '答复为空：先在页面里作答再点「回复」' : '指令为空')
+  const raw = String(text ?? '').trim()
+  if (!raw) return fail(approve ? '答复为空：先在页面里作答再点「同意执行」' : '指令为空')
+  const body = approve ? approveBodyOf(raw) : raw
   const review = readPendingReview(sessionId)
   if (!review) {
     // 没有可作答的卡片就没有「批准」这回事：计划页的「回复」只是发消息。
@@ -546,6 +588,20 @@ export async function submitPlanResponse(sessionId: string, text: string, approv
       + '。点页签的「' + (approve ? '同意执行' : '继续规划') + '」重试即可，' + bodyLabel + '不会重复发送')
   }
   return ok()
+}
+
+/** 同意执行时附在页面答复前的说明：让模型照选择直接开工，不再重出一份计划。 */
+const APPROVE_PREFIX = '用户已在计划页选好选项并点击「同意执行」，请按以下答复直接执行，不要再重新提交计划或重新生成计划文档：\n\n'
+
+/**
+ * 把页面答复包装成「已批准执行」的指令正文。
+ * @author ddj 2026年12月31号
+ * @param text 页面答复
+ * @returns 包装后的正文；空正文原样返回
+ */
+export function approveBodyOf(text: string): string {
+  const body = String(text ?? '').trim()
+  return body ? APPROVE_PREFIX + body : body
 }
 
 /**

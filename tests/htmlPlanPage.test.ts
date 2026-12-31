@@ -125,6 +125,12 @@ describe('buildPlanSrcDoc', () => {
     expect(once).not.toContain('回复并执行')
     expect(once).toContain('计划不会执行')
     expect(once).toContain('reviewPending')
+    // 页面选择回传与恢复：同意执行前宿主查询当前答复，页面重建后回填选择。
+    expect(once).toContain('data.type === "query-response"')
+    expect(once).toContain('data.type === "restore"')
+    expect(once).toContain('window.__htmlplan')
+    expect(once).toContain('type: "response"')
+    expect(once).toContain('选择会随批准送进当前回合')
     // 页面「回复」只交回修改意见，不把答复当成批准执行。
     expect(once).toMatch(/reply\.disabled = false\s+reply\.textContent = "回复"/)
     // 心跳应答：父级 ping 过来时回 pong，看门狗据此判断页面是否还活着。
