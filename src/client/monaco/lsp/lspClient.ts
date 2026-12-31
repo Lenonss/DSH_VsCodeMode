@@ -29,6 +29,10 @@ const MAX_DOC_VERSION = 2147483647
 let sessionId
 const syncTimers = new Map()
 const docVersions = new Map()
+/** 最近一次成功推到 host 的文档文本（按 path）：文本没变就省掉一次整篇 didChange。 */
+const syncedTexts = new Map()
+/** 在途同步：同一 path 的后续调用先等它落地，避免 hover 读到旧文本。 */
+const syncing = new Map()
 let statusCache = { servers: [], at: 0 }
 let progressListeners = new Set()
 let ready = false
@@ -55,6 +59,7 @@ export function setLspSession(id) {
   for (const timer of syncTimers.values()) clearTimeout(timer)
   syncTimers.clear()
   docVersions.clear()
+  syncedTexts.clear()
   sessionId = id
   statusEpoch++
   statusCache = { servers: [], at: 0 }
@@ -124,7 +129,7 @@ export async function syncDoc(path, text, immediate = false) {
     clearPending(path)
     const value = resolveText(text)
     if (value === null) return
-    await rpc('edrv.lsp.sync', { sessionId, path, text: value, version: nextDocVer(path) }).catch(() => {})
+    await pushDoc(path, value)
     return
   }
   clearPending(path)
@@ -132,8 +137,30 @@ export async function syncDoc(path, text, immediate = false) {
     syncTimers.delete(path)
     const value = resolveText(text)
     if (value === null) return
-    rpc('edrv.lsp.sync', { sessionId, path, text: value, version: nextDocVer(path) }).catch(() => {})
+    void pushDoc(path, value)
   }, SYNC_DEBOUNCE_MS))
+}
+
+/**
+ * 把文档推给 host；文本与上次成功推送相同时短路（不递增版本、不发 RPC）。
+ * 同时同一 path 的同步串行排队，后一次等前一次落地后再决定是否要发。
+ */
+async function pushDoc(path, value) {
+  while (syncing.has(path)) await syncing.get(path)
+  if (syncedTexts.get(path) === value) return
+  syncedTexts.set(path, value)
+  const task = (async () => {
+    try {
+      const res = await rpc('edrv.lsp.sync', { sessionId, path, text: value, version: nextDocVer(path) }).catch(() => null)
+      if (!res || !res.ok) throw new Error('sync rejected')
+    } catch (error) {
+      if (syncedTexts.get(path) === value) syncedTexts.delete(path)
+    } finally {
+      if (syncing.get(path) === task) syncing.delete(path)
+    }
+  })()
+  syncing.set(path, task)
+  await task
 }
 
 /**
@@ -162,6 +189,7 @@ function clearPending(path) {
 export function closeDoc(path) {
   clearPending(path)
   docVersions.delete(path)
+  syncedTexts.delete(path)
   void rpc('edrv.lsp.close', { sessionId, path }).catch(() => {})
 }
 
@@ -330,6 +358,8 @@ export async function refreshStatus(force = false) {
     const res = await request.promise
     if (epoch !== statusEpoch || owner !== sessionId) return statusCache.servers
     const servers = res && res.ok && Array.isArray(res.servers) ? res.servers : []
+    // 服务器重启/重建后 host 的 docs 是空的：清掉去重缓存，让下一次查询重新 didOpen
+    if (servers.some((s) => s.phase !== 'ready')) syncedTexts.clear()
     statusCache = { servers, at: Date.now() }
     ready = true
     publishProgress()
@@ -402,7 +432,7 @@ export function lspUriToAbs(uri) {
   const raw = isObject && typeof uri.path === 'string' ? uri.path : String(uri)
   let path = raw
   if (path.startsWith('file://')) {
-    try { path = decodeURIComponent(path.replace(/^file:\/\/\/?/, '')) } catch (error) { path = path.replace(/^file:\/\/\/?/, '') }
+    try { path = decodeURIComponent(path.replace(/^file:\/\/\/?/, '/')) } catch (error) { path = path.replace(/^file:\/\/\/?/, '/') }
     // file:///D:/x → D:/x（去 authority 空段保留盘符）；/home/x 保留前导 /（Unix 绝对路径）
     return path.replace(/\\/g, '/').replace(/^\/([A-Za-z]:)/, '$1')
   }

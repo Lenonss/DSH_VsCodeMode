@@ -318,7 +318,7 @@ export const dapStore: DapStore = {
     // attach 型且无 pid/processId：客户端先做 0/1/多 命中决策（多候选弹进程选择器，
     // 避免 host 侧唯一命中校验把多候选变成一条不可操作的错误文案）
     let targetPid = pid && pid > 0 ? pid : undefined
-    const isAttach = config.request === 'attach' || (!config.request && config.type === 'emmylua_attach')
+    const isAttach = config.type !== 'unity' && (config.request === 'attach' || (!config.request && config.type === 'emmylua_attach'))
     if (isAttach && !targetPid && !config.processId) {
       const items = await this.processes(config.processName)
       const plan = resolvePidPlan(items, config.processName)
@@ -535,7 +535,12 @@ export const dapStore: DapStore = {
   async stackTrace() {
     try {
       const res = await rpc('edrv.dap.stackTrace', {})
-      return res.ok ? res.frames : []
+      const frames = res.ok ? res.frames : []
+      if (frames.length && !frames.some((f) => f.id === selectedFrameId)) {
+        selectedFrameId = frames[0].id
+        emit()
+      }
+      return frames
     } catch {
       return []
     }

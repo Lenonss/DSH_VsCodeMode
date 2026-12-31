@@ -164,13 +164,20 @@ export class DapSession {
     }
   }
 
-  /** 停止会话（disconnect 尽力发送 + 杀进程树）。 */
+  /** 停止会话（等 disconnect 回包让 adapter 干净 detach，再杀进程树）。 */
   stop(): void {
     if (!this.child) { this.setPhase('idle'); return }
-    this.request('disconnect').catch(() => {})
-    this.killChild()
-    this.pushEvent({ kind: 'terminated' })
-    this.setPhase('terminated')
+    const child = this.child
+    let done = false
+    const finish = (): void => {
+      if (done) return
+      done = true
+      if (this.child !== child) return
+      this.killChild()
+      this.pushEvent({ kind: 'terminated' })
+      this.setPhase('terminated')
+    }
+    void this.request('disconnect').then(finish, finish)
   }
 
   /** 释放会话（插件卸载/进程退出）：杀进程树并复位。 */

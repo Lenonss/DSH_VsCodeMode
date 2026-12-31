@@ -89,7 +89,7 @@ export function createDapRpc(ctx: Ctx): { handlers: Partial<RpcHandlerMap>; disp
       const spec = resolveAdapterSpec(config.type)
       if (!spec) return { ok: false, error: unknownTypeMessage(config.type) }
       let pid = args.pid && args.pid > 0 ? args.pid : undefined
-      if (requestOfConfig(config) === 'attach' && !pid && !config.processId) {
+      if (config.type !== 'unity' && requestOfConfig(config) === 'attach' && !pid && !config.processId) {
         const resolved = await resolvePid(config.processName)
         if (typeof resolved === 'string') return { ok: false, error: resolved }
         pid = resolved

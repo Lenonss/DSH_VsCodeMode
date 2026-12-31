@@ -141,7 +141,7 @@ export function registerDapHover(monaco: any): void {
   if (!monaco?.languages?.registerHoverProvider) return
   const host = typeof window === 'undefined' ? null : window as any
   host?.[GLOBAL_KEY]?.dispose?.()
-  const disposable = monaco.languages.registerHoverProvider(['lua'], {
+  const disposable = monaco.languages.registerHoverProvider(['lua', 'csharp'], {
     provideHover: async (model: HoverModel, position: HoverPosition, token: any) => {
       try {
         return await dapHoverAt(monaco, model, position, token)

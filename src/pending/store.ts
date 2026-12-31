@@ -21,6 +21,7 @@ import {
   purgeEntries, pushHistory, readOp, saveBlocks, saveDecisions, saveEntry, setHistoryState, vacuumEntries, writeOp,
 } from './persist.js'
 import type { HistoryRow, PurgeFilter, PurgeOutcome } from './persist.js'
+import { writeHostText } from '../hostFsWrite.js'
 
 /** 派生结果缓存：列表每轮都重算全部条目的整文件差异，是卡顿主因之一；键取「revision + 两侧长度」。 */
 const derivedCache = new Map<string, { signature: string; added: number; deleted: number; blocks: ReviewBlockState[] }>()
@@ -363,7 +364,7 @@ export function writerFor(
       ? { kind: 'createIfAbsent' }
       : { kind: 'replaceIfVersion', version: snapshot.version }
     try {
-      const written = await fs.writeText(target, content ?? '', intent, signal, policy)
+      const written = await writeHostText(fs, target, content ?? '', intent, signal, policy)
       const readBack = await readText(fs, target)
       if (content !== readBack) return { ok: false, reason: 'read-back-mismatch' }
       if (content === null && readBack !== null) return { ok: false, reason: 'delete-failed' }

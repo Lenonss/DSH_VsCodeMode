@@ -8,7 +8,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindHostFs, resetHostWrite, writeFile } from '../src/hostWrite.js'
 
 let dir = ''
@@ -91,5 +91,30 @@ describe('writeFile', () => {
     await expect(writeFile(target, 'b', { flag: 'wx' })).rejects.toThrow()
     expect(called).toBe(0)
     expect(await readFile(target, 'utf8')).toBe('a')
+  })
+
+  it('新宿主 writeBytes 要求 options 第三参：参数错误后按 options 重试并写入', async () => {
+    const seen: Array<{ target: unknown; data: Uint8Array; options?: unknown }> = []
+    const target = join(dir, 'options-host.txt')
+    bindHostFs({
+      async resolve(path: string) { return { targetKey: path } },
+      async writeBytes(resolved: unknown, data: Uint8Array, options?: any) {
+        if (!options || typeof options.createMode !== 'number') {
+          throw Object.assign(
+            new Error('cannot write "x": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected'),
+            { code: 'FS_INVALID_ARGUMENT' },
+          )
+        }
+        seen.push({ target: resolved, data, options })
+      },
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await writeFile(target, 'options', 'utf8')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.target).toEqual({ targetKey: target })
+    expect(Buffer.from(seen[0]!.data).toString('utf8')).toBe('options')
+    expect(seen[0]?.options).toEqual({ createMode: 0o644 })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

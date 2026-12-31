@@ -8,6 +8,7 @@ import type { Ctx, Session } from './store.js'
 import { policyOf, resolveTarget } from './store.js'
 import { applyLocations, locateHunks, preciseHunk } from './shared/diff.js'
 import { debugRecord } from './debugLog.js'
+import { writeHostText } from './hostFsWrite.js'
 
 /** 回滚结果；stale=true 表示该 hunk 的新文本已不在文件中（无可回滚内容，不算失败）。 */
 export type Result = { ok: true } | { ok: false; error: string; stale?: boolean }
@@ -75,7 +76,7 @@ export async function revertCall(ctx: Ctx, session: Session, record: DiffRecord)
   }
   try {
     const target = await resolveTarget(ctx, session, record.path)
-    await fs.writeText(target, record.before, void 0, void 0, policyOf(ctx, session))
+    await writeHostText(fs, target, record.before, void 0, void 0, policyOf(ctx, session))
     return { ok: true }
   } catch (error) {
     return { ok: false, error: '回滚失败：' + String(error) }
@@ -115,7 +116,7 @@ export async function revertHunk(ctx: Ctx, session: Session, record: DiffRecord,
     if (!location?.matched) return { ok: false, stale: true, error: '回滚失败：该区域在文件中已不存在（可能已被后续修改覆盖）' }
     const result = applyLocations(content, [location], true)
     stage = 'write'
-    await fs.writeText(target, result.content, void 0, void 0, policyOf(ctx, session))
+    await writeHostText(fs, target, result.content, void 0, void 0, policyOf(ctx, session))
     return { ok: true }
   } catch (error) {
     return { ok: false, error: '回滚失败：该区域可能已被后续修改影响（' + String(error) + '）' }
@@ -180,7 +181,7 @@ export async function revertHunks(ctx: Ctx, session: Session, record: DiffRecord
     const writeStart = traceId ? performance.now() : 0
     // #endregion
     if (results.some((result) => result.ok)) {
-      await fs.writeText(target, content, void 0, void 0, policyOf(ctx, session))
+      await writeHostText(fs, target, content, void 0, void 0, policyOf(ctx, session))
     }
     // #region debug log
     try {
@@ -212,7 +213,7 @@ export async function restoreFile(ctx: Ctx, session: Session, rec: DiffRecord): 
   }
   try {
     const target = await resolveTarget(ctx, session, rec.path)
-    await fs.writeText(target, rec.before, void 0, void 0, policyOf(ctx, session))
+    await writeHostText(fs, target, rec.before, void 0, void 0, policyOf(ctx, session))
     return null
   } catch (error) {
     return '回滚失败：' + String(error)

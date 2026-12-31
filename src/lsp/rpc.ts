@@ -12,6 +12,7 @@ import { resolveProviderSpec, langOfPath, configFromPlugin, mergeConfig, sanitiz
 import { clearProviderCache, candidatesFor } from './providers.js'
 import { lspPrefsStore } from './preferences.js'
 import { log } from '../log.js'
+import { clearDiscoveryCache } from '../dap/discovery.js'
 import { capCompletions } from './completionCap.js'
 import { onRuntimeProvisioned, envInstallStates } from './dotnetProvision.js'
 import { envRequirementsFor, installRequirement } from './envRequirements.js'
@@ -591,6 +592,7 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
         else if (args.namespace && args.name) info = await installFromMarket(args.namespace, args.name, args.version)
         else return { ok: false, error: '缺少安装源（vsixPath 或 namespace+name）' }
         clearProviderCache() // 新扩展可能成为 Lua provider，立即丢弃旧发现结果
+        clearDiscoveryCache()
         return { ok: true, extension: info }
       } catch (error) {
         return { ok: false, error: '安装失败：' + String(error) }
@@ -600,6 +602,7 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
     'edrv.lsp.ext.uninstall': async (args) => {
       const ok = uninstall(args.id)
       if (ok) clearProviderCache()
+      if (ok) clearDiscoveryCache()
       return ok ? { ok: true } : { ok: false, error: '扩展未安装：' + args.id }
     },
 
@@ -611,6 +614,7 @@ export function createLspRpc(deps: LspRpcDeps): { handlers: Partial<RpcHandlerMa
           return current ? { ok: true, extension: current, updated: false } : { ok: false, error: '扩展未安装：' + args.id }
         }
         clearProviderCache()
+        clearDiscoveryCache()
         return { ok: true, extension: updated, updated: true }
       } catch (error) {
         return { ok: false, error: '更新失败：' + String(error) }

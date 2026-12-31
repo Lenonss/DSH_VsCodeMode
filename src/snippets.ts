@@ -13,6 +13,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { writeFile } from './hostWrite.js'
+import { writeHostText } from './hostFsWrite.js'
 import { Buffer } from 'node:buffer'
 import { join } from 'node:path'
 import { dshHome } from './paths.js'
@@ -377,7 +378,7 @@ export async function snippetsSave(ctx: Ctx, input: SnippetSaveInput): Promise<S
     const fs = ctx.get('fs')
     if (!fs) throw new Error('缺少 fs 服务')
     const target = await fs.resolve('.dsh/snippets/' + input.file, { cwd: requireWorkspace(ctx, input.workspacePath).path })
-    await fs.writeText(target, content, void 0, void 0, fullPolicy(ctx))
+    await writeHostText(fs, target, content, void 0, void 0, fullPolicy(ctx))
   } else {
     await writeFile(absPath, content, 'utf8')
   }
