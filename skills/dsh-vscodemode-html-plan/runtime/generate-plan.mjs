@@ -18,7 +18,7 @@ const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
  * @param {unknown} text Raw text.
  * @returns {string} Escaped text.
  */
-function escapeHtml(text) {
+export function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"]/g, (char) => ESCAPES[char] ?? char);
 }
 
@@ -28,7 +28,7 @@ function escapeHtml(text) {
  * @param {unknown} text Inline text.
  * @returns {string} Safe HTML fragment.
  */
-function renderInline(text) {
+export function renderInline(text) {
   const parts = String(text ?? '').split(/(`[^`]*`)/);
   return parts.map((part) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
@@ -65,7 +65,7 @@ function plainText(text) {
  * @param {unknown} value Attribute value.
  * @returns {string} Attribute text or an empty string.
  */
-function attrOf(name, value) {
+export function attrOf(name, value) {
   const text = value == null ? '' : String(value);
   return text ? ' ' + name + '="' + escapeHtml(text) + '"' : '';
 }
@@ -319,7 +319,7 @@ function renderBlock(block, context) {
  * @param {{ cwd?: string, refBytes?: { used: number } }} context Render context.
  * @returns {string} HTML blocks.
  */
-function renderBlocks(blocks, context) {
+export function renderBlocks(blocks, context) {
   if (!Array.isArray(blocks)) return '';
   return blocks.map((block) => renderBlock(block, context)).filter(Boolean).join('\n');
 }
@@ -335,7 +335,7 @@ function renderBlocks(blocks, context) {
  * @param {{ n: number }} counter Page decision counter.
  * @returns {string} doc-ask HTML.
  */
-function renderDecision(decision, counter) {
+export function renderDecision(decision, counter) {
   const id = textOf(decision.id) || 'd' + String(counter.n + 1);
   counter.n += 1;
   if (!/^[\w.-]+$/.test(id)) return renderNote({ tone: 'warn', title: '决策 id 不合法', text: String(id) });

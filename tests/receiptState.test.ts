@@ -173,7 +173,7 @@ describe('actual EditorView receipt adapters', () => {
   it('opens virtual plans without any disk load, save target, LSP model or SVN path', () => {
     let plans: any[] = []
     const scope = { active: 'dirty.ts', flushSave: vi.fn(), saveViewState: vi.fn(), setSvnDiff: vi.fn(), setDiskActive: vi.fn(),
-      setPlanTabs: (update: (prev: any[]) => any[]) => { plans = update(plans) }, setPlanActive: vi.fn(), setError: vi.fn(), setStatus: vi.fn(), planDocument,
+      setPlanTabs: (update: (prev: any[]) => any[]) => { plans = update(plans) }, setPlanActive: vi.fn(), setResultActive: vi.fn(), setError: vi.fn(), setStatus: vi.fn(), planDocument,
       planActiveRef: { current: null }, planReturnRef: { current: null } }
     const open = editorFunction('openPlanDoc', scope)
     const plan = { address: 'dsh-resource://plan/s/c', markdown: '# Plan\nbody', title: 'Plan' }
@@ -191,7 +191,7 @@ describe('actual EditorView receipt adapters', () => {
     const planActiveRef: { current: string | null } = { current: null }
     const planReturnRef: { current: string | null } = { current: null }
     const scope = { active: 'a.ts', flushSave: vi.fn(), saveViewState: vi.fn(), setSvnDiff: vi.fn(), setDiskActive: vi.fn(),
-      setPlanTabs: (update: (prev: any[]) => any[]) => { plans = update(plans) }, setError: vi.fn(), setStatus: vi.fn(), planDocument,
+      setPlanTabs: (update: (prev: any[]) => any[]) => { plans = update(plans) }, setResultActive: vi.fn(), setError: vi.fn(), setStatus: vi.fn(), planDocument,
       planActiveRef, planReturnRef, setPlanActive: (address: string) => { planActiveRef.current = address } }
     const open = editorFunction('openPlanDoc', scope)
     const first = { address: 'dsh-resource://plan/s/1', markdown: '# Plan\none', title: 'One' }

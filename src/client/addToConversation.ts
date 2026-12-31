@@ -8,6 +8,7 @@
 
 import { appUrl } from '../shared/appUrl.js'
 import { normalizeWsPath } from './state/scopeStore.js'
+import { waitWsReady, type WaitOptions } from './workspacePicker.js'
 
 /** 文件引用可选的行区间（选中内容用）。 */
 export interface RefRange {
@@ -483,6 +484,47 @@ function createPayloadOf(workspaceId: string | undefined, cwd: string | undefine
 }
 
 /**
+ * 读取工作区列表快照（服务缺失/异常时返回空对象，按已就绪处理）。
+ * @author ddj 2026年12月31号
+ * @param ctx 客户端服务上下文
+ * @returns 工作区列表快照（items / phase）
+ */
+function wsSnapshotOf(ctx: CtxLike): { items?: Array<{ workspaceId?: unknown; path?: unknown; title?: unknown }>; phase?: unknown } {
+  try {
+    const workspaces = ctx.get('workspaces') as { list?: { getSnapshot?: () => unknown } } | undefined
+    const snapshot = workspaces?.list?.getSnapshot?.()
+    return snapshot && typeof snapshot === 'object'
+      ? snapshot as { items?: Array<{ workspaceId?: unknown; path?: unknown; title?: unknown }>; phase?: unknown }
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 解析建会话目标：已知 workspaceId 直接用；否则等工作区列表就绪后按 cwd 反查。
+ * 两者都缺时返回 null（绝不发送空载荷）。
+ * @author ddj 2026年12月31号
+ * @param ctx 客户端服务上下文
+ * @param cwd 目标工作区目录
+ * @param knownWorkspaceId 调用方已知的工作区 id
+ * @param wait 轮询等待参数（测试注入）
+ * @returns 建会话载荷；无 workspaceId 且无 cwd 时为 null
+ */
+async function draftPayloadOf(
+  ctx: CtxLike,
+  cwd: string | undefined,
+  knownWorkspaceId: string | undefined,
+  wait?: WaitOptions,
+): Promise<{ workspaceId?: string; cwd?: string } | null> {
+  if (knownWorkspaceId) return { workspaceId: knownWorkspaceId }
+  if (!cwd) return null
+  await waitWsReady(() => wsSnapshotOf(ctx), wait)
+  const workspaceId = workspaceIdOf(ctx, cwd)
+  return createPayloadOf(workspaceId, cwd)
+}
+
+/**
  * 建会话后自检：带 `workspaceId` 建出的会话本应出现在该工作区的 sessionIds 里，没有就留一条 warn。
  *
  * 只在快照确实给出 sessionIds 数组时判断——拿不到数组（旧宿主、快照未就绪）无从判断，
@@ -585,25 +627,29 @@ async function httpTaskResult(sessionId: string, text: string, mode: TaskSendMod
  * @author ddj 2026年10月28号
  * @author ddj 2026年09月23号
  * @author ddj 2026年11月30号（改传 workspaceId，修未分组）
+ * @author ddj 2026年12月31号（先等工作区列表就绪再反查；无 workspaceId 且无 cwd 直接失败）
  * @param ctx 客户端服务上下文（remote.session + sessions，仅回落用）
  * @param cwd 新会话工作区目录（与当前会话同工作区）
  * @param knownWorkspaceId 调用方已知的工作区 id（优先于按 cwd 反查）
+ * @param wait 工作区列表轮询等待参数（测试注入，默认 3000ms / 150ms）
  * @returns 新会话结果（含 id）
  */
 export async function newDraftSession(
   ctx: CtxLike,
   cwd: string | undefined,
   knownWorkspaceId?: string,
+  wait?: WaitOptions,
 ): Promise<DraftSessionResult> {
-  const workspaceId = knownWorkspaceId || workspaceIdOf(ctx, cwd)
-  const payload = createPayloadOf(workspaceId, cwd)
+  const payload = await draftPayloadOf(ctx, cwd, knownWorkspaceId, wait)
+  if (!payload) return { ok: false }
+  const workspaceId = payload.workspaceId
   // 主路径：client store manager 面（官方 connectWorkspace 同链路）——create 自带 store upsert，
   // 「on resolution the child is in the list store and open() can target it」；
   // wire 直调虽能建会话但 store 无感，故只作最后兜底。
   try {
     const sessions = ctx.get('sessions') as { create?: (opts?: { workspaceId?: string; cwd?: string }) => unknown } | undefined
     if (typeof sessions?.create === 'function') {
-      const created = await sessions.create(Object.keys(payload).length ? payload : undefined)
+      const created = await sessions.create(payload)
       const id = typeof created === 'string' && created ? created
         : typeof (created as { id?: unknown } | null)?.id === 'string' ? (created as { id: string }).id
         : typeof (created as { sessionId?: unknown } | null)?.sessionId === 'string' ? (created as { sessionId: string }).sessionId

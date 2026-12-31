@@ -3,6 +3,7 @@ import { registerRoutes } from './routes.js'
 import { captureToolResult } from './capture.js'
 import { installCapture } from './officialCapture.js'
 import { installEvidence } from './reviewCapture.js'
+import { installRepair } from './sessionRepair.js'
 import { installPending } from './pending/capture.js'
 import type { PendingWrite } from './pending/capture.js'
 import { installExternalCapture, setCapture } from './pending/externalCapture.js'
@@ -29,6 +30,7 @@ import { installPlanTool } from './svnPlanTool.js'
 import { installNoteTool } from './pending/noteTool.js'
 import { installUiIntakeTool } from './uiIntakeTool.js'
 import { installPlanPageTool } from './htmlPlanPageTool.js'
+import { installResultTool } from './htmlResultPageTool.js'
 import { clearNotes } from './pending/notes.js'
 import { disposeIndex } from './treeIndex.js'
 import { sweepTreeCache } from './paths.js'
@@ -96,6 +98,8 @@ function createRuntime(ctx: Ctx, config: unknown) {
  */
 function attachRuntime(ctx: Ctx, runtime: Runtime): void {
   const evidence = installEvidence(ctx)
+  // 会话自动补挂：启动扫描 + 监听新建会话，把掉出分组的会话挂回匹配工作区
+  const stopRepair = installRepair(ctx)
   // 自动思考强度：开关关闭时监听仍挂载但不计算、不写模型选择（开关可即时生效）
   const stopThink = installThinkScheduler(ctx, {
     config: () => runtime.settings.think(),
@@ -155,6 +159,7 @@ function attachRuntime(ctx: Ctx, runtime: Runtime): void {
   /** @author ddj 2026年09月28号 Release every manager even if another cleanup rejects. */
   async function cleanup(): Promise<void> {
     await stopCapture()
+    stopRepair()
     evidence.dispose()
     pending.dispose()
     external.dispose()
@@ -240,6 +245,8 @@ export async function apply(ctx: Ctx, config?: unknown): Promise<void> {
   await installUiIntakeTool(ctx, (session) => cwdOfSession(ctx, session as never))
   // HTML 计划页骨架：模型只填 <main>，外壳由插件统一套用
   await installPlanPageTool(ctx, (session) => cwdOfSession(ctx, session as never))
+  // HTML 结果页：模型交 ResultSpec，生成器写 results/<slug>/result.html 并由客户端自动打开结果页签
+  await installResultTool(ctx, (session) => cwdOfSession(ctx, session as never))
   ctx.effect(mountInbox, 'vscode-mode:open-inbox')
   ctx.effect(() => shellMenuLifecycle(ctx), 'vscode-mode:integration')
   /** @author ddj 2026年10月12号 @returns Active-profile bridge disposer; failures never block boot. */

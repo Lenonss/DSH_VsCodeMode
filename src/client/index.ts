@@ -52,6 +52,7 @@ import { flushEditors } from './editorFlush.js'
 import { setNativeCsv, setNativeOpenHandler, resetNativeOpen } from './nativeOpenStore.js'
 import { hasOfficialHtmlPreview, installHtmlPreviewProbe, isHtmlPath } from './htmlPreview.js'
 import { installHtmlPlanActions } from './htmlPlan/planActions.js'
+import { installResultTab } from './htmlResult/resultBridge.js'
 import { installHtmlPlanModeChip } from './htmlPlan/HtmlPlanModeChip.js'
 import { createPlanSwitch } from './htmlPlan/htmlPlanSwitch.js'
 import { installCheckChip } from './testCheck/TestCheckChip.js'
@@ -60,6 +61,8 @@ import { SideEditorTab } from './ui/SideEditorTab.js'
 import { OfficialSideTab } from './ui/OfficialSideTab.js'
 import { createClaimRouter } from './ui/ClaimRouter.js'
 import { createAddToConversation } from './addToConversation.js'
+import { pickWorkspace } from './chooseDialog.js'
+import { ensureDraft, waitWsReady, wsOptionsOf, type WsOption, type WsSnapshot } from './workspacePicker.js'
 import { createMenuStore } from './quickMenuStore.js'
 import { QuickMenuLauncher } from './ui/QuickMenuLauncher.js'
 import { SkillPicker } from './ui/SkillPicker.js'
@@ -405,6 +408,8 @@ export async function apply(ctx: any): Promise<void> {
   ctx.effect(() => installHtmlPreviewProbe(ctx, { schedule }), 'vscode-mode: html preview probe')
   // HTML 计划页动作桥：状态读取 / 官方审批作答 / /plan off / 回填输入框（全部可选服务）。
   ctx.effect(() => installHtmlPlanActions(ctx), 'vscode-mode: html plan actions')
+  // HTML 结果页桥：监听当前会话的工具结果，自动打开只读结果页签。
+  ctx.effect(() => installResultTab(ctx), 'vscode-mode: html result bridge')
   // HTML 计划模式 chip：输入框工具行的 list 槽，模式活跃时出现，点击执行 /html-plan off。
   ctx.effect(() => installHtmlPlanModeChip(ctx), 'vscode-mode: html plan mode chip')
   // 测试验收模式 chip：同一槽位，显示「验收 x/y」，点开文件编辑里的验收单页签。
@@ -515,16 +520,30 @@ export async function apply(ctx: any): Promise<void> {
   }
 
   /**
+   * 等工作区列表就绪并返回可选工作区（无会话新建会话前弹窗用）。
+   * @author ddj 2026年12月31号
+   * @returns 已注册工作区选项（标题 + 路径）
+   */
+  const loadWsOptions = async (): Promise<WsOption[]> => {
+    const read = () => (workspaces?.list?.getSnapshot?.() ?? {}) as WsSnapshot
+    return wsOptionsOf(await waitWsReady(read))
+  }
+
+  /**
    * 确保存在可写入的会话（无会话时新建独立会话）。
+   * 无当前会话时先等工作区列表就绪，再弹窗让用户选工作区并带 workspaceId 建会话；
+   * 没有工作区或用户取消时返回明确错误，不自动挑最近工作区、不建未分组会话。
    * @author ddj 2026年10月30号
+   * @author ddj 2026年12月31号（无会话时弹窗选工作区，带 workspaceId 建会话）
    * @returns 会话 id 或错误文案
    */
   const ensureSession = async (): Promise<{ id: string } | { error: string }> => {
-    const scope = readSessionScope(ctx)
-    if (scope.sessionId) return { id: scope.sessionId }
-    const draft = await addToConversation.startDraftSession(scope.cwd)
-    if (!draft.ok || !draft.id) return { error: '当前没有可用会话，新建会话也失败了' }
-    return { id: draft.id }
+    return ensureDraft({
+      readScope: () => readSessionScope(ctx),
+      loadWorkspaces: loadWsOptions,
+      pickWorkspace: (items) => pickWorkspace(items),
+      createSession: (cwd, workspaceId) => addToConversation.startDraftSession(cwd, workspaceId),
+    })
   }
 
   /**

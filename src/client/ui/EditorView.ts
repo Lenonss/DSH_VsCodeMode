@@ -47,6 +47,7 @@ import { createImageViewer } from '../imageViewer.js'
 import { isMarkdownPath } from '../markdownPreview.js'
 import { hasOfficialHtmlPreview, isHtmlPath } from '../htmlPreview.js'
 import { HtmlPlanPanel } from '../htmlPlan/HtmlPlanPanel.js'
+import { HtmlResultPanel } from '../htmlResult/HtmlResultPanel.js'
 import { TestCheckPanel } from '../testCheck/TestCheckPanel.js'
 import { isExcelPath } from '../excel/model.js'
 import { isUniverPath, isOfficePath } from '../../shared/univer.js'
@@ -323,6 +324,13 @@ export function EditorView(props) {
   const planHostRef = React.useRef(null)
   // 进入只读计划预览前的磁盘选中页签，关闭该计划页签时恢复，避免跳到第一个页签。
   const planReturnRef = React.useRef(null)
+  // HTML 结果页签：与计划页签同一套只读虚拟页签轨道（只存内存，不落磁盘）。
+  const [resultTabs, setResultTabs] = React.useState([])
+  const [resultActive, setResultActive] = React.useState(null)
+  const resultActiveRef = React.useRef(null)
+  resultActiveRef.current = resultActive
+  const resultHostRef = React.useRef(null)
+  const resultReturnRef = React.useRef(null)
   // 测试验收单：与计划页签同一套虚拟页签轨道（只存内存，不落磁盘、不进保存/差异/LSP 流程）。
   const [sheetTabs, setSheetTabs] = React.useState([])
   const [sheetActive, setSheetActive] = React.useState(null)
@@ -330,11 +338,12 @@ export function EditorView(props) {
   sheetActiveRef.current = sheetActive
   const sheetHostRef = React.useRef(null)
   const sheetReturnRef = React.useRef(null)
-  React.useEffect(() => { setPlanTabs([]); setPlanActive(null); setSheetTabs([]); setSheetActive(null) }, [sessionId, cwd])
+  React.useEffect(() => { setPlanTabs([]); setPlanActive(null); setSheetTabs([]); setSheetActive(null); setResultTabs([]); setResultActive(null) }, [sessionId, cwd])
   /** @private @author ddj 2026年10月08号 @param path Disk tab selection. Leave read-only plan mode before any disk navigation. */
   function setActive(path) {
     setPlanActive(null)
     setSheetActive(null)
+    setResultActive(null)
     setDiskActive(path)
     setWorkbench((current) => syncTabs(current, tabsRef.current, path))
   }
@@ -4533,6 +4542,7 @@ export function EditorView(props) {
   const closeActiveTab = () => {
     if (sheetActiveRef.current) { closeSheet(sheetActiveRef.current); return }
     if (planActiveRef.current) { closePlan(planActiveRef.current); return }
+    if (resultActiveRef.current) { closeResult(resultActiveRef.current); return }
     if (!activeRef.current) { setStatus('无打开的文件'); return }
     closeTab(activeRef.current)
   }
@@ -4715,6 +4725,7 @@ export function EditorView(props) {
     saveViewState(active)
     if (!planActiveRef.current) planReturnRef.current = active
     setDiskActive(null)
+    setResultActive(null)
     setPlanTabs((prev) => [...prev.filter((item) => item.address !== document.address), document].slice(-32))
     setPlanActive(document.address)
     setError(null)
@@ -4737,6 +4748,7 @@ export function EditorView(props) {
     saveViewState(active)
     if (!sheetActiveRef.current) sheetReturnRef.current = active
     setDiskActive(null)
+    setResultActive(null)
     const title = typeof sheet?.title === 'string' && sheet.title ? sheet.title : '验收单 · ' + id
     setSheetTabs((prev) => [...prev.filter((item) => item.id !== id), { id, title }].slice(-8))
     setSheetActive(id)
@@ -4752,10 +4764,37 @@ export function EditorView(props) {
     sheetReturnRef.current = null
     setActive(tabsRef.current.some((tab) => tab.path === previous) ? previous : (tabsRef.current[0]?.path ?? null))
   }
+  /** @private @author ddj 2026年12月31号 @param result 结果页文档。打开只读虚拟页签，不碰磁盘/保存/LSP。 */
+  function openResultDoc(result) {
+    const address = typeof result?.address === 'string' ? result.address.trim() : ''
+    const title = typeof result?.title === 'string' ? result.title.trim() : ''
+    const htmlPath = typeof result?.htmlPath === 'string' ? result.htmlPath.trim() : ''
+    if (!address || !title || !htmlPath) return
+    flushSave()
+    saveViewState(active)
+    if (!resultActiveRef.current) resultReturnRef.current = active
+    setDiskActive(null)
+    setPlanActive(null)
+    setSheetActive(null)
+    setResultTabs((prev) => [...prev.filter((item) => item.address !== address), { address, title, htmlPath }].slice(-8))
+    setResultActive(address)
+    setError(null)
+    setStatus('结果页 · 只读')
+  }
+  /** @private @author ddj 2026年12月31号 @param address 结果页地址。 @param event 可选关闭点击。只移除内存页签。 */
+  function closeResult(address, event) {
+    event?.stopPropagation()
+    setResultTabs((prev) => prev.filter((item) => item.address !== address))
+    if (resultActiveRef.current !== address) return
+    const previous = resultReturnRef.current
+    resultReturnRef.current = null
+    setActive(tabsRef.current.some((tab) => tab.path === previous) ? previous : (tabsRef.current[0]?.path ?? null))
+  }
   /** @private @author ddj 2026年10月08号 @param request Claimed disk or virtual open. Flushes saves without replacing dirty models. */
   function openReceiptFile(request) {
     if (request.sheet) { openSheetDoc(request.sheet); return }
     if (request.plan) { openPlanDoc(request.plan); return }
+    if (request.result) { openResultDoc(request.result); return }
     if (!request.path) return
     let path = receiptTabPath(request.path, cwd)
     const existing = tabsRef.current.find((tab) => receiptPath(tab.path, cwd) === receiptPath(path, cwd))
@@ -4818,12 +4857,21 @@ export function EditorView(props) {
     if (request.plan) return request.sessionId === sessionId && planActive === request.plan.address
       && planTabs.some((item) => item.address === request.plan.address && item.markdown === request.plan.markdown)
       && planHostRef.current?.getAttribute('data-plan-address') === request.plan.address
+    if (request.result) return request.sessionId === sessionId && resultActive === request.result.address
+      && resultHostRef.current?.getAttribute('data-result-address') === request.result.address
     return receiptReadyFor(request, receiptView(request))
   }
   /** @private @author ddj 2026年09月28号 @param request Claimed target. @returns Only its current load/render error. */
   function receiptError(request) {
     if (request.sheet) return request.sheet.id ? null : '验收单 id 无效'
     if (request.plan) return planDocument(request.plan.address, request.plan) ? null : '计划内容或资源地址无效'
+    if (request.result) {
+      const row = request.result
+      const valid = typeof row.address === 'string' && row.address.trim()
+        && typeof row.title === 'string' && row.title.trim()
+        && typeof row.htmlPath === 'string' && row.htmlPath.trim()
+      return valid ? null : '结果页地址、标题或路径无效'
+    }
     return receiptErrorFor(request, receiptView(request))
   }
   useOpenReceipt({ sessionId, open: openReceiptFile, ready: receiptReady, error: receiptError })
@@ -5149,8 +5197,9 @@ export function EditorView(props) {
     // 避免整条工具栏跟着搬进浮窗；页签缓存 ref 只认页面上的这条行。
     const chrome = !floating && id === rowOwner
     // 计划预览 / 验收单占用的正文只会在焦点组里；承载页签行的组同时收起磁盘选中态，保证整屏只有一条下划线。
-    const hideDiskActive = Boolean(planActive || sheetActive) && (chrome || focused)
-    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, previewActive: chrome ? (planActive ?? sheetActive) : undefined, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? tabExtras : undefined, tools: chrome ? rowTools : undefined, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
+    const resultOwned = typeof resultActive === 'undefined' ? null : resultActive
+    const hideDiskActive = Boolean(planActive || sheetActive || resultOwned) && (chrome || focused)
+    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, previewActive: chrome ? (planActive ?? sheetActive ?? resultOwned) : undefined, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? tabExtras : undefined, tools: chrome ? rowTools : undefined, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
       focused ? React.createElement('div', { className: 'edrv-full-slot', ref: mountFull }) : React.createElement(React.Fragment, null,
         React.createElement(GroupPathbar, { path: group.active, onFocus: () => selectGroup(id) }),
         React.createElement(PassiveEditor, { key: JSON.stringify([scope, sessionId, group.active]), path: group.active, groupId: id, mount: passiveMount })))
@@ -5178,9 +5227,16 @@ export function EditorView(props) {
     }, React.createElement('span', { className: 'edrv-group-tab-name' }, sheet.title),
     React.createElement('span', { className: 'edrv-tab-x', title: '关闭', onClick: (event) => closeSheet(sheet.id, event) }, '×')))
     : null
+  const resultTabExtras = resultTabs.length
+    ? resultTabs.map((result) => React.createElement('div', {
+      key: 'result:' + result.address, className: 'edrv-tab edrv-tab-plan edrv-tab-result' + (result.address === resultActive ? ' edrv-tab-active' : ''),
+      title: result.title + '（结果页 · 只读）', onClick: () => openResultDoc(result),
+    }, React.createElement('span', { className: 'edrv-group-tab-name' }, result.title),
+    React.createElement('span', { className: 'edrv-tab-x', title: '关闭', onClick: (event) => closeResult(result.address, event) }, '×')))
+    : null
   // 计划页签与验收单页签共用同一条滚动区（EditorPane 的 extras）：整块工作台仍然只有一行页签。
-  const tabExtras = (planTabExtras || sheetTabExtras)
-    ? React.createElement(React.Fragment, null, planTabExtras, sheetTabExtras)
+  const tabExtras = (planTabExtras || sheetTabExtras || resultTabExtras)
+    ? React.createElement(React.Fragment, null, planTabExtras, sheetTabExtras, resultTabExtras)
     : null
   const openControl = openInput
     ? React.createElement('input', { className: 'edrv-path-input', autoFocus: true, placeholder: '输入工作区相对/绝对路径，回车打开', value: pathDraft, onChange: (e) => setPathDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openPath(); if (e.key === 'Escape') setOpenInput(false) } })
@@ -5188,12 +5244,16 @@ export function EditorView(props) {
 
   const activePlan = planTabs.find((plan) => plan.address === planActive)
   const activeSheet = sheetTabs.find((sheet) => sheet.id === sheetActive)
+  const activeResult = resultTabs.find((result) => result.address === resultActive)
   const pathBar = activeSheet ? React.createElement('div', { className: 'edrv-pathbar', title: 'test-check://' + activeSheet.id },
     React.createElement('span', { className: 'edrv-pb-name' }, activeSheet.title),
     React.createElement('span', { className: 'edrv-pb-meta' }, '测试验收单 · 结果随 events/ 自动刷新'))
     : activePlan ? React.createElement('div', { className: 'edrv-pathbar', title: activePlan.address },
     React.createElement('span', { className: 'edrv-pb-name' }, activePlan.title),
     React.createElement('span', { className: 'edrv-pb-meta' }, '计划预览 · 只读 · 审批请使用对话中的官方控件'))
+    : activeResult ? React.createElement('div', { className: 'edrv-pathbar', title: activeResult.address },
+    React.createElement('span', { className: 'edrv-pb-name' }, activeResult.title),
+    React.createElement('span', { className: 'edrv-pb-meta' }, '结果页 · 只读'))
     : React.createElement('div', { className: 'edrv-pathbar', title: active || '' },
     React.createElement('span', { className: 'edrv-pb-name' }, active ? String(active).split(/[\\/]/).pop() : '未打开文件'),
     React.createElement('span', { className: 'edrv-pb-full' }, active || '使用右上搜索框 (' + (chordOf('edrv.quickOpen') ?? 'Ctrl+P') + ') 打开文件'),
@@ -5428,6 +5488,15 @@ export function EditorView(props) {
             onMarkdownFallback: () => setPlanMarkdownFallback(activePlan.address),
           })
         : planMarkdownBody(activePlan))
+  } else if (activeResult) {
+    body = React.createElement('div', { className: 'edrv-mdview', ref: resultHostRef, 'data-result-address': activeResult.address },
+      React.createElement(HtmlResultPanel, {
+        key: activeResult.address,
+        sessionId,
+        cwd,
+        title: activeResult.title,
+        htmlPath: activeResult.htmlPath,
+      }))
   } else if (pageChanged === pageIdentity && largeCandidate === pageIdentity) {
     body = React.createElement('div', { className: 'edrv-empty', role: 'status' },
       React.createElement('div', null, '文件已变化，请重新读取'),

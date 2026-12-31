@@ -478,6 +478,62 @@ describe('newDraftSession', () => {
     expect(await newDraftSession(ctxOf({}), 'D:/wc')).toEqual({ ok: false })
     vi.unstubAllGlobals()
   })
+
+  it('工作区快照 pending→ready：等待后按 cwd 反查 workspaceId', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = { create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-ready' } }
+    let reads = 0
+    const workspaces = {
+      list: {
+        getSnapshot: () => {
+          reads += 1
+          if (reads === 1) return { phase: 'pending', items: [] }
+          return { phase: 'ready', items: [{ workspaceId: 'ws-pop', path: 'D:/wc' }] }
+        },
+      },
+    }
+    const res = await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/wc', undefined, { timeoutMs: 200, tickMs: 2 })
+    expect(res).toEqual({ ok: true, id: 's-ready' })
+    expect(calls).toEqual([{ workspaceId: 'ws-pop' }])
+    expect(reads).toBeGreaterThanOrEqual(2)
+  })
+
+  it('工作区快照一直 pending：超时后按当前快照兜底，仍保留传 cwd', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = { create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-pending' } }
+    let reads = 0
+    const workspaces = {
+      list: {
+        getSnapshot: () => {
+          reads += 1
+          return { phase: 'pending', items: [{ workspaceId: 'ws-late', path: 'D:/other' }] }
+        },
+      },
+    }
+    const res = await newDraftSession(ctxOf({ sessions, workspaces }), 'D:/wc', undefined, { timeoutMs: 15, tickMs: 2 })
+    expect(res).toEqual({ ok: true, id: 's-pending' })
+    expect(calls).toEqual([{ cwd: 'D:/wc' }])
+    expect(reads).toBeGreaterThanOrEqual(2)
+  })
+
+  it('无 workspaceId 且无 cwd：直接 ok:false，绝不发送空载荷', async () => {
+    const create = vi.fn(async () => 's-empty')
+    const fetchSpy = vi.fn(async () => { throw new Error('不应发请求') })
+    vi.stubGlobal('fetch', fetchSpy)
+    const res = await newDraftSession(ctxOf({ sessions: { create } }), undefined)
+    expect(res).toEqual({ ok: false })
+    expect(create).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('调用方已知 workspaceId 且无 cwd：仍可带 workspaceId 建会话', async () => {
+    const calls: Array<{ workspaceId?: string; cwd?: string } | undefined> = []
+    const sessions = { create: async (opts?: { workspaceId?: string; cwd?: string }) => { calls.push(opts); return 's-ws-only' } }
+    const res = await newDraftSession(ctxOf({ sessions }), undefined, 'ws-known')
+    expect(res).toEqual({ ok: true, id: 's-ws-only' })
+    expect(calls).toEqual([{ workspaceId: 'ws-known' }])
+  })
 })
 
 describe('apiSessionPrompt（点击即发送 wire 投递）', () => {

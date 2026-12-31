@@ -181,7 +181,7 @@ function checkBlock(block, path, errors) {
  * @param {Array<{path: string, message: string}>} errors Error list.
  * @returns {void}
  */
-function checkBlocks(blocks, path, errors) {
+export function checkBlocks(blocks, path, errors) {
   if (blocks == null) return;
   if (!Array.isArray(blocks)) { addError(errors, path, 'blocks 必须是数组'); return; }
   blocks.forEach((block, index) => checkBlock(block, path + '[' + String(index) + ']', errors));
@@ -195,7 +195,7 @@ function checkBlocks(blocks, path, errors) {
  * @param {Array<{path: string, message: string}>} errors Error list.
  * @returns {void}
  */
-function checkDecision(decision, path, errors) {
+export function checkDecision(decision, path, errors) {
   if (!decision || typeof decision !== 'object') { addError(errors, path, '决策必须是对象'); return; }
   if (!textOf(decision.question)) addError(errors, path + '.question', '决策缺少 question');
   if (decision.options == null) return;

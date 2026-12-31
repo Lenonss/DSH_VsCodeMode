@@ -27,7 +27,7 @@
 | 懂代码 | LSP：定义 / 引用 / Peek / 补全 / 签名帮助，按文件语言自动选后端 |
 | 调问题 | DAP：断点、调用堆栈、变量、监视、调试控制台 REPL（Lua attach / .NET） |
 | 管文件 | 活动栏 + 资源管理器 + 右键菜单 + 工作区搜索 + SVN 状态徽标 + 远程下载 |
-| 看文档 | Markdown 预览、HTML 网页预览（官方渲染器）、HTML 计划页、PDF 注释编辑、Excel 基础编辑、只读数据预览、GLB/FBX/OBJ 3D 模型预览与音频/视频播放 |
+| 看文档 | Markdown 预览、HTML 网页预览（官方渲染器）、HTML 计划页、HTML 结果页、PDF 注释编辑、Excel 基础编辑、只读数据预览、GLB/FBX/OBJ 3D 模型预览与音频/视频播放 |
 
 ## 目录
 
@@ -103,6 +103,13 @@
   「计划页修复」任务（`auxiliary-model-html-plan-repair`，在「设置 → 模型 → 辅助模型」里选模型），最多修 2 次；
   修复版只在系统临时目录重新打包，通过后才备份原页为 `plan.html.bak` 并写回原文件。修复失败时页签改用标准页显示，
   并保留「重试修复」按钮（手动重试只试一次，不受开关影响）。
+- **HTML 结果展示**：AI 要输出较长结果、报告、对比清单，或请用户确认验收内容时，使用随包技能
+  `dsh-vscodemode-html-result` 并调用 `html_result_page({ slug, title?, spec })`。模型只交 ResultSpec v1
+  （`title`、`blocks`、可选 `decisions` 确认问题、`summary`、`lang`、`pageScript`），生成器校验后写出
+  `results/<slug>/result.html`、`result.spec.json` 和同目录 `runtime/`，字段错误按数据路径返回且不写文件；
+  只覆盖带 `data-result-generated="1"` 生成标记的页面，不覆盖手写页。工具成功后客户端在编辑器的
+  「结果页签」自动打开页面（只读，复用计划页的打包与 iframe 渲染，不显示计划模式的审批按钮）；
+  页面里的确认卡和回复条可把「确认验收」或修改意见作为普通消息发回当前会话，发送失败时可填入对话输入框。
 - **DSH 计划模式接入**：工作区 `plans/`、DSH `.dsh/plans/` 下的 Markdown 计划文件，
   以及成功生成且以 `# 计划：` / `# 计划:` 标题显式关联的 Markdown，默认以预览打开；
   指定行号的链接仍进入源码定位，普通 Markdown 的既有打开方式不变。
@@ -392,12 +399,14 @@ DSH 0.4.0-rc.1+ 由官方连接器接管 MCP。设置 → VSCodeMode →「MCP�
 
 一组 `SKILL.md` 随包分发并注册进 DSH 技能系统（自定义 skill provider，
 `ctx.skills.registerProvider`）——**装了本插件即可用**，无需手工放到
-`~/.dsh/skills`。当前收录五个技能：**`dsh-vscodemode-mcp-connectors`**
+`~/.dsh/skills`。当前收录六个技能：**`dsh-vscodemode-mcp-connectors`**
 （官方 MCP：连接器安装与账号授权 / 自定义服务器字段 / `@deepseek-ai/dsh-mcp-manager/server` 行
 写法 / 一个服务器顶多个仓库（`projectPath`）/ 工具名与按需加载 / 状态与排错 / `.mcp.json` 迁移）、
 **`dsh-vscodemode-mcp`**（旧宿主插件自管 MCP 的历史文档，0.56.0 起不再提供入口）、
 **`dsh-vscodemode-html-plan`**（HTML 计划页：主张树 + 图示 + 决策，运行时按上游
-html-plan 的 MIT 许可随包）、**`dsh-vscodemode-test-check`**（`/test-check` 测试验收模式：
+html-plan 的 MIT 许可随包）、**`dsh-vscodemode-html-result`**（HTML 结果展示：用 ResultSpec
+生成 `results/<slug>/result.html`，在编辑器结果页签查看并把确认/反馈发回会话）、
+**`dsh-vscodemode-test-check`**（`/test-check` 测试验收模式：
 验收单 → 带证据的逐条结果 → 可交付快照）与 **`dsh-vscodemode-ui-kit`**
 （UI 预制体搭建母版：按项目探测生成项目侧技能与结构库，并把一屏设计渲染成
 可拖、可改文字、能回传 patch 的单文件 HTML 设计页）。装载状态见 设置 → VSCodeMode →
@@ -716,13 +725,13 @@ profile 请替换为实际目标，不要把示例目录当成当前运行 profi
 
 ```bash
 # ① Git 安装（clone + prepare 构建；推荐打固定 tag）
-dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.66.0
+dsh plugin --profile web add github:Lenonss/DSH_VsCodeMode#v0.67.0
 
 # ② npm 注册表（发布到 npm 后）
-dsh plugin --profile web add dsh-vscode-mode@0.66.0
+dsh plugin --profile web add dsh-vscode-mode@0.67.0
 
 # ③ GitHub Release tgz 直装（Release asset 可用后）
-dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.66.0/dsh-vscode-mode-0.66.0.tgz
+dsh plugin --profile web add https://github.com/Lenonss/DSH_VsCodeMode/releases/download/v0.67.0/dsh-vscode-mode-0.67.0.tgz
 ```
 
 > **DSH 版本政策（0.56.0 起）**：六项 DSH peer 仍统一声明为 `*`，另以
@@ -1118,6 +1127,7 @@ Keep All / Undo All 却是亮的。修复：单文件 Keep / Undo 覆盖冲突�
 
 | 版本 | 要点 |
 | --- | --- |
+| v0.67.0 | HTML 结果页与结果页签；会话自动补挂；无会话先选工作区再建会话 |
 | v0.66.0 | 集成页拆分系统集成/SVN/安装更新二级页签；计划页新增回复并执行；移除新对话默认模式设置 |
 | v0.65.0 | 计划页同意执行带上页面选择；重建页面保留上次选择 |
 | v0.64.1 | 窄屏模式显示差异操作栏，修复窄屏下看不到 Keep/Undo 操作栏 |
