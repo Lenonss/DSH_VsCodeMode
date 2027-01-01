@@ -13,6 +13,7 @@ import '../styles/mcp.css'
 const LANG_META = {
   lua: { label: 'Lua（内置 EmmyLua / 官方 LuaLS / 自定义）', hint: '内置 EmmyLua 随插件分发；官方方案只使用 LuaLS；自定义方案只运行你填写的程序。' },
   csharp: { label: 'C#（Roslyn / DotRush / OmniSharp）', hint: '优先自动发现 ms-dotnettools.csharp / DotRush 扩展（DotRush 需 .NET 10 运行时）；也可手动指定' },
+  cpp: { label: 'C/C++（clangd）', hint: '自动发现 PATH、Homebrew（llvm）与 Xcode 工具链中的 clangd；精准跳转依赖 compile_commands.json / compile_flags.txt，或在工作区根放一份 .clangd 声明 include 目录' },
 }
 
 /** Lua 三种解析方案（顺序即设置页展示顺序）。 */
