@@ -7,6 +7,7 @@ import type { Ctx, Session } from './store.js'
 import { archiveRecords, policyOf, READ_CAP, resolveTargetIn, targetPathOf } from './store.js'
 import { hasOfficial, officialPending } from './reviewDb.js'
 import { recordResolved } from './model.js'
+import { writeHostText } from './hostFsWrite.js'
 
 interface FrozenReview {
   view: MissingReview
@@ -130,7 +131,7 @@ async function applyDisk(ctx: Ctx, item: FrozenReview, target: string, undo: boo
   if (!absent && !operation.restored) throw new Error('文件已重新出现，未执行 Undo')
   if (absent && !operation.restored) {
     // Publish through the official capability and session sandbox, never unconditional overwrite.
-    await fs.writeText(target, item.view.content, { kind: 'createIfAbsent' }, undefined, policyOf(ctx, item.session))
+    await writeHostText(fs, target, item.view.content, { kind: 'createIfAbsent' }, undefined, policyOf(ctx, item.session))
     operation.restored = true
   }
   if (absent && operation.restored && !await fs.stat(target)) throw new Error('恢复后的文件再次缺失，未结清记录')

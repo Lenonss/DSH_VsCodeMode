@@ -175,6 +175,20 @@ describe('暂停态 DAP hover provider', () => {
     const hover = await captureDapHover().provideHover(edrvModel('local value = this.model'), { lineNumber: 1, column: 23 }, { isCancellationRequested: false })
     expect(hover).toBeNull()
   })
+
+  it('同时为 lua 与 csharp 注册 hover provider', () => {
+    const langs: string[][] = []
+    registerDapHover({
+      Range: RangeStub,
+      languages: {
+        registerHoverProvider: (value: string[], _provider: unknown) => {
+          langs.push(value)
+          return { dispose: () => {} }
+        },
+      },
+    })
+    expect(langs).toEqual([['lua', 'csharp']])
+  })
 })
 
 describe('blockHtml（单块渲染与转义）', () => {

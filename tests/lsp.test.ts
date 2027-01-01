@@ -14,7 +14,7 @@ import { platformServerDir, exeSuffix, listMatchingDirs, candidateEmmyLua, resol
 import { createLspManager } from '../src/lsp/manager.js'
 import { createLspClient, type LspClientTransport } from '../src/lsp/client.js'
 import { parseFrame } from '../src/lsp/jsonrpc.js'
-import { toEdrvUri, targetOpenPath } from '../src/client/monaco/lsp/lspClient.js'
+import { lspUriToAbs, toEdrvUri, targetOpenPath } from '../src/client/monaco/lsp/lspClient.js'
 import { resolveProviderSpec, mergeConfig } from '../src/lsp/config.js'
 import { parseOutline, SK } from '../src/client/outline/parse.js'
 import { deriveDefinitionFromLocations } from '../src/lsp/derive.js'
@@ -106,10 +106,16 @@ describe('lsp/uri 转换（Windows 风格）', () => {
     // 不经 file:/// 剥前缀，直接触发 4 斜杠）；修复后剥前导 / 保证 URI 合法
     expect(toEdrvUri('/Users/xieyong/proj/AGENTS.md', 'D:/other')).toBe('edrv:///Users/xieyong/proj/AGENTS.md')
     expect(toEdrvUri('/Users/xieyong/proj/AGENTS.md', '')).toBe('edrv:///Users/xieyong/proj/AGENTS.md')
-    // file:/// 前缀输入被 lspUriToAbs 剥成无前导 / 相对路径，行为不变
+    // file:/// 前缀输入由 lspUriToAbs 保留 Unix 绝对路径的前导 /，再剥一次前导 / 保证 URI 合法
     expect(toEdrvUri('file:///Users/xieyong/proj/AGENTS.md', 'D:/other')).toBe('edrv:///Users/xieyong/proj/AGENTS.md')
     // 盘符绝对路径原本合法（path 以 /C 开头），剥前导 / 不影响其形态
     expect(toEdrvUri('file:///D:/Work/a/b.lua', 'D:/other')).toBe('edrv:///D:/Work/a/b.lua')
+  })
+  it('lspUriToAbs 保留 Unix 根斜杠，解码转义字符且坏转义原样保留', () => {
+    expect(lspUriToAbs('file:///Users/demo/proj/AGENTS.md')).toBe('/Users/demo/proj/AGENTS.md')
+    expect(lspUriToAbs('file:///Users/demo%20user/proj/%E4%B8%AD%E6%96%87.md')).toBe('/Users/demo user/proj/中文.md')
+    expect(lspUriToAbs('file:///D:/proj/a.lua')).toBe('D:/proj/a.lua')
+    expect(lspUriToAbs('file:///Users/demo/%E0%A4%A/a.txt')).toBe('/Users/demo/%E0%A4%A/a.txt')
   })
   it('LSP 目标保留原始 root，避免 edrv scheme 泄漏', () => {
     const root = 'D:/Work/PopIsland/IslandSplash_BugFix2'

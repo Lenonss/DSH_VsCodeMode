@@ -16,6 +16,7 @@
  */
 import { writeFile as nodeWriteFile } from 'node:fs/promises'
 import { hasWriteBytes } from './hostCapabilities.js'
+import { writeHostBytes } from './hostFsWrite.js'
 
 /** 宿主文件系统服务里本模块用到的两个入口（方法须挂在服务对象上调用，宿主实现依赖 this）。 */
 interface HostFs {
@@ -55,7 +56,8 @@ export function bindHostFs(fs: unknown): void {
   const host = candidate as HostFs
   sink = {
     resolve: path => host.resolve(path),
-    writeBytes: (target, data) => host.writeBytes(target, data),
+    // 第三参签名在新旧宿主间不同，交由 writeHostBytes 按实例探测并带正确的写入选项。
+    writeBytes: (target, data) => writeHostBytes(host, target, data),
   }
 }
 

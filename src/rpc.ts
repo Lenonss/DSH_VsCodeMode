@@ -25,6 +25,7 @@ import {
 } from './store.js'
 import { cp, mkdir, readFile, rename, rm, stat, readdir } from 'node:fs/promises'
 import { writeFile } from './hostWrite.js'
+import { writeHostText } from './hostFsWrite.js'
 import { basename, dirname, join } from 'node:path'
 import { archiveEntryFor, markDecision, recordResolved, reconstructOriginal } from './model.js'
 import { clearRevertState, listArchives, pageArchives, readArchives, revertState, setRevertState, startReverts } from './archiveDb.js'
@@ -368,7 +369,7 @@ async function writeUtf8Backup(
 
   const version = String(prep.info.version ?? '')
   try {
-    const outcome = await prep.fs.writeText(prep.target, text, { kind: 'replaceIfVersion', version }, void 0, policyOf(ctx, sc.session))
+    const outcome = await writeHostText(prep.fs, prep.target, text, { kind: 'replaceIfVersion', version }, void 0, policyOf(ctx, sc.session))
     return { ok: true as const, version: String(outcome?.version ?? ''), backup: backupRel }
   } catch (error) {
     return { ok: false as const, error: '写入失败：' + String(error), code: 'enc-conflict' as const }
@@ -1203,7 +1204,7 @@ export function buildHandlers(
         // 避免用陈旧缓冲静默覆盖外部改动；客户端未带 rev（旧版/无版本后端）时行为不变。
         const rev = typeof args.rev === 'string' && args.rev ? args.rev : null
         const intent = rev ? { kind: 'replaceIfVersion', version: rev } : undefined
-        const outcome = await fs.writeText(target, args.content, intent, void 0, policyOf(ctx, sc.session))
+        const outcome = await writeHostText(fs, target, args.content, intent, void 0, policyOf(ctx, sc.session))
         await afterManualSave(ctx, registry, sc, args.path, fs.processPath(target))
         return { ok: true, rev: outcome?.version ? String(outcome.version) : rev ?? undefined }
       } catch (error) {

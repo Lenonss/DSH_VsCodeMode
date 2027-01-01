@@ -5,6 +5,7 @@ import type { ReviewEvidence } from './reviewEvidence.js'
 import type { DecideReview } from './shared/review.js'
 import type { Ctx, Session } from './store.js'
 import { policyOf, resolveTarget } from './store.js'
+import { writeHostText } from './hostFsWrite.js'
 
 type OperationRow = { request: string; state: string; result: string | null; evidence: string }
 interface UndoJournal { before: string; after: string }
@@ -71,7 +72,7 @@ async function runUndo(ctx: Ctx, session: Session, cwd: string, request: DecideR
   db.prepare("INSERT INTO review_ops VALUES(?,?,'prepared',NULL,?) ON CONFLICT(operation_id) DO NOTHING")
     .run(request.operationId, encoded, JSON.stringify(journal))
   // Provider checks the exact observation inside its atomic mutation critical section.
-  await fs.writeText(target, next, { kind: 'replaceIfVersion', version: info.version }, undefined, policyOf(ctx, session))
+  await writeHostText(fs, target, next, { kind: 'replaceIfVersion', version: info.version }, undefined, policyOf(ctx, session))
   const written = rawReviewFile(await fs.readBytes(target, undefined, 8 * 1024 * 1024))
   if (written.hash !== journal.after) throw new Error('Undo 写后内容不确定，请保留原操作重试核对')
   return finishUndo(cwd, request)

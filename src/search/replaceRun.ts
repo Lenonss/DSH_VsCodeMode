@@ -14,6 +14,7 @@
 import { relative } from 'node:path'
 import type { Ctx, Session } from '../store.js'
 import { policyOf, resolveTarget } from '../store.js'
+import { writeHostText } from '../hostFsWrite.js'
 import { invalidateIndex } from '../treeIndex.js'
 import { EXCLUDES, FILE_EXCLUDES, readStderr, rgExitFailure, ripgrepPath, searchRoot } from './ripgrep.js'
 import { compileReplace, countInText, replaceInText } from './replacePlan.js'
@@ -203,7 +204,7 @@ async function replaceOneFile(
   const hasBom = isBom(raw) || next.startsWith('\uFEFF')
   const payload = hasBom && !next.startsWith('\uFEFF') ? '\uFEFF' + next : next
   const intent = info.version ? { kind: 'replaceIfVersion', version: info.version } : undefined
-  await fs.writeText(target, payload, intent, undefined, policyOf(input.ctx, input.session))
+  await writeHostText(fs, target, payload, intent, undefined, policyOf(input.ctx, input.session))
   // 目录树缓存失效是 best effort：索引不可用时不能把已经成功的写盘报成失败
   try { invalidateIndex(input.ctx, input.cwd, relativePath) } catch (error) { /* 索引失效失败不影响替换结果 */ }
   return { replaced, skipped: false }

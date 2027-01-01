@@ -133,4 +133,14 @@ describe('debuggerDecls', () => {
     const { home } = makeHome()
     expect(debuggerDecls(true, home)).toEqual([])
   })
+
+  it('未强制重扫时按 home 缓存，clearDiscoveryCache 后可发现新增扩展', () => {
+    const { home, extRoot } = makeHome()
+    installExt(extRoot, 'x.one-1.0.0', [{ type: 'alpha', program: './a' }], ['a'])
+    expect(debuggerDecls(false, home).map((d) => d.type)).toEqual(['alpha'])
+    installExt(extRoot, 'x.two-1.0.0', [{ type: 'beta', program: './b' }], ['b'])
+    expect(debuggerDecls(false, home).map((d) => d.type)).toEqual(['alpha'])
+    clearDiscoveryCache()
+    expect(debuggerDecls(false, home).map((d) => d.type)).toEqual(['alpha', 'beta'])
+  })
 })
